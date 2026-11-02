@@ -28,6 +28,24 @@ describe("packaging", () => {
     expect(rd("plugin.json").version).toBe(v);
     expect(rd(".claude-plugin/plugin.json").version).toBe(v);
   });
+  it("root catalog points at the generated marketplace branch", () => {
+    const c = rd(".claude-plugin/marketplace.json");
+    const e = c.plugins[0];
+    expect(e.name).toBe(rd("plugin.json").name);
+    expect(e.source).toEqual({ source: "git-subdir", url: "miguelcsx/chiron", path: "plugins/chiron", ref: "marketplace" });
+  });
+  it("release gate accepts only the matching tag", () => {
+    const v = rd("package.json").version;
+    const gate = (ref?: string) => {
+      const env: Record<string, string> = { PATH: process.env.PATH ?? "" };
+      if (ref) env.GITHUB_REF = ref;
+      try { execFileSync(process.execPath, ["scripts/check-release.mjs"], { env, stdio: "pipe" }); return true; } catch { return false; }
+    };
+    expect(gate(`refs/tags/v${v}`)).toBe(true);
+    expect(gate(`refs/tags/v${v}1`)).toBe(false);
+    expect(gate("refs/heads/main")).toBe(false);
+    expect(gate()).toBe(false);
+  });
   it("every skill has frontmatter naming itself", () => {
     for (const d of fs.readdirSync("skills")) {
       const t = fs.readFileSync(`skills/${d}/SKILL.md`, "utf8");

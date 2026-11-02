@@ -37,5 +37,16 @@ writeFileSync(
   join(plug, "package.json"),
   JSON.stringify({ name: "chiron", version: pkg.version, type: "module", private: true, license: pkg.license }, null, 2) + "\n",
 );
+// The generated branch carries its own install notes; the catalogs are copied from marketplace/.
+writeFileSync(
+  join(out, "README.md"),
+  `# Chiron plugin marketplace
+
+Generated from https://github.com/miguelcsx/chiron by CI. Do not edit by hand.
+
+- Claude Code: \`claude plugin marketplace add miguelcsx/chiron\`, then \`claude plugin install chiron@chiron\`.
+- Codex: \`codex plugin marketplace add miguelcsx/chiron --ref marketplace\`, then \`codex plugin add chiron@chiron\`.
+`,
+);
 const count = (d) => (existsSync(d) ? readdirSync(d).length : 0);
 console.log(`marketplace assembled at ${out} (v${pkg.version}, ${count(join(plug, "skills"))} skills, ${count(join(plug, "agents"))} agents)`);

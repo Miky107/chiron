@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "Evidence-backed learning, practice and assessment engine for Claude Code, Codex and the terminal. Stores everything as YAML in a .chiron/ folder inside a project directory you choose.",
   "private": true,
+  "homepage": "https://github.com/miguelcsx/chiron",
+  "repository": { "type": "git", "url": "git+https://github.com/miguelcsx/chiron.git" },
+  "bugs": "https://github.com/miguelcsx/chiron/issues",
   "type": "module",
   "license": "MIT",
   "packageManager": "pnpm@10.34.7",
@@ -19,8 +22,10 @@
     "test:unit": "vitest run --exclude test/packaging.test.ts --exclude test/mcp.test.ts",
     "release": "node scripts/release.mjs",
     "smoke": "node scripts/smoke.mjs",
+    "check:loc": "node scripts/check-loc.mjs",
+    "check:release": "node scripts/check-release.mjs",
     "doctor": "node cli/chiron.js doctor",
-    "check": "pnpm typecheck && pnpm test && pnpm release && pnpm smoke"
+    "check": "pnpm check:loc && pnpm typecheck && pnpm test && pnpm release && pnpm smoke"
   },
   "dependencies": {
     "zod-to-json-schema": "3.25.2"
