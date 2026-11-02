@@ -1,0 +1,15 @@
+declare const __CHIRON_VERSION__: string;
+export const VERSION: string = typeof __CHIRON_VERSION__ === "string" ? __CHIRON_VERSION__ : "0.0.0-dev";
+
+/** Schema tags of the YAML documents Chiron owns. Unknown versions are rejected, never rewritten. */
+export const SCHEMAS = {
+  project: "chiron.project/v1",
+  competencies: "chiron.competencies/v1",
+  activity: "chiron.activity/v1",
+  attempt: "chiron.attempt/v1",
+  assessment: "chiron.assessment/v1",
+  review: "chiron.review/v1",
+  rediscovery: "chiron.rediscovery/v1",
+  registry: "chiron.registry/v1",
+} as const;
+export const CHIRON_DIR = ".chiron";
