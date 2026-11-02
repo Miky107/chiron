@@ -1,0 +1,50 @@
+name: Publish plugin marketplace
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: marketplace
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    # A versioned installation must never receive builds from main.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Verify release identity
+        run: pnpm check:release
+      - name: Check, build and assemble the marketplace
+        run: pnpm check
+      - name: Verify the assembled marketplace
+        run: |
+          cd build/marketplace
+          test -f .agents/plugins/marketplace.json
+          test -f .claude-plugin/marketplace.json
+          for f in plugin.json mcp.json .mcp.json .claude-plugin/plugin.json server/main.js cli/chiron.js assets/chiron.svg; do test -f "plugins/chiron/$f"; done
+          node -e 'const m=JSON.parse(require("fs").readFileSync("plugins/chiron/plugin.json","utf8")); const i=m.extensions?.["com.openai"]?.interface; if(!i?.composerIcon||!i?.logo) throw new Error("Codex icons are missing")'
+          node plugins/chiron/server/main.js </dev/null
+      - name: Publish generated marketplace branch
+        run: |
+          cd build/marketplace
+          git init
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add --all
+          git commit -m "release: Chiron marketplace ${GITHUB_REF_NAME}"
+          git branch -M marketplace
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin marketplace
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
