@@ -108,7 +108,7 @@ export function validateAssessment(b: AssessmentBody, ctx: { assistance: Assista
   }
   if (b.readability === "partial" && b.outcome === "meets") violation("partially readable submission cannot be 'meets'");
   if (b.interpretation_uncertain && b.confidence === "high") violation("interpretation is uncertain: confidence cannot be high", "E.g. ambiguous handwriting is not evidence of a math error.");
-  if (b.confidence === "high" && !dims.some(([, d]) => d.basis === "test_result")) violation("high confidence needs at least one dimension backed by a real test result");
+  if (b.confidence === "high" && !dims.some(([, d]) => d.basis === "test_result")) violation("high confidence needs at least one dimension with basis test_result, backed by a recorded check that was performed", "Any check counts if it really happened: a test_run, or a manual_review, derivation_check, numeric_check or proof_check performed by the agent or user. Otherwise use medium confidence.");
   if (b.outcome === "meets") {
     if (b.dimensions.correctness.status !== "meets") violation("outcome meets requires correctness = meets");
     if (dims.some(([, d]) => d.status === "not_met")) violation("outcome meets contradicts a not_met dimension");

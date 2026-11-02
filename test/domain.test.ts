@@ -75,10 +75,12 @@ describe("progress", () => {
   });
   it("supports a mastery claim only with independence, retention, corroboration and no open misconception", () => {
     const a = act(), t = act({ role: "transfer", transfer_distance: "far" });
-    const p = only(data([a, t], [asm(a, 0), asm(t, 3, { level_demonstrated: "transfer" })]));
-    expect(p).toMatchObject({ independence_confirmed: true, retention_confirmed: true, level_status: "provisional", mastery_claim_supported: false });
-    const t2 = act({ role: "transfer" });
-    expect(only(data([a, t, t2], [asm(a, 0), asm(t, 3, { level_demonstrated: "transfer" }), asm(t2, 4, { level_demonstrated: "transfer" })])).mastery_claim_supported).toBe(true);
+    const guided = asm(a, 0, { level_demonstrated: "guided_application" });
+    const p = only(data([a, t], [guided, asm(t, 3, { level_demonstrated: "transfer" })]));
+    expect(p).toMatchObject({ independence_confirmed: true, retention_confirmed: true, mastery_claim_supported: false });
+    expect(p.suggested_next).toMatch(/another different full problem/);
+    // Two different unaided full problems at independent_solution or above corroborate it, even if the top level is new.
+    expect(only(data([a, t], [asm(a, 0), asm(t, 3, { level_demonstrated: "transfer" })])).mastery_claim_supported).toBe(true);
   });
   it("suggests fading the scaffold and flags unmet prerequisites", () => {
     const c = act({ scaffold: "completion" });

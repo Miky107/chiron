@@ -1,4 +1,4 @@
-import { compsOf, DAY, effective, isSuccess, reviewTime, ts, type Data } from "./evidence.js";
+import { compsOf, DAY, effective, reviewTime, ts, type Data } from "./evidence.js";
 
 /** Expanding intervals; the first check comes a day after learning (Cepeda et al. 2008: gap grows with retention goal). */
 export const REVIEW_INTERVALS_DAYS = [1, 3, 7, 14, 30, 60, 120];
@@ -32,7 +32,7 @@ interface Event { t: number; outcome: "recalled" | "partial" | "forgot" | "learn
 
 /**
  * Spaced-retrieval queue from real history only. Returns competencies, not questions. O(n log n).
- * A competency enters the queue after its first successful assessment. Reviews move it along the ladder,
+ * A competency enters the queue after its first fully met assessment. Reviews move it along the ladder,
  * and a later failed assessment counts as forgetting.
  */
 export function reviewQueue(d: Pick<Data, "activities" | "assessments" | "reviews">, now: Date, includeNotDue = false): DueItem[] {
@@ -40,7 +40,8 @@ export function reviewQueue(d: Pick<Data, "activities" | "assessments" | "review
   const events = new Map<string, Event[]>();
   const add = (c: string, e: Event) => { const l = events.get(c); if (l) l.push(e); else events.set(c, [e]); };
   for (const a of effective(d.assessments)) {
-    const kind = isSuccess(a) ? "learned" : a.outcome === "does_not_meet" ? "forgot" : undefined;
+    // Successive relearning starts once the work is fully correct; partly met work is not yet learned.
+    const kind = a.outcome === "meets" && a.assistance !== "generated" ? "learned" : a.outcome === "does_not_meet" ? "forgot" : undefined;
     if (kind) for (const c of compsOf(byId.get(a.activity_id))) add(c, { t: ts(a.assessed_at), outcome: kind, assistance: a.assistance });
   }
   for (const r of d.reviews) add(r.competency, { t: reviewTime(r), outcome: r.outcome, assistance: r.assistance });

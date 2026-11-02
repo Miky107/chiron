@@ -65,8 +65,8 @@ export interface Calibration {
  * attempt, and each review. Linear in the records given.
  */
 export function calibration(assessments: Assessment[], attemptsById: Map<string, Attempt>, reviews: Review[] = []): Calibration {
-  const latest = new Map<string, Assessment["outcome"]>();
-  for (const a of assessments) if (a.outcome !== "inconclusive") for (const id of a.attempt_ids) latest.set(id, a.outcome);
+  const latest = new Map<string, Assessment>();
+  for (const a of assessments) if (a.outcome !== "inconclusive") for (const id of a.attempt_ids) latest.set(id, a);
   const c: Calibration = { rated: 0, overconfident: 0, underconfident: 0, high_confidence_errors: 0, predictions: 0, predictions_matched: 0 };
   const rate = (conf: string | undefined, met: boolean, failed: boolean) => {
     if (!conf) return;
@@ -75,10 +75,12 @@ export function calibration(assessments: Assessment[], attemptsById: Map<string,
     if (conf === "low" && met) c.underconfident++;
     if (conf === "high" && failed) c.high_confidence_errors++;
   };
-  for (const [id, outcome] of latest) {
+  for (const [id, a] of latest) {
     const s = attemptsById.get(id)?.self_assessment;
     if (!s) continue;
-    rate(s.confidence, outcome === "meets", outcome === "does_not_meet");
+    const outcome = a.outcome;
+    // A confident error is a failed answer or a specific misconception, even inside partly correct work.
+    rate(s.confidence, outcome === "meets", outcome === "does_not_meet" || a.misconceptions.length > 0);
     if (s.predicted_outcome) { c.predictions++; if (s.predicted_outcome === outcome) c.predictions_matched++; }
   }
   for (const r of reviews) rate(r.confidence, r.outcome === "recalled", r.outcome === "forgot");
