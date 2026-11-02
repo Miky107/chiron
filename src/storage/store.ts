@@ -333,6 +333,7 @@ export async function exportSummary(ctx: Ctx): Promise<{ format: "markdown"; con
   for (const p of prog) {
     L.push(`- **${comps[p.competency]?.name ?? p.competency}** — level: ${p.level_reached} (${p.level_status}); independence: ${yn(p.independence_confirmed)}; retention: ${yn(p.retention_confirmed)}; mastery claim supported: ${yn(p.mastery_claim_supported)}; evidence: ${p.evidence_count}; unresolved: ${p.unresolved_misconceptions.join(", ") || "none"}`);
     if (p.blocked_by.length) L.push(`  - blocked by prerequisites: ${p.blocked_by.join(", ")}`);
+    if (p.evidence_count) L.push(`  - suggested next: ${p.suggested_next}`);
   }
   if (!prog.length) L.push("_No evidence yet._");
   L.push("", "## Activities", "");
@@ -343,7 +344,20 @@ export async function exportSummary(ctx: Ctx): Promise<{ format: "markdown"; con
     for (const t of attemptsOf.get(a.id) ?? []) L.push(`- attempt ${t.id} at ${t.submitted_at}: assistance **${t.assistance.level}** (${t.assistance.evidence}${t.assistance.hints !== undefined ? `, ${t.assistance.hints} hint(s)` : ""})${t.self_assessment?.confidence ? `; self-rated confidence ${t.self_assessment.confidence}` : ""}; files: ${t.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
     for (const s of assessmentsOf.get(a.id) ?? []) {
       L.push(`- assessment ${s.id} at ${s.assessed_at}${s.supersedes ? ` (supersedes ${s.supersedes})` : ""}: **${s.outcome}** (confidence ${s.confidence}, assistance ${s.assistance}); files: ${s.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
+      if (s.level_demonstrated) L.push(`  - level demonstrated: ${s.level_demonstrated}`);
+      for (const m of s.misconceptions) L.push(`  - misconception \`${m.tag}\`: ${m.description}`);
+      if (s.resolved_misconceptions.length) L.push(`  - resolved: ${s.resolved_misconceptions.join(", ")}`);
+      L.push(`  - feedback: ${s.feedback}`);
+      for (const n of s.next_steps) L.push(`  - next (${n.type}): ${n.description}`);
       L.push(`  - verified: ${s.verified.join("; ") || "—"}`, `  - unverified: ${s.unverified.join("; ") || "—"}`, `  - limitations: ${s.limitations.join("; ") || "—"}`);
+    }
+    L.push("");
+  }
+  if (d.reviews.length) {
+    L.push("## Spaced reviews", "");
+    for (const [c, rs] of groupBy(d.reviews, (r) => [r.competency])) {
+      const n = (o: string) => rs.filter((r) => r.outcome === o).length;
+      L.push(`- ${comps[c]?.name ?? c}: ${rs.length} review(s): ${n("recalled")} recalled, ${n("partial")} partial, ${n("forgot")} forgot; last ${rs.map((r) => r.performed_at).sort().at(-1)}`);
     }
     L.push("");
   }

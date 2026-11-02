@@ -6,6 +6,11 @@ import type { ArtifactSpec } from "../storage/artifacts.js";
 import { initProject, registerProject, resolveProject, unregisterProject, type Runtime } from "../storage/project.js";
 import * as store from "../storage/store.js";
 
+/** A check that ran but gave no time is taken to have run when it is recorded. */
+function withCheckTimes<T extends { checks: { status: string; performed_at?: string }[] }>(body: T, now: string): T {
+  return { ...body, checks: body.checks.map((c) => (c.status === "not_run" || c.performed_at ? c : { ...c, performed_at: now })) };
+}
+
 export interface Annotations { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
 export interface InvokeOpts { discover: boolean }
 export interface Tool {
@@ -138,7 +143,7 @@ export const TOOLS: Tool[] = [
       artifacts: z.array(artifactSpec).max(20).optional().describe("Files assessed. Defaults to the files the attempts referenced, hashed as they are now."),
       preserve: z.boolean().optional(), assessment: assessmentBody,
     }),
-    run: async (rt, a, o) => store.recordAssessment(await ctx(rt, a, o), { activity_id: a.activity_id, attempt_ids: a.attempt_ids, supersedes: a.supersedes, artifacts: a.artifacts as ArtifactSpec[] | undefined, preserve: a.preserve, body: a.assessment }),
+    run: async (rt, a, o) => store.recordAssessment(await ctx(rt, a, o), { activity_id: a.activity_id, attempt_ids: a.attempt_ids, supersedes: a.supersedes, artifacts: a.artifacts as ArtifactSpec[] | undefined, preserve: a.preserve, body: withCheckTimes(a.assessment, iso(rt.clock.now())) }),
   }),
   tool({
     name: "chiron_progress", title: "Evidence-based progress", annotations: read,
