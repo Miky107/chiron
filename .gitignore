@@ -1,0 +1,11 @@
+node_modules/
+.pnpm-store/
+build/
+server/
+cli/
+coverage/
+*.log
+.DS_Store
+.env
+.env.*
+*.tsbuildinfo
