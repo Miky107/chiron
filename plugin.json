@@ -24,8 +24,8 @@
           "Set up Chiron in this folder.",
           "Give me a practice problem on a topic I'm studying and assess my answer."
         ],
-        "brandColor": "#8A5A2B",
-        "brandColorDark": "#D1A36B",
+        "brandColor": "#2F7D7A",
+        "brandColorDark": "#7CCBC6",
         "composerIcon": "./assets/chiron.svg",
         "composerIconDark": "./assets/chiron.svg",
         "logo": "./assets/chiron.svg",
