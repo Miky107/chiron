@@ -107,7 +107,7 @@ Learners are often poorly calibrated, and fluent study inflates confidence. Erro
 **In Chiron**
 
 - Attempts can carry `self_assessment` (`confidence`, `predicted_outcome`, `reflection`), captured before feedback.
-- Progress reports the `calibration` counts, including `high_confidence_errors`, and flags persistent overconfidence.
+- Progress reports the `calibration` counts, including `high_confidence_errors` (a confident failure, or a confident answer with a recorded misconception), and flags persistent overconfidence.
 - Reviews can also carry the learner's `confidence`, and calibration counts them (recalled as correct, forgot as an error).
 - `chiron-assess` tells the learner plainly when a confident answer was wrong, and `chiron-tutor` and `chiron-review` revisit such errors later.
 
@@ -138,7 +138,7 @@ Moving on only after the prerequisites are secure, with corrective feedback in b
 **In Chiron**
 
 - `competencies.yaml` can declare `prerequisites`. Progress reports `blocked_by` for prerequisites not yet applied at `guided_application`, and suggests working on them first.
-- `mastery_claim_supported` requires all of the following: independence (unassisted transfer), retention (delayed unassisted success), corroboration (two different tasks) and no open misconception.
+- `mastery_claim_supported` requires all of the following: independence (unassisted transfer), retention (delayed unassisted success), two different unassisted full problems solved at `independent_solution` or above, and no open misconception.
 
 **Limits:** Chiron does not estimate a probability of mastery as Bayesian Knowledge Tracing does. It reports discrete evidence and the reason for each judgment. The "2 sigma" figure comes from small early studies and is not reproduced at that size in later work; VanLehn's (2011) review puts human tutoring nearer d ≈ 0.79.
 
@@ -208,11 +208,14 @@ Autonomy, competence and relatedness support motivation. Self-regulated learners
 | Rule | Value | Why that value |
 | --- | --- | --- |
 | Retention threshold | unassisted success ≥ 1 day after the first success | The smallest gap that separates retention from same-session performance; longer gaps are better evidence. |
-| Corroboration | 2 distinct activities at or above the level | The minimum that is not a single observation. |
+| Corroboration | 2 distinct activities, fully met (`meets`), at or above the level | The minimum that is not a single observation; partly met work also shows errors, so it does not corroborate. |
+| Mastery claim | independence, retention, no open misconception, and 2 distinct unassisted full problems at `independent_solution` or above | One unaided task is weak evidence; a second, different one rules out a lucky or familiar item. |
 | Prerequisite met | `guided_application` or higher | Enough to build on with support. |
 | Review intervals | 1, 3, 7, 14, 30, 60, 120 days | An expanding schedule in line with the spacing literature, not fitted to individuals. |
 | Overconfidence flag | at least 2 overconfident attempts, and at least half of the rated ones | Avoids flagging a single slip. |
 | Retention lapse | a `forgot` review after the last unassisted success | Successive relearning: forgetting resets the evidence until it is retrieved again. |
 | Independence | unassisted, full-problem transfer task assessed at `transfer` or above | A worked or completed transfer task, or one judged below transfer, does not show independent transfer. |
 | Future-time guard | times more than 5 minutes ahead are rejected; a review counts at the earlier of `performed_at` and `created_at` | A post-dated record could otherwise fake a delay and satisfy retention. |
-| Review ladder start | the first successful assessment; a later `does_not_meet` counts as forgetting | Review only spaces what was learned; failing again restarts the schedule. |
+| Review ladder start | the first fully met assessment whose answer was not generated; a later `does_not_meet` counts as forgetting | Review only spaces what was learned; partly met or copied work is not yet learned, and failing again restarts the schedule. |
+| Confident error | high confidence and either `does_not_meet` or a recorded misconception | A specific misconception held confidently is the target of hypercorrection even inside partly correct work. |
+| Inconclusive work | asks for a resubmission or reassessment, and infers nothing | Unreadable or incomplete work is no evidence either way. |
