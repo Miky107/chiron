@@ -7,7 +7,8 @@ import { ChironError } from "../core/errors.js";
 import { CHIRON_DIR, SCHEMAS, VERSION } from "../core/version.js";
 import { progress as progressOf } from "../domain/progress.js";
 import { reviewQueue, type DueItem } from "../domain/review.js";
-import { validateActivity, validateAssessment, validateAttempt, validateRediscovery, worstAssistance } from "../domain/rules.js";
+import { compsOf, effective, groupBy } from "../domain/evidence.js";
+import { validateActivity, validateAssessment, validateAttempt, validatePrerequisites, validateRediscovery, validateReview, worstAssistance } from "../domain/rules.js";
 import {
   activitySchema, assessmentSchema, attemptSchema, competenciesFileSchema, rediscoverySchema, reviewSchema,
   type Activity, type ArtifactRef, type Assessment, type AssessmentBody, type Attempt, type Competency, type Rediscovery, type RediscoveryBody, type Review,
@@ -107,14 +108,21 @@ export async function upsertCompetency(ctx: Ctx, id: string, c: { name: string; 
     const existed = doc.hasIn(["competencies", id]);
     doc.setIn(["competencies", id], doc.createNode({ name: c.name, ...(c.description ? { description: c.description } : {}), prerequisites: c.prerequisites ?? [] }));
     const out = doc.toString({ lineWidth: 0 });
-    validateRecord(competenciesFileSchema, parseDocument(out, { schema: "core" }).toJS(), rel, SCHEMAS.competencies);
+    const next = validateRecord(competenciesFileSchema, parseDocument(out, { schema: "core" }).toJS(), rel, SCHEMAS.competencies).competencies;
+    validatePrerequisites(next);
+    const undefinedPrereqs = (c.prerequisites ?? []).filter((p) => !next[p]);
     await atomicWriteText(abs, out);
     await audit(ctx, existed ? "competency.update" : "competency.create", id);
-    return { competency: id, created: !existed };
+    return { competency: id, created: !existed, ...(undefinedPrereqs.length ? { warnings: [`prerequisites not yet defined: ${undefinedPrereqs.join(", ")} (define them so progress can check them)`] } : {}) };
   });
 }
 
 const now = (ctx: Ctx) => iso(ctx.rt.clock.now());
+/** Learner-supplied times may not lie in the future: a future date could fake a spacing delay. */
+const SKEW_MS = 5 * 60_000;
+function notFuture(ctx: Ctx, at: string | undefined, what: string): void {
+  if (at && Date.parse(at) > ctx.rt.clock.now().getTime() + SKEW_MS) throw new ChironError("INVALID_INPUT", `${what} is in the future: ${at}`);
+}
 const need = <T>(x: T | undefined, what: string): T => { if (x === undefined) throw new ChironError("NOT_FOUND", `${what} not found`); return x; };
 
 // ───────── activities ─────────
@@ -165,6 +173,8 @@ export async function getActivity(ctx: Ctx, id: string) {
 export interface AttemptInput extends Omit<Attempt, "schema" | "id" | "project_id" | "created_at" | "artifacts" | "status"> { artifacts: ArtifactSpec[] }
 export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
   validateAttempt(i);
+  notFuture(ctx, i.submitted_at, "submitted_at");
+  notFuture(ctx, i.started_at, "started_at");
   const d = await loadAll(ctx, ["activity", "attempt"]);
   need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
   if (i.client_ref) {
@@ -190,6 +200,7 @@ export interface AssessmentInput { activity_id: string; attempt_ids: string[]; s
 export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
   const d = await loadAll(ctx, ["activity", "attempt", "assessment"]);
   const activity = need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
+  if (new Set(i.attempt_ids).size !== i.attempt_ids.length) throw new ChironError("INVALID_INPUT", "attempt_ids contains duplicates");
   const attempts = i.attempt_ids.map((id) => {
     const a = need(d.attempts.find((x) => x.id === id), `attempt ${id}`);
     if (a.activity_id !== i.activity_id) throw new ChironError("INVALID_INPUT", `attempt ${id} belongs to another activity`);
@@ -198,6 +209,15 @@ export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
   if (i.supersedes) {
     const s = need(d.assessments.find((x) => x.id === i.supersedes), `assessment ${i.supersedes}`);
     if (s.activity_id !== i.activity_id) throw new ChironError("INVALID_INPUT", "supersedes must reference an assessment of the same activity");
+    const rev = d.assessments.find((x) => x.supersedes === s.id);
+    if (rev) throw new ChironError("INVALID_INPUT", `assessment ${s.id} was already revised by ${rev.id}`, `Supersede ${rev.id} instead.`);
+    const missing = s.attempt_ids.filter((id) => !i.attempt_ids.includes(id));
+    if (missing.length) throw new ChironError("INVALID_INPUT", `a revision must cover the attempts it replaces; missing ${missing.join(", ")}`);
+  }
+  if (i.body.resolved_misconceptions.length) {
+    const known = new Set(effective(d.assessments).flatMap((a) => a.misconceptions.map((m) => m.tag)));
+    const unknown = i.body.resolved_misconceptions.filter((t) => !known.has(t));
+    if (unknown.length) throw new ChironError("RULE_VIOLATION", `resolved_misconceptions names tags never recorded: ${unknown.join(", ")}`, "Only a misconception recorded in an earlier assessment can be resolved; reuse its exact tag.");
   }
   const assistance = worstAssistance(attempts.map((a) => a.assistance.level));
   validateAssessment(i.body, { assistance, activity });
@@ -232,12 +252,23 @@ export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
 // ───────── reviews / rediscoveries ─────────
 export interface ReviewInput extends Omit<Review, "schema" | "id" | "project_id" | "created_at" | "artifacts"> { artifacts: ArtifactSpec[] }
 export async function recordReview(ctx: Ctx, i: ReviewInput) {
-  const d = await loadAll(ctx, ["activity"]);
-  if (i.activity_id) need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
+  validateReview(i);
+  notFuture(ctx, i.performed_at, "performed_at");
+  const [d, comps] = await Promise.all([loadAll(ctx, ["activity"]), readCompetencies(ctx)]);
+  if (i.activity_id) {
+    const a = need(d.activities.find((x) => x.id === i.activity_id), `activity ${i.activity_id}`);
+    if (!compsOf(a).includes(i.competency)) throw new ChironError("INVALID_INPUT", `activity ${a.id} does not cover competency ${i.competency}`);
+  }
+  if (!comps[i.competency] && !d.activities.some((a) => compsOf(a).includes(i.competency))) {
+    throw new ChironError("NOT_FOUND", `unknown competency ${i.competency}`, "Review a competency that has been defined or practised; check chiron_review_queue for exact names.");
+  }
   const artifacts: ArtifactRef[] = [];
   for (const s of i.artifacts) artifacts.push(await captureArtifact(ctx.rt, ctx.project, s));
   const { artifacts: _s, ...rest } = i;
-  return { created: true, review: await persist(ctx, "review", { schema: SCHEMAS.review, id: newId(PREFIX.review, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), artifacts, ...rest } as Review) };
+  const review = await persist(ctx, "review", { schema: SCHEMAS.review, id: newId(PREFIX.review, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), artifacts, ...rest } as Review);
+  const after = await loadAll(ctx, ["activity", "assessment", "review"]);
+  const next = reviewQueue(after, ctx.rt.clock.now(), true).find((q) => q.competency === review.competency);
+  return { created: true, review, next_review: next ? { due_at: next.due_at, review_step: next.review_step } : null };
 }
 
 export interface RediscoveryInput { body: RediscoveryBody; artifacts: ArtifactSpec[] }
@@ -305,10 +336,12 @@ export async function exportSummary(ctx: Ctx): Promise<{ format: "markdown"; con
   }
   if (!prog.length) L.push("_No evidence yet._");
   L.push("", "## Activities", "");
+  const attemptsOf = groupBy(d.attempts, (x) => [x.activity_id]);
+  const assessmentsOf = groupBy(d.assessments, (x) => [x.activity_id]);
   for (const a of d.activities) {
     L.push(`### ${a.title} (${a.id})`, `- kind/role/scaffold: ${a.kind}/${a.role}/${a.scaffold}; goal: ${a.goal}; success condition: ${a.success_condition}`);
-    for (const t of d.attempts.filter((x) => x.activity_id === a.id)) L.push(`- attempt ${t.id} at ${t.submitted_at}: assistance **${t.assistance.level}** (${t.assistance.evidence}${t.assistance.hints !== undefined ? `, ${t.assistance.hints} hint(s)` : ""})${t.self_assessment ? `; self-rated confidence ${t.self_assessment.confidence}` : ""}; files: ${t.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
-    for (const s of d.assessments.filter((x) => x.activity_id === a.id)) {
+    for (const t of attemptsOf.get(a.id) ?? []) L.push(`- attempt ${t.id} at ${t.submitted_at}: assistance **${t.assistance.level}** (${t.assistance.evidence}${t.assistance.hints !== undefined ? `, ${t.assistance.hints} hint(s)` : ""})${t.self_assessment?.confidence ? `; self-rated confidence ${t.self_assessment.confidence}` : ""}; files: ${t.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
+    for (const s of assessmentsOf.get(a.id) ?? []) {
       L.push(`- assessment ${s.id} at ${s.assessed_at}${s.supersedes ? ` (supersedes ${s.supersedes})` : ""}: **${s.outcome}** (confidence ${s.confidence}, assistance ${s.assistance}); files: ${s.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
       L.push(`  - verified: ${s.verified.join("; ") || "—"}`, `  - unverified: ${s.unverified.join("; ") || "—"}`, `  - limitations: ${s.limitations.join("; ") || "—"}`);
     }

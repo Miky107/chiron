@@ -13,6 +13,9 @@ export interface Data {
   competencies: Record<string, Competency>;
 }
 
+/** When a review happened: never later than when it was recorded, so a future-dated review cannot fake a delay. */
+export const reviewTime = (r: Pick<Review, "performed_at" | "created_at">): number => Math.min(ts(r.performed_at), ts(r.created_at));
+
 export const compsOf = (a: Activity | undefined): string[] => (a && a.competencies.length ? a.competencies : ["general"]);
 
 export const isSuccess = (a: Assessment): boolean => a.outcome === "meets" || a.outcome === "partially_meets";
@@ -57,19 +60,27 @@ export interface Calibration {
   predictions_matched: number;
 }
 
-/** Compare self-assessments with the latest assessment of each attempt. Linear in the assessments given. */
-export function calibration(assessments: Assessment[], attemptsById: Map<string, Attempt>): Calibration {
+/**
+ * Compare the learner's confidence (given before feedback) with results: the latest conclusive assessment of each
+ * attempt, and each review. Linear in the records given.
+ */
+export function calibration(assessments: Assessment[], attemptsById: Map<string, Attempt>, reviews: Review[] = []): Calibration {
   const latest = new Map<string, Assessment["outcome"]>();
-  for (const a of assessments) for (const id of a.attempt_ids) latest.set(id, a.outcome);
+  for (const a of assessments) if (a.outcome !== "inconclusive") for (const id of a.attempt_ids) latest.set(id, a.outcome);
   const c: Calibration = { rated: 0, overconfident: 0, underconfident: 0, high_confidence_errors: 0, predictions: 0, predictions_matched: 0 };
+  const rate = (conf: string | undefined, met: boolean, failed: boolean) => {
+    if (!conf) return;
+    c.rated++;
+    if (conf === "high" && !met) c.overconfident++;
+    if (conf === "low" && met) c.underconfident++;
+    if (conf === "high" && failed) c.high_confidence_errors++;
+  };
   for (const [id, outcome] of latest) {
     const s = attemptsById.get(id)?.self_assessment;
-    if (!s || outcome === "inconclusive") continue;
-    c.rated++;
-    if (s.confidence === "high" && outcome !== "meets") c.overconfident++;
-    if (s.confidence === "low" && outcome === "meets") c.underconfident++;
-    if (s.confidence === "high" && outcome === "does_not_meet") c.high_confidence_errors++;
+    if (!s) continue;
+    rate(s.confidence, outcome === "meets", outcome === "does_not_meet");
     if (s.predicted_outcome) { c.predictions++; if (s.predicted_outcome === outcome) c.predictions_matched++; }
   }
+  for (const r of reviews) rate(r.confidence, r.outcome === "recalled", r.outcome === "forgot");
   return c;
 }

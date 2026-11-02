@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { iso } from "../core/clock.js";
 import { ChironError } from "../core/errors.js";
 import { ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, CONFIDENCE, SCAFFOLDS, TRANSFER_DISTANCE, assessmentBody, isoTimestamp, recordId, rediscoveryBody, slug, sourceRef } from "../domain/schema.js";
 import type { ArtifactSpec } from "../storage/artifacts.js";
@@ -116,9 +117,11 @@ export const TOOLS: Tool[] = [
       return store.recordAttempt(c, {
         activity_id: a.activity_id, type: a.type, summary: a.summary, fidelity: a.fidelity,
         assistance: { level: a.assistance_level, evidence: a.assistance_evidence, ...(a.hints !== undefined ? { hints: a.hints } : {}), ...(a.assistance_notes ? { notes: a.assistance_notes } : {}) },
-        ...(a.self_confidence ? { self_assessment: { confidence: a.self_confidence, ...(a.predicted_outcome ? { predicted_outcome: a.predicted_outcome } : {}), ...(a.reflection ? { reflection: a.reflection } : {}) } } : {}),
+        ...(a.self_confidence || a.predicted_outcome || a.reflection
+          ? { self_assessment: { ...(a.self_confidence ? { confidence: a.self_confidence } : {}), ...(a.predicted_outcome ? { predicted_outcome: a.predicted_outcome } : {}), ...(a.reflection ? { reflection: a.reflection } : {}) } }
+          : {}),
         artifacts: a.artifacts as ArtifactSpec[], ...(a.started_at ? { started_at: a.started_at } : {}),
-        submitted_at: a.submitted_at ?? c.rt.clock.now().toISOString().replace(/\.\d+Z$/, "Z"), ...(a.client_ref ? { client_ref: a.client_ref } : {}),
+        submitted_at: a.submitted_at ?? iso(c.rt.clock.now()), ...(a.client_ref ? { client_ref: a.client_ref } : {}),
       } as never);
     },
   }),
@@ -149,15 +152,15 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_review_record", title: "Record a review", annotations: append,
-    description: "Record a spaced-review result (recalled, partial, forgot) with the assistance used. Only unassisted recall lengthens the interval.",
+    description: "Record a spaced-review result from the learner's first unaided try (recalled, partial, forgot), the assistance used and their confidence before the answer was revealed. Only unassisted recall lengthens the interval; generated answers count as forgot. Returns the next due date.",
     shape: withSel({
       competency: slug, activity_id: recordId.optional(), performed_at: isoTimestamp.optional(), outcome: z.enum(["recalled", "partial", "forgot"]),
-      assistance: z.enum(ASSISTANCE), transfer_probe: z.boolean().default(false), notes: z.string().max(2000).optional(), artifacts,
+      assistance: z.enum(ASSISTANCE), confidence: z.enum(CONFIDENCE).optional().describe("The learner's confidence before the answer was revealed."), transfer_probe: z.boolean().default(false), notes: z.string().max(2000).optional(), artifacts,
     }),
     run: async (rt, a, o) => {
       const c = await ctx(rt, a, o);
       const { project_root: _r, project: _p, ...rest } = a;
-      return store.recordReview(c, { ...rest, performed_at: a.performed_at ?? c.rt.clock.now().toISOString().replace(/\.\d+Z$/, "Z") } as never);
+      return store.recordReview(c, { ...rest, performed_at: a.performed_at ?? iso(c.rt.clock.now()) } as never);
     },
   }),
   tool({

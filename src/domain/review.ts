@@ -1,4 +1,4 @@
-import { compsOf, DAY, effective, groupBy, isSuccess, ts, type Data } from "./evidence.js";
+import { compsOf, DAY, effective, isSuccess, reviewTime, ts, type Data } from "./evidence.js";
 
 /** Expanding intervals; the first check comes a day after learning (Cepeda et al. 2008: gap grows with retention goal). */
 export const REVIEW_INTERVALS_DAYS = [1, 3, 7, 14, 30, 60, 120];
@@ -17,9 +17,10 @@ export interface DueItem {
  * Interval step from review history (successive relearning: Rawson & Dunlosky).
  * Unassisted recall advances; assisted recall holds; partial steps back one; forgetting restarts.
  */
-export function reviewStep(revs: { outcome: "recalled" | "partial" | "forgot"; assistance: string }[]): number {
+export function reviewStep(revs: { outcome: Event["outcome"]; assistance: string }[]): number {
   let step = 0;
   for (const r of revs) {
+    if (r.outcome === "learned") continue;
     if (r.outcome === "forgot") step = 0;
     else if (r.outcome === "partial") step = Math.max(0, step - 1);
     else if (r.assistance === "none") step++;
@@ -27,27 +28,38 @@ export function reviewStep(revs: { outcome: "recalled" | "partial" | "forgot"; a
   return step;
 }
 
-/** Spaced-retrieval queue from real history only. Returns competencies, not questions. O(n log n). */
+interface Event { t: number; outcome: "recalled" | "partial" | "forgot" | "learned"; assistance: string }
+
+/**
+ * Spaced-retrieval queue from real history only. Returns competencies, not questions. O(n log n).
+ * A competency enters the queue after its first successful assessment. Reviews move it along the ladder,
+ * and a later failed assessment counts as forgetting.
+ */
 export function reviewQueue(d: Pick<Data, "activities" | "assessments" | "reviews">, now: Date, includeNotDue = false): DueItem[] {
   const byId = new Map(d.activities.map((a) => [a.id, a]));
-  const grouped = groupBy(effective(d.assessments).filter(isSuccess), (a) => compsOf(byId.get(a.activity_id)));
-  const revsBy = groupBy([...d.reviews].sort((a, b) => ts(a.performed_at) - ts(b.performed_at)), (r) => [r.competency]);
-  const comps = new Set<string>([...grouped.keys(), ...revsBy.keys()]);
+  const events = new Map<string, Event[]>();
+  const add = (c: string, e: Event) => { const l = events.get(c); if (l) l.push(e); else events.set(c, [e]); };
+  for (const a of effective(d.assessments)) {
+    const kind = isSuccess(a) ? "learned" : a.outcome === "does_not_meet" ? "forgot" : undefined;
+    if (kind) for (const c of compsOf(byId.get(a.activity_id))) add(c, { t: ts(a.assessed_at), outcome: kind, assistance: a.assistance });
+  }
+  for (const r of d.reviews) add(r.competency, { t: reviewTime(r), outcome: r.outcome, assistance: r.assistance });
   const out: DueItem[] = [];
-  for (const c of comps) {
-    const good = grouped.get(c) ?? [];
-    const revs = revsBy.get(c) ?? [];
-    const step = reviewStep(revs);
-    let last = -Infinity;
-    for (const a of good) last = Math.max(last, ts(a.assessed_at));
-    for (const r of revs) last = Math.max(last, ts(r.performed_at));
+  for (const [c, raw] of events) {
+    const evs = raw.sort((x, y) => x.t - y.t);
+    const firstLearned = evs.findIndex((e) => e.outcome === "learned");
+    if (firstLearned < 0) continue; // nothing learned yet: a diagnostic or practice comes before review
+    const hist = evs.slice(firstLearned);
+    const step = reviewStep(hist);
+    const last = hist[hist.length - 1]!.t;
     const days = REVIEW_INTERVALS_DAYS[Math.min(step, REVIEW_INTERVALS_DAYS.length - 1)]!;
     const due = last + days * DAY;
     if (!includeNotDue && now.getTime() < due) continue;
+    const reviewed = hist.some((e) => e.outcome !== "learned");
     out.push({
       competency: c, due_at: new Date(due).toISOString(), overdue_days: Math.max(0, Math.floor((now.getTime() - due) / DAY)),
       review_step: step, last_evidence_at: new Date(last).toISOString(),
-      reason: revs.length ? `review step ${step}; interval ${days}d` : `first retention check; interval ${days}d after successful work`,
+      reason: reviewed ? `review step ${step}; interval ${days}d` : `first retention check; interval ${days}d after successful work`,
     });
   }
   return out.sort((a, b) => b.overdue_days - a.overdue_days || a.competency.localeCompare(b.competency));

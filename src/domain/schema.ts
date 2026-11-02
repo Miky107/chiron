@@ -4,7 +4,12 @@ import { SCHEMAS } from "../core/version.js";
 export const isoTimestamp = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/, "ISO 8601 timestamp with timezone")
-  .refine((s) => !Number.isNaN(Date.parse(s)), "not a valid date");
+  .refine((s) => {
+    // Date.parse silently rolls impossible dates (2026-02-30 -> Mar 2); require the calendar date to round-trip.
+    const [y, m, d] = s.slice(0, 10).split("-").map(Number) as [number, number, number];
+    const u = new Date(Date.UTC(y, m - 1, d));
+    return !Number.isNaN(Date.parse(s)) && u.getUTCFullYear() === y && u.getUTCMonth() === m - 1 && u.getUTCDate() === d && +s.slice(11, 13) < 24;
+  }, "not a valid date");
 export const recordId = z.string().regex(/^[a-z]{2,6}_[0-9a-z]{8,40}$/, "Chiron record id");
 export const slug = z.string().min(1).max(80).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "lowercase words separated by single dashes");
 export const sha256Hex = z.string().regex(/^[a-f0-9]{64}$/);
@@ -92,8 +97,9 @@ export const attemptSchema = z
       .strict(),
     /** The learner's own judgment, captured before any feedback (calibration; Koriat & Bjork). */
     self_assessment: z
-      .object({ confidence: z.enum(CONFIDENCE), predicted_outcome: z.enum(["meets", "partially_meets", "does_not_meet"]).optional(), reflection: z.string().max(2000).optional() })
+      .object({ confidence: z.enum(CONFIDENCE).optional(), predicted_outcome: z.enum(["meets", "partially_meets", "does_not_meet"]).optional(), reflection: z.string().max(2000).optional() })
       .strict()
+      .refine((x) => x.confidence || x.predicted_outcome || x.reflection, "self_assessment needs at least one field")
       .optional(),
     artifacts: z.array(artifactRef).default([]),
     started_at: isoTimestamp.optional(),
@@ -200,6 +206,8 @@ export const reviewSchema = z
     performed_at: isoTimestamp,
     outcome: z.enum(["recalled", "partial", "forgot"]),
     assistance: z.enum(ASSISTANCE),
+    /** The learner's confidence before the answer was revealed. */
+    confidence: z.enum(CONFIDENCE).optional(),
     transfer_probe: z.boolean().default(false),
     notes: z.string().max(2000).optional(),
     artifacts: z.array(artifactRef).default([]),

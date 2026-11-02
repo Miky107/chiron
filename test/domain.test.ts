@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { progress } from "../src/domain/progress.js";
 import { reviewQueue, reviewStep } from "../src/domain/review.js";
-import { validateActivity, validateAssessment, validateAttempt } from "../src/domain/rules.js";
+import { validateActivity, validateAssessment, validateAttempt, validatePrerequisites, validateReview } from "../src/domain/rules.js";
 import type { Activity, Assessment, AssessmentBody, Attempt, Review } from "../src/domain/schema.js";
 
 const P = "chprj_00000000";
@@ -111,5 +111,53 @@ describe("review scheduling (successive relearning)", () => {
     const q = reviewQueue({ activities: [a], assessments: [asm(a, 0)], reviews: [] }, new Date(day(1)));
     expect(q).toHaveLength(1);
     expect(q[0]!.due_at.slice(0, 10)).toBe(day(1).slice(0, 10));
+  });
+});
+
+describe("regressions from review", () => {
+  it("a worked-example transfer does not confirm independence; transfer needs the transfer level", () => {
+    const we = act({ role: "transfer", scaffold: "worked_example" });
+    expect(only(data([we], [asm(we, 0, { level_demonstrated: "explanation" })])).independence_confirmed).toBe(false);
+    const t = act({ role: "transfer" });
+    expect(only(data([t], [asm(t, 0, { level_demonstrated: "independent_solution" })])).independence_confirmed).toBe(false);
+  });
+  it("retention needs assessed work, ignores future-dated reviews, and lapses after forgetting", () => {
+    expect(only(data([act()], [], [rev(0, "recalled"), rev(2, "recalled")])).retention_confirmed).toBe(false);
+    const a = act();
+    const future = { ...rev(3, "recalled"), created_at: day(0) };
+    expect(only(data([a], [asm(a, 0)], [future])).retention_confirmed).toBe(false);
+    const p = only(data([a], [asm(a, 0)], [rev(3, "recalled"), rev(10, "forgot")]));
+    expect(p.retention_confirmed).toBe(false);
+    expect(p.suggested_next).toMatch(/relearn/);
+  });
+  it("a misconception resolved on one competency closes it everywhere", () => {
+    const ab = act({ competencies: ["a", "b"] }), a = act({ competencies: ["a"] });
+    const tagged = asm(ab, 0, { outcome: "partially_meets", level_demonstrated: "guided_application", misconceptions: [{ tag: "m", description: "d" }], next_steps: [{ type: "practice", description: "x" }] });
+    expect(only(data([ab, a], [tagged, asm(a, 1, { resolved_misconceptions: ["m"] })]), "b").unresolved_misconceptions).toEqual([]);
+  });
+  it("success on a worked example still asks for an unaided full problem before retention", () => {
+    const we = act({ scaffold: "worked_example" }), full = act();
+    const p = only(data([we, full], [asm(we, 0, { level_demonstrated: "explanation" }), asm(full, 1, { outcome: "partially_meets", assistance: "hint", level_demonstrated: "guided_application", next_steps: [{ type: "practice", description: "x" }] })]));
+    expect(p.suggested_next).toMatch(/without hints/);
+  });
+  it("a later failed assessment resets the review ladder; nothing learned means nothing to review", () => {
+    const a = act();
+    const fail = asm(a, 5, { outcome: "does_not_meet", level_demonstrated: undefined, next_steps: [{ type: "practice", description: "x" }] });
+    const q = reviewQueue({ activities: [a], assessments: [asm(a, 0), fail], reviews: [rev(1, "recalled"), rev(4, "recalled")] }, new Date(day(6)));
+    expect(q[0]).toMatchObject({ review_step: 0 });
+    expect(reviewQueue({ activities: [a], assessments: [], reviews: [rev(1, "forgot")] }, new Date(day(9)))).toHaveLength(0);
+  });
+  it("partially met work cannot claim more than guided application; prerequisite cycles are rejected", () => {
+    expect(() => validateAssessment(body({ outcome: "partially_meets", next_steps: [{ type: "practice", description: "x" }] }), { assistance: "none", activity: act() })).toThrow(/at most guided_application/);
+    expect(() => validatePrerequisites({ x: { prerequisites: ["y"] }, y: { prerequisites: ["x"] } })).toThrow(/cycle/);
+    expect(() => validateReview({ outcome: "recalled", assistance: "generated" })).toThrow();
+  });
+  it("calibration uses the latest conclusive result and includes reviews", () => {
+    const a = act();
+    const t = { id: id("chatt"), self_assessment: { confidence: "high" } } as Attempt;
+    const fail = asm(a, 0, { attempt_ids: [t.id], outcome: "does_not_meet", level_demonstrated: undefined, next_steps: [{ type: "practice", description: "x" }] });
+    const inc = asm(a, 1, { attempt_ids: [t.id], outcome: "inconclusive", level_demonstrated: undefined, dimensions: body().dimensions });
+    const r = { ...rev(2, "forgot"), confidence: "high" } as Review;
+    expect(only(data([a], [fail, inc], [r], { attempts: [t] })).calibration).toMatchObject({ rated: 2, high_confidence_errors: 2 });
   });
 });

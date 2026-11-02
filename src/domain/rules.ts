@@ -1,5 +1,5 @@
 import { ChironError } from "../core/errors.js";
-import { LEVELS, type Activity, type Assistance, type AssessmentBody, type Attempt, type Level, type RediscoveryBody, type Scaffold } from "./schema.js";
+import { LEVELS, type Activity, type Assistance, type AssessmentBody, type Attempt, type Competency, type Level, type RediscoveryBody, type Review, type Scaffold } from "./schema.js";
 
 const ASSIST_RANK: Record<Assistance, number> = { none: 0, hint: 1, pair_programming: 2, unknown: 3, generated: 4 };
 export const worstAssistance = (xs: Assistance[]): Assistance => xs.reduce<Assistance>((a, b) => (ASSIST_RANK[b] > ASSIST_RANK[a] ? b : a), "none");
@@ -32,6 +32,29 @@ export function validateAttempt(a: Pick<Attempt, "assistance">): void {
   const { level, hints } = a.assistance;
   if (level === "none" && hints) violation(`assistance is "none" but ${hints} hint(s) were recorded; use "hint"`, "Any hint, however small, is assistance.");
   if (level === "hint" && hints === 0) violation('assistance is "hint" but hints is 0');
+}
+
+export function validateReview(r: Pick<Review, "outcome" | "assistance">): void {
+  if (r.assistance === "generated" && r.outcome !== "forgot") violation(`a review whose answer was given to the learner (generated) cannot be "${r.outcome}"`, 'Record it as "forgot" and relearn.');
+}
+
+/** Prerequisites must name other competencies and form no cycle. Iterative DFS, O(V + E). */
+export function validatePrerequisites(comps: Record<string, Pick<Competency, "prerequisites">>): void {
+  const state = new Map<string, 1 | 2>(); // 1 = on the current path, 2 = done
+  for (const root of Object.keys(comps)) {
+    if (state.has(root)) continue;
+    const stack: [string, number][] = [[root, 0]];
+    state.set(root, 1);
+    while (stack.length) {
+      const top = stack[stack.length - 1]!;
+      const pre = comps[top[0]]?.prerequisites ?? [];
+      if (top[1] >= pre.length) { state.set(top[0], 2); stack.pop(); continue; }
+      const p = pre[top[1]++]!;
+      if (p === top[0]) violation(`competency ${p} cannot be its own prerequisite`);
+      if (state.get(p) === 1) violation(`prerequisite cycle: ${[...stack.map(([c]) => c).slice(stack.findIndex(([c]) => c === p)), p].join(" -> ")}`);
+      if (!state.has(p)) { state.set(p, 1); stack.push([p, 0]); }
+    }
+  }
 }
 
 /** Honesty rules for an assessment. Throws RULE_VIOLATION; never silently adjusts. */
@@ -114,6 +137,9 @@ export function validateAssessment(b: AssessmentBody, ctx: { assistance: Assista
       violation(`level ${b.level_demonstrated} needs a transfer or investigation activity`);
     }
     if (b.outcome === "does_not_meet" || b.outcome === "inconclusive") violation(`outcome ${b.outcome} cannot demonstrate a level`);
+    if (b.outcome === "partially_meets" && levelIndex(b.level_demonstrated) > levelIndex("guided_application")) {
+      violation(`a partially met goal evidences at most guided_application, not ${b.level_demonstrated}`);
+    }
   }
 }
 
