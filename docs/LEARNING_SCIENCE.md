@@ -1,0 +1,205 @@
+# Learning science behind Chiron
+
+This document maps the research Chiron relies on to the rules it enforces and the procedures its skills follow. It also states where the evidence is weaker than the rule, so the heuristics are not mistaken for laws.
+
+Sources marked **(verified)** were checked against the publisher for this revision. The others are standard references in the field, cited from the literature as usually reported. Check them before quoting.
+
+## 1. Performance during practice is not learning
+
+The most important idea in Chiron. Fluent performance during practice, especially with help, often fails to predict what remains later or transfers. Conditions that slow practice down (spacing, interleaving, retrieval, generation) frequently improve long-term retention and transfer. These are "desirable difficulties".
+
+- Soderstrom, N. C., & Bjork, R. A. (2015). Learning versus performance: An integrative review. *Perspectives on Psychological Science*, 10(2), 176–199. doi:10.1177/1745691615569000 **(verified)**
+- Bastani, H., et al. (2025). Generative AI without guardrails can harm learning: Evidence from high school mathematics. *PNAS*, 122(26), e2422633122 (correction: e2518204122) **(verified)**. In a field experiment, unrestricted GPT-4 access raised practice performance by 48% but lowered later unassisted exam performance by 17%. A tutor version that gave hints instead of answers raised practice by 127% and largely removed the harm.
+
+**In Chiron**
+
+- Every assessment records the assistance used. The demonstrated level is capped by it: hint or pair programming reaches at most `guided_application`, `unknown` at most `explanation`, and generated work at most `exposure`.
+- Activities record their `scaffold`. A worked example evidences at most `explanation`; a completion problem at most `guided_application`.
+- The tutor gives hints, never solutions, unless asked. Hints are counted, and a bottom-out hint counts as `generated`.
+- `retention_confirmed` and `independence_confirmed` are reported separately from the level, because a level reached once with help says little about either.
+
+## 2. Retrieval practice
+
+Recalling information strengthens it more than restudying it, and the effect grows with delay.
+
+- Roediger, H. L., & Karpicke, J. D. (2006). Test-enhanced learning. *Psychological Science*, 17(3).
+- Rowland, C. A. (2014). The effect of testing versus restudy on retention: A meta-analytic review. *Psychological Bulletin*, 140(6).
+- Adesope, O. O., Trevisan, D. A., & Sundararajan, N. (2017). Rethinking the use of tests: A meta-analysis of practice testing. *Review of Educational Research*, 87(3).
+
+**In Chiron:** sessions end with recall, not a recap (`chiron-study`). Reviews ask for recall without notes and prefer new variations (`transfer_probe`), so that the idea is retrieved rather than the answer.
+
+## 3. Spacing and successive relearning
+
+Distributed practice beats massed practice. The best gap grows with how long the material must be retained. Successive relearning combines the two: retrieve until correct, then come back at expanding intervals. It produces durable retention at low cost.
+
+- Cepeda, N. J., et al. (2006). Distributed practice in verbal recall tasks. *Psychological Bulletin*, 132(3).
+- Cepeda, N. J., et al. (2008). Spacing effects in learning: A temporal ridgeline of optimal retention. *Psychological Science*, 19(11).
+- Rawson, K. A., & Dunlosky, J. Work on successive relearning (e.g. 2011, *Journal of Experimental Psychology: General*; 2022 review in *Current Directions in Psychological Science*).
+
+**In Chiron**
+
+- The review queue uses intervals of 1, 3, 7, 14, 30, 60 and 120 days. Unassisted recall moves up a step. Assisted recall holds. Partial recall steps back. Forgetting restarts at one day.
+- `chiron-review` relearns to criterion within the session, but records the outcome of the first unaided try.
+
+**Limits:** the specific intervals are a reasonable heuristic, not an optimum from the literature. Chiron does not model individual forgetting curves.
+
+## 4. Interleaving
+
+Mixing problem types makes learners choose the method, not just execute it. This improves later discrimination, especially for similar-looking categories and math problems.
+
+- Rohrer, D., & Taylor, K. (2007). The shuffling of mathematics problems improves learning. *Instructional Science*, 35.
+- Brunmair, M., & Richter, T. (2019). Similarity matters: A meta-analysis of interleaved learning and its moderators. *Psychological Bulletin*, 145(11).
+
+**In Chiron:** `chiron-practice` and `chiron-review` mix competencies instead of blocking them.
+
+**Limits:** the benefit depends on the material. It is weaker or reversed for very dissimilar categories and for some verbal material.
+
+## 5. Worked examples, fading and expertise reversal
+
+Novices learn more from studying worked examples than from unguided problem solving. As skill grows, this reverses: the guidance becomes redundant and can hurt. Support should fade step by step: worked example → completion problem → full problem.
+
+- Sweller, J., & Cooper, G. A. (1985); Sweller, J. (1988). Cognitive load during problem solving. *Cognitive Science*, 12.
+- Renkl, A., & Atkinson, R. K. (2003). Structuring the transition from example study to problem solving. *Educational Psychologist*, 38(1).
+- Kalyuga, S., Ayres, P., Chandler, P., & Sweller, J. (2003). The expertise reversal effect. *Educational Psychologist*, 38(1).
+
+**In Chiron:** `scaffold` on each activity caps the level. `suggested_next` proposes a worked example after an early failure, then "the same idea as a full problem" after a scaffolded success.
+
+## 6. Productive failure and pretesting
+
+Trying to solve a problem before instruction, even unsuccessfully, can improve conceptual understanding and transfer. This works when the failure is followed by instruction that builds on the attempt. Pretesting before study has a similar benefit for later recall.
+
+- Sinha, T., & Kapur, M. (2021). When problem solving followed by instruction works: Evidence for productive failure. *Review of Educational Research*, 91(5), 761–798. doi:10.3102/00346543211019105 **(verified)**. 53 studies and 166 comparisons; g = 0.36 in favour of productive failure on conceptual understanding and transfer. The effect was reversed for young children (grades 2–5) and depended on fidelity.
+- Richland, L. E., Kornell, N., & Kao, L. S. (2009). The pretesting effect. *Journal of Experimental Psychology: Applied*, 15(3).
+- Pan, S. C., & Carpenter, S. K. Reviews of prequestioning and pretesting (2023).
+- Slamecka, N. J., & Graf, P. (1978). The generation effect.
+
+**In Chiron:** a competency with no evidence gets "a short diagnostic: let the learner try before any explanation". `chiron-study` pretests before teaching, and `chiron-tutor` asks for an attempt before help.
+
+**Limits:** this sits in tension with section 5. Chiron resolves it by attempting first, then giving a worked example if the attempt fails. Productive failure is not recommended for young children.
+
+## 7. Feedback and feed-forward
+
+Feedback is among the strongest influences on learning, but its effect varies widely and is sometimes negative. Feedback about the task and the process helps. Feedback about the person (praise, ego) does not, and neither do grades without comments. Good feedback answers three questions: where am I going, how am I doing, and where to next?
+
+- Hattie, J., & Timperley, H. (2007). The power of feedback. *Review of Educational Research*, 77(1).
+- Kluger, A. N., & DeNisi, A. (1996). The effects of feedback interventions on performance. *Psychological Bulletin*, 119(2). About a third of the effects were negative.
+- Shute, V. J. (2008). Focus on formative feedback. *Review of Educational Research*, 78(1).
+- Butler, A. C., & Roediger, H. L. (2008). Feedback enhances the positive effects and reduces the negative effects of multiple-choice testing. *Memory & Cognition*, 36(3).
+- Black, P., & Wiliam, D. (1998). Assessment and classroom learning. *Assessment in Education*, 5(1).
+
+**In Chiron**
+
+- Assessments carry `feedback`. Any outcome below `meets` must include a concrete `next_steps` entry; the tool rejects it otherwise.
+- There are no scores, percentages or rankings anywhere.
+- Skills phrase feedback around the work, never the person.
+
+## 8. Confidence, calibration and hypercorrection
+
+Learners are often poorly calibrated, and fluent study inflates confidence. Errors made with high confidence are, surprisingly, *more* likely to be corrected after feedback (the hypercorrection effect). Making the learner commit to a confidence judgment before feedback both measures calibration and sets up that correction.
+
+- Butterfield, B., & Metcalfe, J. (2001). Errors committed with high confidence are hypercorrected. *Journal of Experimental Psychology: Learning, Memory, and Cognition*, 27(6).
+- Koriat, A., & Bjork, R. A. (2005). Illusions of competence in monitoring one's knowledge during study. *JEP: LMC*, 31(2).
+- Dunlosky, J., & Rawson, K. A. (2012). Overconfidence produces underachievement. *Learning and Instruction*, 22(4).
+
+**In Chiron**
+
+- Attempts can carry `self_assessment` (`confidence`, `predicted_outcome`, `reflection`), captured before feedback.
+- Progress reports the `calibration` counts, including `high_confidence_errors`, and flags persistent overconfidence.
+- `chiron-assess` tells the learner plainly when a confident answer was wrong.
+
+**Limits:** the measure is coarse, with three confidence levels and counts only. It is not a calibration curve.
+
+## 9. Misconceptions and conceptual change
+
+Misconceptions are often robust. They do not disappear because the correct idea was presented. Change needs the learner to see why the old idea fails and why the new one works better.
+
+- Posner, G. J., Strike, K. A., Hewson, P. W., & Gertzog, W. A. (1982). Accommodation of a scientific conception. *Science Education*, 66(2).
+- Chi, M. T. H. (2008). Three types of conceptual change. In *International Handbook of Research on Conceptual Change*.
+
+**In Chiron**
+
+- Misconceptions are tagged. They stay open until an assessment explicitly lists them in `resolved_misconceptions`, which requires an outcome of `meets` or `partially_meets`.
+- The mere absence of an error in later work does not close one.
+- An open misconception is the first priority of `suggested_next`, and it blocks a mastery claim.
+
+## 10. Mastery learning and prerequisites
+
+Moving on only after the prerequisites are secure, with corrective feedback in between, produces large gains. Domains have prerequisite structure: some competencies rely on others.
+
+- Bloom, B. S. (1968). Learning for mastery; (1984). The 2 sigma problem. *Educational Researcher*, 13(6).
+- Kulik, C.-L. C., Kulik, J. A., & Bangert-Drowns, R. L. (1990). Effectiveness of mastery learning programs: A meta-analysis. *Review of Educational Research*, 60(2).
+- Corbett, A. T., & Anderson, J. R. (1995). Knowledge tracing. *User Modeling and User-Adapted Interaction*, 4.
+- Doignon, J.-P., & Falmagne, J.-C. (1999). *Knowledge Spaces*. Springer.
+
+**In Chiron**
+
+- `competencies.yaml` can declare `prerequisites`. Progress reports `blocked_by` for prerequisites not yet applied at `guided_application`, and suggests working on them first.
+- `mastery_claim_supported` requires all of the following: independence (unassisted transfer), retention (delayed unassisted success), corroboration (two different tasks) and no open misconception.
+
+**Limits:** Chiron does not estimate a probability of mastery as Bayesian Knowledge Tracing does. It reports discrete evidence and the reason for each judgment. The "2 sigma" figure comes from small early studies and is not reproduced at that size in later work.
+
+## 11. Transfer
+
+Transfer is hard to obtain and depends on distance: near (same type, new surface) versus far (new context or representation). Claims of transfer need tasks that actually differ.
+
+- Barnett, S. M., & Ceci, S. J. (2002). When and where do we apply what we learn? A taxonomy for far transfer. *Psychological Bulletin*, 128(4).
+
+**In Chiron:** `role: transfer` with `transfer_of` and `transfer_distance`. These fields are rejected on non-transfer tasks. Only an unassisted, successful transfer confirms independence.
+
+## 12. Self-explanation, active engagement and effective strategies
+
+Explaining each step to oneself improves understanding. Constructive and interactive engagement beats passive reception (ICAP). Of the common study strategies, practice testing and distributed practice have the strongest evidence. Rereading and highlighting have weak evidence.
+
+- Chi, M. T. H., et al. (1989). Self-explanations. *Cognitive Science*, 13(2).
+- Bisra, K., Liu, Q., Nesbit, J. C., Salimi, F., & Winne, P. H. (2018). Inducing self-explanation: A meta-analysis. *Educational Psychology Review*, 30.
+- Chi, M. T. H., & Wylie, R. (2014). The ICAP framework. *Educational Psychologist*, 49(4).
+- Dunlosky, J., Rawson, K. A., Marsh, E. J., Nathan, M. J., & Willingham, D. T. (2013). Improving students' learning with effective learning techniques. *Psychological Science in the Public Interest*, 14(1).
+
+**In Chiron:** `chiron-study` and `chiron-tutor` ask the learner to predict, explain and recall after every small step. Material only explained to the learner is recorded as `exposure`.
+
+## 13. Tutoring and AI tutors
+
+Step-based human and computer tutoring are both effective, close to each other in size. Well-designed AI tutors can help, if they follow pedagogical practice instead of answering directly.
+
+- VanLehn, K. (2011). The relative effectiveness of human tutoring, intelligent tutoring systems, and other tutoring systems. *Educational Psychologist*, 46(4).
+- Wood, D., Bruner, J. S., & Ross, G. (1976). The role of tutoring in problem solving. *Journal of Child Psychology and Psychiatry*, 17(2).
+- Kestin, G., Miller, K., Klales, A., Milbourne, T., & Ponti, G. (2025). AI tutoring outperforms in-class active learning: an RCT introducing a novel research-based design in an authentic educational setting. *Scientific Reports*, 15, 17458. doi:10.1038/s41598-025-97652-6 **(verified)**. Harvard physics, n = 194: the median learning gain was more than double with an AI tutor built on pedagogical best practice. The effects were measured short-term.
+
+**In Chiron:** the tutoring rules in `chiron-tutor` (attempt first, hint ladder, scaffold then fade, short sessions) follow these principles, together with the Bastani guardrail result in section 1.
+
+## 14. Assessment design
+
+An assessment is an argument from observed evidence to a claim. The claim should not go beyond what the evidence supports, and the uncertainty should be stated.
+
+- Mislevy, R. J., Almond, R. G., & Lukas, J. F. (2003). A brief introduction to evidence-centered design. ETS Research Report.
+- Biggs, J., & Collis, K. (1982). The SOLO taxonomy; Anderson, L. W., & Krathwohl, D. R. (2001). Revised Bloom's taxonomy.
+
+**In Chiron**
+
+- Assessments separate `verified` from `unverified` items. A dimension based on `test_result` needs a check that really ran. `interpretation_uncertain` caps confidence.
+- The level ladder runs exposure → explanation → guided_application → independent_solution → transfer → research_inquiry. It is a practical ordering in the spirit of SOLO and revised Bloom, not a validated scale.
+
+## 15. Motivation and self-regulation
+
+Autonomy, competence and relatedness support motivation. Self-regulated learners plan, monitor and reflect.
+
+- Ryan, R. M., & Deci, E. L. (2000). Self-determination theory. *American Psychologist*, 55(1).
+- Zimmerman, B. J. (2002). Becoming a self-regulated learner. *Theory Into Practice*, 41(2).
+
+**In Chiron:** sessions are planned *with* the learner (`chiron-start`). Every suggestion carries a `rationale` the learner can see and accept or refuse. Reflections are recorded on attempts.
+
+## 16. What Chiron deliberately does not do
+
+- **Learning styles.** There is no good evidence that matching instruction to a preferred "style" improves learning (Pashler, McDaniel, Rohrer & Bjork, 2008, *Psychological Science in the Public Interest*, 9(3)). Chiron does not ask for or use one.
+- **Scores and rankings.** Grades without comments can undermine improvement (see section 7). Chiron reports levels, evidence and reasons instead.
+- **Grading itself.** Chiron's rules check that an assessment is consistent and honest. The judgment itself comes from the host model or a human, and can be wrong.
+
+## Known heuristics in the implementation
+
+| Rule | Value | Why that value |
+| --- | --- | --- |
+| Retention threshold | unassisted success ≥ 1 day after the first success | The smallest gap that separates retention from same-session performance; longer gaps are better evidence. |
+| Corroboration | 2 distinct activities at or above the level | The minimum that is not a single observation. |
+| Prerequisite met | `guided_application` or higher | Enough to build on with support. |
+| Review intervals | 1, 3, 7, 14, 30, 60, 120 days | An expanding schedule in line with the spacing literature, not fitted to individuals. |
+| Overconfidence flag | at least 2 overconfident attempts, and at least half of the rated ones | Avoids flagging a single slip. |

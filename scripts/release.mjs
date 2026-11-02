@@ -29,7 +29,7 @@ cpSync(join(root, "marketplace"), out, { recursive: true });
 for (const f of ["plugin.json", "mcp.json", ".mcp.json", "LICENSE", "README.md"]) {
   if (existsSync(join(root, f))) cpSync(join(root, f), join(plug, f));
 }
-for (const d of [".claude-plugin", "server", "cli", "skills", "agents", "assets"]) {
+for (const d of [".claude-plugin", "server", "cli", "skills", "agents", "assets", "docs"]) {
   if (existsSync(join(root, d))) cpSync(join(root, d), join(plug, d), { recursive: true });
 }
 // Minimal package.json so ".js" files load as ES modules; no dependencies are needed at runtime.

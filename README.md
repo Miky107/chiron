@@ -33,7 +33,19 @@ node cli/chiron.js tools                       # every command; the MCP server e
 
 Project selection: CLI `--project <path|alias>`, otherwise nearest `.chiron/project.yaml` upward. The MCP server never uses its own working directory: every call needs `project_root` or a registered alias (`chiron project-register`, reversible).
 
-Skills: `chiron-setup`, `chiron-start`, `chiron-study`, `chiron-practice`, `chiron-assess`, `chiron-review`, `chiron-rediscover`. Claude Code also gets a read-only `assessor` agent.
+Skills: `chiron-tutor` (shared tutoring principles), `chiron-setup`, `chiron-start`, `chiron-study`, `chiron-practice`, `chiron-assess`, `chiron-review`, `chiron-rediscover`. Claude Code also gets a read-only `assessor` agent.
+
+## How it decides what you have learned
+
+Chiron's rules follow the learning-science evidence summarised in [`docs/LEARNING_SCIENCE.md`](docs/LEARNING_SCIENCE.md):
+
+- **Performance is not learning.** A level is capped by the help received (hints, pairing, generated code) and by the task's scaffold (worked example, completion, full problem). Superseded assessments stop counting.
+- **One task is provisional.** A level is *corroborated* only when two different tasks support it.
+- **Retention** needs an unassisted success at least a day after the first one. **Independence** needs an unassisted, successful transfer task.
+- **Mastery** is claimed only with independence, retention, corroboration and no open misconception. Misconceptions close only when an assessment records them as resolved.
+- **Calibration**: the learner's confidence, given before feedback, is compared with results, so confident errors can be targeted.
+- **Spaced review** follows successive relearning: unassisted recall lengthens the interval, partial recall steps it back, and forgetting restarts it.
+- Every suggested next step comes with its rationale: diagnose, fix misconceptions, prerequisites, worked example, fade the scaffold, drop hints, delayed retrieval, transfer, corroborate.
 
 ## Safety
 
