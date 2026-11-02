@@ -34,14 +34,15 @@ Distributed practice beats massed practice. The best gap grows with how long the
 
 - Cepeda, N. J., et al. (2006). Distributed practice in verbal recall tasks. *Psychological Bulletin*, 132(3).
 - Cepeda, N. J., et al. (2008). Spacing effects in learning: A temporal ridgeline of optimal retention. *Psychological Science*, 19(11).
-- Rawson, K. A., & Dunlosky, J. Work on successive relearning (e.g. 2011, *Journal of Experimental Psychology: General*; 2022 review in *Current Directions in Psychological Science*).
+- Rawson, K. A., & Dunlosky, J. (2011). Optimizing schedules of retrieval practice for durable and efficient learning: How much is enough? *Journal of Experimental Psychology: General*, 140(3), 283–302. doi:10.1037/a0023956
+- Rawson, K. A., & Dunlosky, J. (2022). Successive relearning: An underexplored but potent technique for obtaining and maintaining knowledge. *Current Directions in Psychological Science*, 31(4), 362–368. doi:10.1177/09637214221100484
 
 **In Chiron**
 
 - The review queue uses intervals of 1, 3, 7, 14, 30, 60 and 120 days. Unassisted recall moves up a step. Assisted recall holds. Partial recall steps back. Forgetting restarts at one day.
 - `chiron-review` relearns to criterion within the session, but records the outcome of the first unaided try.
 
-**Limits:** the specific intervals are a reasonable heuristic, not an optimum from the literature. Chiron does not model individual forgetting curves.
+**Limits:** the specific intervals are a reasonable heuristic, not an optimum from the literature. Chiron does not model individual forgetting curves. Fitted schedulers exist (e.g. Ye, J., Su, J., & Cao, Y. (2022). A stochastic shortest path algorithm for optimizing spaced repetition scheduling. *KDD '22*. doi:10.1145/3534678.3539081), but they need many reviews per item. Chiron schedules competencies, not flashcards, and has too little data for that.
 
 ## 4. Interleaving
 
@@ -52,13 +53,14 @@ Mixing problem types makes learners choose the method, not just execute it. This
 
 **In Chiron:** `chiron-practice` and `chiron-review` mix competencies instead of blocking them.
 
-**Limits:** the benefit depends on the material. It is weaker or reversed for very dissimilar categories and for some verbal material.
+**Limits:** the benefit depends on the material. Brunmair & Richter found a moderate overall effect (g ≈ 0.42), about g ≈ 0.34 for mathematics, and a negative effect for word lists. It is weaker or reversed for very dissimilar categories.
 
 ## 5. Worked examples, fading and expertise reversal
 
 Novices learn more from studying worked examples than from unguided problem solving. As skill grows, this reverses: the guidance becomes redundant and can hurt. Support should fade step by step: worked example → completion problem → full problem.
 
-- Sweller, J., & Cooper, G. A. (1985); Sweller, J. (1988). Cognitive load during problem solving. *Cognitive Science*, 12.
+- Sweller, J., & Cooper, G. A. (1985). The use of worked examples as a substitute for problem solving in learning algebra. *Cognition and Instruction*, 2(1), 59–89.
+- Sweller, J. (1988). Cognitive load during problem solving. *Cognitive Science*, 12.
 - Renkl, A., & Atkinson, R. K. (2003). Structuring the transition from example study to problem solving. *Educational Psychologist*, 38(1).
 - Kalyuga, S., Ayres, P., Chandler, P., & Sweller, J. (2003). The expertise reversal effect. *Educational Psychologist*, 38(1).
 
@@ -70,19 +72,19 @@ Trying to solve a problem before instruction, even unsuccessfully, can improve c
 
 - Sinha, T., & Kapur, M. (2021). When problem solving followed by instruction works: Evidence for productive failure. *Review of Educational Research*, 91(5), 761–798. doi:10.3102/00346543211019105 **(verified)**. 53 studies and 166 comparisons; g = 0.36 in favour of productive failure on conceptual understanding and transfer. The effect was reversed for young children (grades 2–5) and depended on fidelity.
 - Richland, L. E., Kornell, N., & Kao, L. S. (2009). The pretesting effect. *Journal of Experimental Psychology: Applied*, 15(3).
-- Pan, S. C., & Carpenter, S. K. Reviews of prequestioning and pretesting (2023).
-- Slamecka, N. J., & Graf, P. (1978). The generation effect.
+- Pan, S. C., & Carpenter, S. K. (2023). Prequestioning and pretesting effects: A review of empirical research, theoretical perspectives, and implications for educational practice. *Educational Psychology Review*, 35, 97. doi:10.1007/s10648-023-09814-5
+- Slamecka, N. J., & Graf, P. (1978). The generation effect: Delineation of a phenomenon. *JEP: Human Learning and Memory*, 4(6), 592–604. doi:10.1037/0278-7393.4.6.592
 
 **In Chiron:** a competency with no evidence gets "a short diagnostic: let the learner try before any explanation". `chiron-study` pretests before teaching, and `chiron-tutor` asks for an attempt before help.
 
-**Limits:** this sits in tension with section 5. Chiron resolves it by attempting first, then giving a worked example if the attempt fails. Productive failure is not recommended for young children.
+**Limits:** this sits in tension with section 5. Chiron resolves it by attempting first, then giving a worked example if the attempt fails. Productive failure is not recommended for young children, and Sinha & Kapur also found it reversed for domain-general skills. Pretesting mainly helps the information that was pretested; its benefit for related, non-pretested material is small and inconsistent.
 
 ## 7. Feedback and feed-forward
 
 Feedback is among the strongest influences on learning, but its effect varies widely and is sometimes negative. Feedback about the task and the process helps. Feedback about the person (praise, ego) does not, and neither do grades without comments. Good feedback answers three questions: where am I going, how am I doing, and where to next?
 
 - Hattie, J., & Timperley, H. (2007). The power of feedback. *Review of Educational Research*, 77(1).
-- Kluger, A. N., & DeNisi, A. (1996). The effects of feedback interventions on performance. *Psychological Bulletin*, 119(2). About a third of the effects were negative.
+- Kluger, A. N., & DeNisi, A. (1996). The effects of feedback interventions on performance. *Psychological Bulletin*, 119(2). More than a third of the effects were negative.
 - Shute, V. J. (2008). Focus on formative feedback. *Review of Educational Research*, 78(1).
 - Butler, A. C., & Roediger, H. L. (2008). Feedback enhances the positive effects and reduces the negative effects of multiple-choice testing. *Memory & Cognition*, 36(3).
 - Black, P., & Wiliam, D. (1998). Assessment and classroom learning. *Assessment in Education*, 5(1).
@@ -95,17 +97,19 @@ Feedback is among the strongest influences on learning, but its effect varies wi
 
 ## 8. Confidence, calibration and hypercorrection
 
-Learners are often poorly calibrated, and fluent study inflates confidence. Errors made with high confidence are, surprisingly, *more* likely to be corrected after feedback (the hypercorrection effect). Making the learner commit to a confidence judgment before feedback both measures calibration and sets up that correction.
+Learners are often poorly calibrated, and fluent study inflates confidence. Errors made with high confidence are, surprisingly, *more* likely to be corrected after feedback (the hypercorrection effect). Making the learner commit to a confidence judgment before feedback both measures calibration and sets up that correction. The correction is not always permanent: after a delay, corrected high-confidence errors can return, so they are worth revisiting.
 
 - Butterfield, B., & Metcalfe, J. (2001). Errors committed with high confidence are hypercorrected. *Journal of Experimental Psychology: Learning, Memory, and Cognition*, 27(6).
 - Koriat, A., & Bjork, R. A. (2005). Illusions of competence in monitoring one's knowledge during study. *JEP: LMC*, 31(2).
 - Dunlosky, J., & Rawson, K. A. (2012). Overconfidence produces underachievement. *Learning and Instruction*, 22(4).
+- Butler, A. C., Fazio, L. K., & Marsh, E. J. (2011). The hypercorrection effect persists over a week, but high-confidence errors return. *Psychonomic Bulletin & Review*, 18(6), 1238–1244. doi:10.3758/s13423-011-0173-y
 
 **In Chiron**
 
 - Attempts can carry `self_assessment` (`confidence`, `predicted_outcome`, `reflection`), captured before feedback.
 - Progress reports the `calibration` counts, including `high_confidence_errors`, and flags persistent overconfidence.
-- `chiron-assess` tells the learner plainly when a confident answer was wrong.
+- Reviews can also carry the learner's `confidence`, and calibration counts them (recalled as correct, forgot as an error).
+- `chiron-assess` tells the learner plainly when a confident answer was wrong, and `chiron-tutor` and `chiron-review` revisit such errors later.
 
 **Limits:** the measure is coarse, with three confidence levels and counts only. It is not a calibration curve.
 
@@ -128,7 +132,7 @@ Moving on only after the prerequisites are secure, with corrective feedback in b
 
 - Bloom, B. S. (1968). Learning for mastery; (1984). The 2 sigma problem. *Educational Researcher*, 13(6).
 - Kulik, C.-L. C., Kulik, J. A., & Bangert-Drowns, R. L. (1990). Effectiveness of mastery learning programs: A meta-analysis. *Review of Educational Research*, 60(2).
-- Corbett, A. T., & Anderson, J. R. (1995). Knowledge tracing. *User Modeling and User-Adapted Interaction*, 4.
+- Corbett, A. T., & Anderson, J. R. (1994). Knowledge tracing: Modeling the acquisition of procedural knowledge. *User Modeling and User-Adapted Interaction*, 4(4), 253–278. doi:10.1007/BF01099821
 - Doignon, J.-P., & Falmagne, J.-C. (1999). *Knowledge Spaces*. Springer.
 
 **In Chiron**
@@ -136,7 +140,7 @@ Moving on only after the prerequisites are secure, with corrective feedback in b
 - `competencies.yaml` can declare `prerequisites`. Progress reports `blocked_by` for prerequisites not yet applied at `guided_application`, and suggests working on them first.
 - `mastery_claim_supported` requires all of the following: independence (unassisted transfer), retention (delayed unassisted success), corroboration (two different tasks) and no open misconception.
 
-**Limits:** Chiron does not estimate a probability of mastery as Bayesian Knowledge Tracing does. It reports discrete evidence and the reason for each judgment. The "2 sigma" figure comes from small early studies and is not reproduced at that size in later work.
+**Limits:** Chiron does not estimate a probability of mastery as Bayesian Knowledge Tracing does. It reports discrete evidence and the reason for each judgment. The "2 sigma" figure comes from small early studies and is not reproduced at that size in later work; VanLehn's (2011) review puts human tutoring nearer d ≈ 0.79.
 
 ## 11. Transfer
 
@@ -144,7 +148,7 @@ Transfer is hard to obtain and depends on distance: near (same type, new surface
 
 - Barnett, S. M., & Ceci, S. J. (2002). When and where do we apply what we learn? A taxonomy for far transfer. *Psychological Bulletin*, 128(4).
 
-**In Chiron:** `role: transfer` with `transfer_of` and `transfer_distance`. These fields are rejected on non-transfer tasks. Only an unassisted, successful transfer confirms independence.
+**In Chiron:** `role: transfer` with `transfer_of` and `transfer_distance`. These fields are rejected on non-transfer tasks. Only an unassisted transfer task, fully solved (no worked example or completion scaffold) and assessed at the `transfer` level or above, confirms independence.
 
 ## 12. Self-explanation, active engagement and effective strategies
 
@@ -159,19 +163,24 @@ Explaining each step to oneself improves understanding. Constructive and interac
 
 ## 13. Tutoring and AI tutors
 
-Step-based human and computer tutoring are both effective, close to each other in size. Well-designed AI tutors can help, if they follow pedagogical practice instead of answering directly.
+Step-based human and computer tutoring are both effective, close to each other in size (VanLehn 2011: human tutoring d ≈ 0.79, step-based tutoring systems d ≈ 0.76). Well-designed AI tutors can help, if they follow pedagogical practice instead of answering directly.
 
 - VanLehn, K. (2011). The relative effectiveness of human tutoring, intelligent tutoring systems, and other tutoring systems. *Educational Psychologist*, 46(4).
 - Wood, D., Bruner, J. S., & Ross, G. (1976). The role of tutoring in problem solving. *Journal of Child Psychology and Psychiatry*, 17(2).
 - Kestin, G., Miller, K., Klales, A., Milbourne, T., & Ponti, G. (2025). AI tutoring outperforms in-class active learning: an RCT introducing a novel research-based design in an authentic educational setting. *Scientific Reports*, 15, 17458. doi:10.1038/s41598-025-97652-6 **(verified)**. Harvard physics, n = 194: the median learning gain was more than double with an AI tutor built on pedagogical best practice. The effects were measured short-term.
+- De Simone, M., et al. (2025). From chalkboards to chatbots: Evaluating the impact of generative AI on learning outcomes in Nigeria. World Bank Policy Research Working Paper. hdl.handle.net/10986/43212. A teacher-guided six-week GPT-4 programme raised English results (about 0.3 SD).
+- Wang, R. E., et al. (2024). Tutor CoPilot: A human-AI approach for scaling real-time expertise. arXiv:2410.03017. Tutors who had AI suggestions asked more guiding questions and gave fewer answers away. Student mastery rose by 4 points overall and by 9 points for the weakest tutors.
+- Fan, Y., et al. (2025). Beware of metacognitive laziness: Effects of generative AI on learners' motivation, processes, and performance. *British Journal of Educational Technology*. doi:10.1111/bjet.13544. ChatGPT support improved an essay score but not knowledge gain or transfer, and learners offloaded planning and monitoring to the tool.
+- Pardos, Z. A., & Bhandari, S. (2024). ChatGPT-generated help produces learning gains equivalent to human tutor-authored help on mathematics skills. *PLOS ONE*, 19(5), e0304013. doi:10.1371/journal.pone.0304013. Gains matched human-written hints only after self-consistency checks; a notable share of unchecked generated hints were wrong.
+- Yang, C., Luo, L., Vadillo, M. A., Yu, R., & Shanks, D. R. (2021). Testing (quizzing) boosts classroom learning: A systematic and meta-analytic review. *Psychological Bulletin*, 147(4), 399–435. doi:10.1037/bul0000309. Quizzing helped most with corrective feedback and when the quiz format matched the final test.
 
-**In Chiron:** the tutoring rules in `chiron-tutor` (attempt first, hint ladder, scaffold then fade, short sessions) follow these principles, together with the Bastani guardrail result in section 1.
+**In Chiron:** the tutoring rules in `chiron-tutor` (attempt first, hint ladder, scaffold then fade, short sessions) follow these principles, together with the Bastani guardrail result in section 1. `chiron-tutor` also asks for guiding questions over answers, leaves planning and self-checking to the learner, and requires generated hints and solutions to be verified before they are shown.
 
 ## 14. Assessment design
 
 An assessment is an argument from observed evidence to a claim. The claim should not go beyond what the evidence supports, and the uncertainty should be stated.
 
-- Mislevy, R. J., Almond, R. G., & Lukas, J. F. (2003). A brief introduction to evidence-centered design. ETS Research Report.
+- Mislevy, R. J., Almond, R. G., & Lukas, J. F. (2003). A brief introduction to evidence-centered design (ETS Research Report RR-03-16). Educational Testing Service.
 - Biggs, J., & Collis, K. (1982). The SOLO taxonomy; Anderson, L. W., & Krathwohl, D. R. (2001). Revised Bloom's taxonomy.
 
 **In Chiron**
@@ -203,3 +212,7 @@ Autonomy, competence and relatedness support motivation. Self-regulated learners
 | Prerequisite met | `guided_application` or higher | Enough to build on with support. |
 | Review intervals | 1, 3, 7, 14, 30, 60, 120 days | An expanding schedule in line with the spacing literature, not fitted to individuals. |
 | Overconfidence flag | at least 2 overconfident attempts, and at least half of the rated ones | Avoids flagging a single slip. |
+| Retention lapse | a `forgot` review after the last unassisted success | Successive relearning: forgetting resets the evidence until it is retrieved again. |
+| Independence | unassisted, full-problem transfer task assessed at `transfer` or above | A worked or completed transfer task, or one judged below transfer, does not show independent transfer. |
+| Future-time guard | times more than 5 minutes ahead are rejected; a review counts at the earlier of `performed_at` and `created_at` | A post-dated record could otherwise fake a delay and satisfy retention. |
+| Review ladder start | the first successful assessment; a later `does_not_meet` counts as forgetting | Review only spaces what was learned; failing again restarts the schedule. |
