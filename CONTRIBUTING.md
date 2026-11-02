@@ -1,0 +1,44 @@
+# Contributing
+
+## Setup
+
+```bash
+pnpm install
+pnpm check
+```
+
+Node 22 or newer and pnpm are required.
+
+## Rules that CI enforces
+
+`pnpm check` runs everything below; a change is ready when it passes.
+
+- **Files stay at or under 500 lines** (`pnpm check:loc`, over `src`, `test` and `scripts`).
+- **Types and tests**: strict TypeScript, vitest unit, end-to-end, real MCP client and packaging tests.
+- **Release assembly and smoke test**: `build/marketplace` is built and the packaged CLI is run from it.
+- **Runs alone**: shipped content must not name any other plugin, project or personal path.
+- **Versions agree** across `package.json`, `plugin.json` and `.claude-plugin/plugin.json`.
+
+## Design rules
+
+- Chiron is not tied to any topic. Nothing in `src`, skills or agents may assume a subject.
+- Chiron records evidence; it never judges by itself and never executes learner code.
+- The CLI is driven by AI agents: no prompts, one JSON object per result, errors carry a hint.
+- Keep algorithms at the lowest practical complexity.
+- Every learning rule cites its basis in `docs/LEARNING_SCIENCE.md`.
+
+## Commits
+
+`type(scope): summary`, at most 1000 changed lines each, with no attribution trailers.
+
+## Releasing
+
+Bump the version in `package.json`, `plugin.json` and `.claude-plugin/plugin.json`, then push the tag `v<version>`. The `marketplace` workflow checks that the tag equals the version, runs `pnpm check`, and force-pushes `build/marketplace` to the `marketplace` branch, which is what the root `.claude-plugin/marketplace.json` installs from.
+
+## Layout
+
+- `src/`: domain rules, storage, tools registry, MCP server, CLI.
+- `skills/`, `agents/`: plugin content. `assets/`: icon.
+- `marketplace/`: catalog templates copied into the build.
+- `scripts/`: build, release assembly, smoke, release and size checks.
+- `docs/`: the evidence behind the rules.

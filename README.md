@@ -1,13 +1,91 @@
+<div align="center">
+
+<img src="assets/chiron.svg" alt="Chiron" width="112" />
+
 # Chiron
 
-Evidence-based learning, practice and assessment for Claude Code, Codex and the terminal. Chiron works on its own, in any directory you choose, and needs no other plugin.
+**Learning that you can prove.**
 
-## Install (Claude Code)
+*Practice, evidence and honest assessment for Claude Code, Codex and the terminal.*
 
+[How it works](#how-it-works) · [Getting started](#getting-started) · [What's inside](#whats-inside) · [Development](#development)
+
+</div>
+
+---
+
+Chiron records what you actually did, with what help, and what the evidence supports. It works on any subject, in any directory you choose, and needs no other plugin. Nothing is judged by a score: it reports evidence and its limits.
+
+## See the difference
+
+| Without Chiron | With Chiron |
+| --- | --- |
+| Practice feels like progress because the task got done with help. | Every attempt records hints, pairing and scaffold, and caps the level they support. |
+| One success is taken as "learned". | A level is corroborated only by two different tasks. |
+| Mastery is a feeling. | Mastery needs independence, retention, corroboration and no open misconception. |
+| Reviews happen when you remember. | Spaced review follows successive relearning, with the reason for each step. |
+
+> The goal: you can do it alone, later, on a new problem.
+
+## How it works
+
+<div align="center">
+
+`attempt` → `evidence` → `assessment` → `progress` → `next step`
+
+</div>
+
+1. **Attempt.** You try a task. Chiron records help used and your confidence before feedback.
+2. **Evidence.** Your files stay where they are; Chiron stores a pointer and a SHA-256.
+3. **Assessment.** The host model or a person writes a rubric assessment; Chiron checks it is honest and consistent.
+4. **Progress.** Levels, retention, independence, calibration and mastery are derived from the records.
+5. **Next step.** Each suggestion comes with its rationale and a review date.
+
+## Try asking
+
+> Set up a project to learn eigenvalue problems unaided.
+
+> Give me a practice task on this, and no hints until I try.
+
+> Assess my attempt against the success condition.
+
+> What is due for review, and what should I rediscover?
+
+## Getting started
+
+### Claude Code
+
+```bash
+claude plugin marketplace add miguelcsx/chiron
+claude plugin install chiron@chiron
 ```
-/plugin marketplace add miguelcsx/chiron
-/plugin install chiron --marketplace miguelcsx/chiron
+
+### Codex
+
+```bash
+codex plugin marketplace add miguelcsx/chiron --ref marketplace
+codex plugin add chiron@chiron
 ```
+
+For a private repository, use the SSH form: `codex plugin marketplace add git@github.com:miguelcsx/chiron.git --ref marketplace`.
+
+### Claude Desktop / Claude web
+
+Customize → Plugins → Add marketplace, then enter `miguelcsx/chiron`.
+
+### Other MCP-compatible clients
+
+Build with `pnpm install && pnpm build`, then run `node server/main.js` as a stdio MCP server. Every call needs `project_root` or a registered alias.
+
+## What's inside
+
+| Component | What it is |
+| --- | --- |
+| MCP server (`server/`) | The tools that read and write `.chiron/`. |
+| CLI (`cli/chiron.js`) | The same tools for agents without MCP. |
+| Skills | `chiron-tutor` (shared principles), `chiron-setup`, `chiron-start`, `chiron-study`, `chiron-practice`, `chiron-assess`, `chiron-review`, `chiron-rediscover`. |
+| Agent | A read-only `assessor` for Claude Code. |
+| Docs | [`docs/LEARNING_SCIENCE.md`](docs/LEARNING_SCIENCE.md), the evidence behind each rule. |
 
 ## How it stores data
 
@@ -22,7 +100,7 @@ Everything lives as readable YAML in `.chiron/` inside a project directory **you
 
 Records are append-only: attempts and assessments are never overwritten. If a file changes after it was assessed, the assessment stays tied to the hash it saw and is reported as historical for that file.
 
-## Use
+## Use it from a terminal or an agent
 
 ```bash
 pnpm install && pnpm build
@@ -55,9 +133,15 @@ Chiron's rules follow the learning-science evidence summarised in [`docs/LEARNIN
 
 Chiron never executes learner code, never runs git, never syncs anywhere, refuses secret-like files, symlinks and paths outside the project (unless explicitly allowed), writes atomically under locks, rejects unsafe YAML (custom tags, duplicate keys) and unsupported schema versions, and checks each write by reading it back. Assessments are rule-checked: levels are capped by the assistance used, test-based claims need a check that really ran, and unverified items must be declared.
 
-## Develop
+## Development
 
-`pnpm check` runs typecheck, tests (unit, e2e, real MCP client, packaging), release assembly and a smoke test.
+```bash
+pnpm install
+pnpm check      # size limit, typecheck, tests, release assembly, smoke
+pnpm release    # assembles build/marketplace
+```
+
+Source landmarks: `src/domain/` (rules), `src/storage/` (YAML store), `src/tools/registry.ts` (tool list shared by MCP and CLI), `src/cli.ts`, `scripts/release.mjs`. See [CONTRIBUTING.md](CONTRIBUTING.md). Tagging `v<version>` publishes the `marketplace` branch.
 
 ## Limitations
 
@@ -65,3 +149,15 @@ Chiron never executes learner code, never runs git, never syncs anywhere, refuse
 - YAML comments are preserved only in `competencies.yaml`; other records are machine-written.
 - Locks are advisory files; they protect cooperating Chiron processes, not other editors.
 - Chiron judges nothing by itself: assessments are written by the host model or a human, and Chiron only enforces that they are honest and consistent.
+
+---
+
+<div align="center">
+
+<img src="assets/chiron.svg" alt="" width="32" />
+
+**Chiron**: learning with evidence.
+
+*Performance is not learning.*
+
+</div>
