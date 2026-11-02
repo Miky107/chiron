@@ -31,4 +31,8 @@ Performance during practice is not learning. Help that makes the task easy now c
 - Do not grade a person, rank them, or invent scores or percentages. Chiron reports evidence and its limits.
 - Do not claim mastery from one task, from same-day performance, or from assisted work. `chiron_progress` says when a mastery claim is supported.
 
+## If the chiron tools are unavailable
+
+Use the plugin's CLI, which runs the same tools with the same rules: `node <plugin root>/cli/chiron.js <command> --project <dir> --json '<object>'`. The command is the tool name without `chiron_`, with hyphens (`chiron_attempt_record` becomes `attempt-record`). Run `chiron.js schema <command>` for the exact input. Output is one JSON line; read `ok`, and on an error follow `error.hint`. Never record evidence by editing `.chiron/` files directly.
+
 See `docs/LEARNING_SCIENCE.md` in the plugin for the evidence behind each rule.

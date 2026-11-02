@@ -29,7 +29,11 @@ pnpm install && pnpm build
 node cli/chiron.js init ~/lab --name "Linear algebra" --objective "Solve eigenvalue problems unaided"
 cd ~/lab && node cli/chiron.js resume          # finds .chiron/ by walking up
 node cli/chiron.js tools                       # every command; the MCP server exposes the same set
+node cli/chiron.js schema attempt-record       # JSON Schema of a command's input
+node cli/chiron.js progress --json '{"competency":"eigen"}'
 ```
+
+The CLI is built for AI agents, not people at a terminal. It never prompts. It reads stdin only with `--input -`, so an open pipe cannot block it. Unknown flags and stray arguments are errors. Every result, usage errors included, is one compact JSON line, `{"ok":true,"data":…}` or `{"ok":false,"error":{"code","message","hint"}}`, with exit code 1 on error; `--pretty` indents it. When input is invalid, the hint names the `schema` command to consult.
 
 Project selection: CLI `--project <path|alias>`, otherwise nearest `.chiron/project.yaml` upward. The MCP server never uses its own working directory: every call needs `project_root` or a registered alias (`chiron project-register`, reversible).
 
