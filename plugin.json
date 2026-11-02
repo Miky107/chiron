@@ -1,0 +1,36 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "chiron",
+  "version": "0.1.0",
+  "description": "Practice, evidence and honest assessment for learning: attempts, hashed evidence, rubric assessments, progress and rediscoveries stored as YAML in a .chiron/ folder inside a project directory you choose.",
+  "author": { "name": "Miguel Cárdenas" },
+  "repository": "https://github.com/miguelcsx/chiron",
+  "license": "MIT",
+  "keywords": ["learning", "practice", "assessment", "spaced-retrieval", "mcp"],
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "onboardingSkill": "./skills/chiron-setup/SKILL.md",
+      "interface": {
+        "displayName": "Chiron",
+        "shortDescription": "Practice and honest assessment",
+        "longDescription": "Turns study into verifiable practice: attempts, hashed evidence, rubric assessments, progress and rediscoveries stored as readable YAML in a project folder you choose. Never executes your code.",
+        "developerName": "Miguel Cárdenas",
+        "category": "Education",
+        "capabilities": ["Practice records", "Evidence-backed assessment", "Spaced review"],
+        "websiteURL": "https://github.com/miguelcsx/chiron",
+        "supportURL": "https://github.com/miguelcsx/chiron/issues",
+        "defaultPrompt": [
+          "Set up Chiron in this folder.",
+          "Give me a practice problem on a topic I'm studying and assess my answer."
+        ],
+        "brandColor": "#8A5A2B",
+        "brandColorDark": "#D1A36B",
+        "composerIcon": "./assets/chiron.svg",
+        "composerIconDark": "./assets/chiron.svg",
+        "logo": "./assets/chiron.svg",
+        "logoDark": "./assets/chiron.svg"
+      }
+    }
+  }
+}

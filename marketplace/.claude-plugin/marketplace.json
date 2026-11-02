@@ -1,0 +1,6 @@
+{
+  "name": "chiron",
+  "description": "Chiron: evidence-backed practice and assessment for any learning project.",
+  "owner": { "name": "Miguel Cárdenas", "url": "https://github.com/miguelcsx" },
+  "plugins": [{ "name": "chiron", "source": "./plugins/chiron", "category": "education" }]
+}

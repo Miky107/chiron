@@ -1,0 +1,10 @@
+{
+  "name": "chiron",
+  "displayName": "Chiron",
+  "version": "0.1.0",
+  "description": "Practice, evidence and honest assessment for learning: attempts, hashed evidence, rubric assessments, progress and rediscoveries stored as YAML in a .chiron/ folder inside a project directory you choose.",
+  "author": { "name": "Miguel Cárdenas" },
+  "repository": "https://github.com/miguelcsx/chiron",
+  "license": "MIT",
+  "keywords": ["learning", "practice", "assessment", "mcp"]
+}
