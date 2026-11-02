@@ -22,7 +22,9 @@
     "doctor": "node cli/chiron.js doctor",
     "check": "pnpm typecheck && pnpm test && pnpm release && pnpm smoke"
   },
-  "dependencies": {},
+  "dependencies": {
+    "zod-to-json-schema": "3.25.2"
+  },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/node": "^22.10.0",

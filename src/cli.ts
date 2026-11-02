@@ -1,75 +1,123 @@
 import * as fs from "node:fs";
+import { z } from "zod";
+import { zodToJsonSchema } from "zod-to-json-schema";
 import { VERSION } from "./core/version.js";
 import { defaultRuntime } from "./runtime.js";
 import { TOOLS, findTool, invoke } from "./tools/registry.js";
 
+// The CLI is meant to be driven by an AI agent: it never prompts or waits on a terminal, every result
+// (including usage errors) is one JSON object on stdout, and input schemas are discoverable.
+
 const short = (n: string) => n.replace(/^chiron_/, "").replace(/_/g, "-");
+const toolName = (cmd: string) => (cmd === "doctor" ? "chiron_project_status" : cmd.startsWith("chiron_") ? cmd : `chiron_${cmd.replace(/-/g, "_")}`);
 
 const HELP = `chiron ${VERSION} — evidence-based learning, practice and assessment records
 
 Usage:
+  chiron <command> [--project <path|alias>] [--json '{...}' | --input <file|->] [--pretty]
   chiron init [dir] --name <n> --objective <o>   create .chiron/ in an existing directory
-  chiron <command> [--project <path|alias>] [--json '{...}' | --input file.json]
-  chiron tools                                   list commands
+  chiron tools                                   every command with its description (JSON)
+  chiron schema <command>                        JSON Schema of a command's input
 
 Project: --project <path|alias>, otherwise the nearest .chiron/project.yaml above the
 current directory. Chiron never creates a project implicitly and never runs submitted code.
-Input is JSON from --json, --input <file>, or stdin when piped. Output is JSON:
-{"ok":true,"data":…} or {"ok":false,"error":…}; exit code 1 on error.
+Input: --json '<object>', --input <file>, or --input - to read stdin (stdin is never read otherwise).
+Output: one JSON object, {"ok":true,"data":…} or {"ok":false,"error":{code,message,hint?}};
+exit code 1 on error. Compact unless --pretty.
 Commands: ${TOOLS.map((t) => short(t.name)).join(", ")}, doctor`;
 
+/** Edit distance, to suggest the intended command for a typo. O(|a|·|b|) on short names. */
+function distance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+function unknownCommand(cmd: string): never {
+  const names = [...TOOLS.map((t) => short(t.name)), "doctor", "init", "tools", "schema"];
+  const best = names.map((n) => [n, distance(short(cmd), n)] as const).sort((x, y) => x[1] - y[1])[0];
+  return fail("NOT_FOUND", `unknown command ${cmd}`, best && best[1] <= 3 ? `did you mean ${best[0]}? (chiron tools lists all)` : "chiron tools");
+}
+
+const VALUE_FLAGS = new Set(["--project", "--json", "--input", "--name", "--objective"]);
+const BOOL_FLAGS = new Set(["--pretty"]);
+let pretty = false;
+
 function out(o: unknown, code = 0): never {
-  process.stdout.write(JSON.stringify(o, null, 2) + "\n");
+  process.stdout.write(JSON.stringify(o, null, pretty ? 2 : undefined) + "\n");
   process.exit(code);
 }
+const fail = (code: string, message: string, hint?: string): never => out({ ok: false, error: { code, message, ...(hint ? { hint } : {}) } }, 1);
 
-async function readStdin(): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const c of process.stdin) chunks.push(c as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
+/** Parse flags strictly: an unknown or misspelled flag is an error, never silently ignored. */
+function parse(args: string[], positionals: number): { flags: Map<string, string>; pos: string[] } {
+  const flags = new Map<string, string>();
+  const pos: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (BOOL_FLAGS.has(a)) flags.set(a, "true");
+    else if (VALUE_FLAGS.has(a)) {
+      const v = args[++i];
+      if (v === undefined || (v.startsWith("--") && v !== "-")) fail("INVALID_INPUT", `${a} needs a value`);
+      if (flags.has(a)) fail("INVALID_INPUT", `${a} given twice`);
+      flags.set(a, v!);
+    } else if (a.startsWith("-") && a !== "-") fail("INVALID_INPUT", `unknown flag ${a}`, `flags: ${[...VALUE_FLAGS, ...BOOL_FLAGS].join(", ")}`);
+    else pos.push(a);
+  }
+  if (pos.length > positionals) fail("INVALID_INPUT", `unexpected argument ${pos[positionals]}`, "pass input as --json '{...}'");
+  return { flags, pos };
 }
 
-function flag(args: string[], name: string): string | undefined {
-  const i = args.indexOf(name);
-  if (i < 0) return undefined;
-  const v = args[i + 1];
-  if (v === undefined || v.startsWith("--")) out({ ok: false, error: { code: "INVALID_INPUT", message: `${name} needs a value` } }, 1);
-  return v;
+function readInput(flags: Map<string, string>): Record<string, unknown> {
+  const inline = flags.get("--json");
+  const file = flags.get("--input");
+  if (inline !== undefined && file !== undefined) fail("INVALID_INPUT", "use either --json or --input, not both");
+  let text: string | undefined;
+  try {
+    text = inline ?? (file === "-" ? fs.readFileSync(0, "utf8") : file !== undefined ? fs.readFileSync(file, "utf8") : undefined);
+  } catch (e) {
+    fail("IO_ERROR", `cannot read input: ${(e as Error).message}`);
+  }
+  if (text === undefined || !text.trim()) return {};
+  let v: unknown;
+  try { v = JSON.parse(text); } catch (e) { fail("INVALID_INPUT", `input is not valid JSON: ${(e as Error).message}`); }
+  if (!v || typeof v !== "object" || Array.isArray(v)) fail("INVALID_INPUT", "input must be a JSON object");
+  return v as Record<string, unknown>;
 }
 
 async function main(argv: string[]) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h" || cmd === "help") return void process.stdout.write(HELP + "\n");
   if (cmd === "--version" || cmd === "-v") return void process.stdout.write(VERSION + "\n");
-  if (cmd === "tools") return out({ ok: true, data: TOOLS.map((t) => ({ command: short(t.name), tool: t.name, read_only: t.annotations.readOnlyHint, description: t.description })) });
+  if (cmd === "tools") { pretty = parse(rest, 0).flags.has("--pretty"); return out({ ok: true, data: TOOLS.map((t) => ({ command: short(t.name), tool: t.name, read_only: t.annotations.readOnlyHint, description: t.description })) }); }
+  if (cmd === "schema") {
+    const { flags, pos } = parse(rest, 1);
+    pretty = flags.has("--pretty");
+    if (!pos[0]) fail("INVALID_INPUT", "schema needs a command", "chiron tools");
+    const t = findTool(toolName(pos[0]!));
+    if (!t) unknownCommand(pos[0]!);
+    return out({ ok: true, data: { command: short(t!.name), tool: t!.name, description: t!.description, input: zodToJsonSchema(z.object(t!.shape).strict(), { $refStrategy: "none" }) } });
+  }
 
+  const { flags, pos } = parse(rest, cmd === "init" ? 1 : 0);
+  pretty = flags.has("--pretty");
   const rt = defaultRuntime("cli");
-  let input: Record<string, unknown> = {};
-  const inline = flag(rest, "--json");
-  const file = flag(rest, "--input");
-  try {
-    if (inline) input = JSON.parse(inline);
-    else if (file) input = JSON.parse(fs.readFileSync(file, "utf8"));
-    else if (!process.stdin.isTTY && cmd !== "init") { const t = (await readStdin()).trim(); if (t) input = JSON.parse(t); }
-  } catch (e) {
-    out({ ok: false, error: { code: "INVALID_INPUT", message: `input is not valid JSON: ${(e as Error).message}` } }, 1);
-  }
-
-  let name: string;
+  let input = readInput(flags);
+  const name = cmd === "init" ? "chiron_project_init" : toolName(cmd);
+  if (!findTool(name)) unknownCommand(cmd);
+  const sel = flags.get("--project");
   if (cmd === "init") {
-    name = "chiron_project_init";
-    const dir = rest[0] && !rest[0].startsWith("--") ? rest[0] : undefined;
-    input = { ...input, project_root: flag(rest, "--project") ?? dir ?? input["project_root"] ?? rt.cwd, ...(flag(rest, "--name") ? { name: flag(rest, "--name") } : {}), ...(flag(rest, "--objective") ? { objective: flag(rest, "--objective") } : {}) };
-  } else {
-    name = cmd === "doctor" ? "chiron_project_status" : cmd.startsWith("chiron_") ? cmd : `chiron_${cmd.replace(/-/g, "_")}`;
-    const sel = flag(rest, "--project");
-    if (sel) {
-      const asPath = sel.includes("/") || sel === "." || sel === "..";
-      input = asPath ? { ...input, project_root: sel } : { ...input, project: sel };
-    }
+    const opt = (f: string, k: string) => (flags.has(f) ? { [k]: flags.get(f) } : {});
+    input = { ...input, project_root: sel ?? pos[0] ?? input["project_root"] ?? rt.cwd, ...opt("--name", "name"), ...opt("--objective", "objective") };
+  } else if (sel) {
+    const asPath = sel.includes("/") || sel === "." || sel === "..";
+    input = asPath ? { ...input, project_root: sel } : { ...input, project: sel };
   }
-  if (!findTool(name)) out({ ok: false, error: { code: "NOT_FOUND", message: `unknown command ${cmd}`, hint: "chiron tools" } }, 1);
   const res = await invoke(rt, name, input, { discover: true });
+  if (!res.ok && res.error.code === "INVALID_INPUT" && !res.error.hint) out({ ...res, error: { ...res.error, hint: `chiron schema ${short(name)}` } }, 1);
   out(res, res.ok ? 0 : 1);
 }
 
