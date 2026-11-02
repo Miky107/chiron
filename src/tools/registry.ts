@@ -1,0 +1,189 @@
+import { z } from "zod";
+import { ChironError } from "../core/errors.js";
+import { ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, LEVELS, assessmentBody, isoTimestamp, recordId, rediscoveryBody, slug, sourceRef } from "../domain/schema.js";
+import type { ArtifactSpec } from "../storage/artifacts.js";
+import { initProject, registerProject, resolveProject, unregisterProject, type Runtime } from "../storage/project.js";
+import * as store from "../storage/store.js";
+
+export interface Annotations { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
+export interface InvokeOpts { discover: boolean }
+export interface Tool {
+  name: string;
+  title: string;
+  description: string;
+  shape: z.ZodRawShape;
+  annotations: Annotations;
+  run(rt: Runtime, args: any, opts: InvokeOpts): Promise<unknown>;
+}
+
+const selector = {
+  project_root: z.string().min(1).optional().describe("Absolute path of the Chiron project directory (contains .chiron/)."),
+  project: z.string().min(1).optional().describe("Registered project id or alias (see chiron_project_register)."),
+};
+const artifactSpec = z.object({
+  path: z.string().min(1).describe("File path, relative to the project root or absolute. The file is hashed in place, never moved."),
+  allow_external: z.boolean().optional().describe("Permit a path outside the project root. Only with the user's explicit permission."),
+  preserve: z.boolean().optional().describe("Also keep a read-only content-addressed copy under .chiron/snapshots (opt-in)."),
+  git_commit: z.string().optional(),
+  mime_type: z.string().optional(),
+  accept_unverified: z.boolean().optional().describe("Record a file whose type could not be verified (e.g. a PDF that fails validation)."),
+  allow_large: z.boolean().optional(),
+}).strict();
+const artifacts = z.array(artifactSpec).max(20).default([]);
+
+const read: Annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const append: Annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+const idem: Annotations = { ...append, idempotentHint: true };
+
+async function ctx(rt: Runtime, a: { project_root?: string; project?: string }, o: InvokeOpts): Promise<store.Ctx> {
+  return { rt, project: await resolveProject(rt, a, { discover: o.discover }) };
+}
+const tool = <S extends z.ZodRawShape>(t: Omit<Tool, "shape" | "run"> & { shape: S; run: (rt: Runtime, a: z.infer<z.ZodObject<S>>, o: InvokeOpts) => Promise<unknown> }): Tool => t as unknown as Tool;
+const withSel = <S extends z.ZodRawShape>(s: S) => ({ ...selector, ...s });
+
+export const TOOLS: Tool[] = [
+  tool({
+    name: "chiron_project_init", title: "Initialize a Chiron project", annotations: idem,
+    description: "Create .chiron/ inside an existing directory the user chose. Creates only Chiron metadata; never touches other files. Fails if already initialized.",
+    shape: { project_root: z.string().min(1), name: z.string().min(1).max(200), objective: z.string().min(1).max(2000) },
+    run: async (rt, a) => { const r = await initProject(rt, a); return { created: true, project_id: r.project.meta.id, root: r.project.root }; },
+  }),
+  tool({
+    name: "chiron_project_status", title: "Project status", annotations: read,
+    description: "Counts of records and any corrupt files found. Use first to confirm the project is readable.",
+    shape: withSel({}), run: async (rt, a, o) => store.projectStatus(await ctx(rt, a, o)),
+  }),
+  tool({
+    name: "chiron_project_register", title: "Register project in the user registry", annotations: idem,
+    description: "Add a project to the optional user-level registry so it can be selected by alias. Reversible with chiron_project_unregister.",
+    shape: { project_root: z.string().min(1), alias: slug.optional() },
+    run: async (rt, a) => registerProject(rt, a.project_root, a.alias),
+  }),
+  tool({
+    name: "chiron_project_unregister", title: "Remove project from the registry", annotations: { ...idem, destructiveHint: false },
+    description: "Remove a registry entry only. The project directory and its .chiron/ data are not touched.",
+    shape: { project: z.string().min(1) }, run: async (rt, a) => unregisterProject(rt, a.project),
+  }),
+  tool({
+    name: "chiron_competency_upsert", title: "Add or update a competency", annotations: idem,
+    description: "Define a competency (a small, observable skill) in competencies.yaml. Comments in that file are preserved.",
+    shape: withSel({ id: slug, name: z.string().min(1).max(200), description: z.string().max(2000).optional(), prerequisites: z.array(slug).optional() }),
+    run: async (rt, a, o) => store.upsertCompetency(await ctx(rt, a, o), a.id, a),
+  }),
+  tool({
+    name: "chiron_activity_create", title: "Create an activity", annotations: append,
+    description: "Record a task (diagnostic, practice, transfer, review, investigation). Keep tasks short. If it has a challenge file, write that file first and pass its project-relative path.",
+    shape: withSel({
+      title: z.string().min(1).max(300), kind: z.enum(ACTIVITY_KINDS), role: z.enum(ROLES).default("practice"),
+      goal: z.string().min(1).max(2000), success_condition: z.string().min(1).max(2000),
+      competencies: z.array(slug).default([]), challenge_file: z.string().max(512).optional(),
+      sources: z.array(sourceRef).default([]),
+      transfer_of: recordId.optional().describe("Activity this one transfers (a new context for the same competency)."), follows: recordId.optional(),
+    }),
+    run: async (rt, a, o) => {
+      const { project_root: _r, project: _p, transfer_of, follows, ...rest } = a;
+      return store.createActivity(await ctx(rt, a, o), { ...rest, relations: { ...(transfer_of ? { transfer_of } : {}), ...(follows ? { follows } : {}) } } as never);
+    },
+  }),
+  tool({
+    name: "chiron_activity_list", title: "List activities", annotations: read,
+    description: "Activities newest first, with derived status open/attempted/assessed.",
+    shape: withSel({ competency: slug.optional(), status: z.enum(["open", "attempted", "assessed"]).optional(), limit: z.number().int().min(1).max(200).default(50) }),
+    run: async (rt, a, o) => store.listActivities(await ctx(rt, a, o), a),
+  }),
+  tool({
+    name: "chiron_activity_get", title: "Get an activity", annotations: read,
+    description: "One activity with its attempts, assessments and the current state (current/changed/missing) of each referenced file.",
+    shape: withSel({ id: recordId }), run: async (rt, a, o) => store.getActivity(await ctx(rt, a, o), a.id),
+  }),
+  tool({
+    name: "chiron_attempt_record", title: "Record an attempt", annotations: append,
+    description: "Record what the learner submitted, with an honest assistance label (none, hint, pair_programming, generated, unknown) and whether it was observed or user-reported. Files are referenced and hashed in place. Retrying with the same client_ref returns the existing attempt.",
+    shape: withSel({
+      activity_id: recordId, type: z.enum(["explanation", "prediction", "solution", "derivation", "code", "critique", "experiment_report", "retrieval"]),
+      summary: z.string().min(1).max(8000), fidelity: z.enum(["verbatim", "summary", "files_only"]),
+      assistance_level: z.enum(ASSISTANCE), assistance_evidence: z.enum(ASSISTANCE_EVIDENCE), assistance_notes: z.string().max(1000).optional(),
+      artifacts, started_at: isoTimestamp.optional(), submitted_at: isoTimestamp.optional(), client_ref: z.string().max(100).optional(),
+    }),
+    run: async (rt, a, o) => {
+      const c = await ctx(rt, a, o);
+      return store.recordAttempt(c, {
+        activity_id: a.activity_id, type: a.type, summary: a.summary, fidelity: a.fidelity,
+        assistance: { level: a.assistance_level, evidence: a.assistance_evidence, ...(a.assistance_notes ? { notes: a.assistance_notes } : {}) },
+        artifacts: a.artifacts as ArtifactSpec[], ...(a.started_at ? { started_at: a.started_at } : {}),
+        submitted_at: a.submitted_at ?? c.rt.clock.now().toISOString().replace(/\.\d+Z$/, "Z"), ...(a.client_ref ? { client_ref: a.client_ref } : {}),
+      } as never);
+    },
+  }),
+  tool({
+    name: "chiron_attempt_get", title: "Get an attempt", annotations: read,
+    description: "One attempt with file currency and the assessments that cite it.",
+    shape: withSel({ id: recordId }), run: async (rt, a, o) => store.getAttempt(await ctx(rt, a, o), a.id),
+  }),
+  tool({
+    name: "chiron_assessment_record", title: "Record an assessment", annotations: append,
+    description: "Append an evidence-based assessment of one or more attempts. Never overwrites; to revise, record a new one with supersedes. Rules are enforced: a test_result basis needs a check that really ran, level cannot exceed what the assistance allows, unreadable work is inconclusive, and verified/unverified must be stated. Pins the SHA-256 of the files assessed.",
+    shape: withSel({
+      activity_id: recordId, attempt_ids: z.array(recordId).min(1), supersedes: recordId.optional(),
+      artifacts: z.array(artifactSpec).max(20).optional().describe("Files assessed. Defaults to the files the attempts referenced, hashed as they are now."),
+      preserve: z.boolean().optional(), assessment: assessmentBody,
+    }),
+    run: async (rt, a, o) => store.recordAssessment(await ctx(rt, a, o), { activity_id: a.activity_id, attempt_ids: a.attempt_ids, supersedes: a.supersedes, artifacts: a.artifacts as ArtifactSpec[] | undefined, preserve: a.preserve, body: a.assessment }),
+  }),
+  tool({
+    name: "chiron_progress", title: "Evidence-based progress", annotations: read,
+    description: "Per-competency level reached (capped by the assistance used), whether independence is confirmed, recurring and unresolved misconceptions, uncertainty and suggested next step. No scores.",
+    shape: withSel({ competency: slug.optional() }), run: async (rt, a, o) => store.getProgress(await ctx(rt, a, o), a.competency),
+  }),
+  tool({
+    name: "chiron_review_queue", title: "Review queue", annotations: read,
+    description: "Competencies due for spaced review.",
+    shape: withSel({ include_not_due: z.boolean().default(false) }), run: async (rt, a, o) => store.getReviewQueue(await ctx(rt, a, o), a.include_not_due),
+  }),
+  tool({
+    name: "chiron_review_record", title: "Record a review", annotations: append,
+    description: "Record a spaced-review result (recalled, partial, forgot) with the assistance used.",
+    shape: withSel({
+      competency: slug, activity_id: recordId.optional(), performed_at: isoTimestamp.optional(), outcome: z.enum(["recalled", "partial", "forgot"]),
+      assistance: z.enum(ASSISTANCE), transfer_probe: z.boolean().default(false), notes: z.string().max(2000).optional(), artifacts,
+    }),
+    run: async (rt, a, o) => {
+      const c = await ctx(rt, a, o);
+      const { project_root: _r, project: _p, ...rest } = a;
+      return store.recordReview(c, { ...rest, performed_at: a.performed_at ?? c.rt.clock.now().toISOString().replace(/\.\d+Z$/, "Z") } as never);
+    },
+  }),
+  tool({
+    name: "chiron_rediscovery_record", title: "Record a rediscovery", annotations: append,
+    description: "Record an independently reconstructed result with an honest novelty status. This is never a publishable claim; known_prior_art requires a literature match that was actually read.",
+    shape: withSel({ rediscovery: rediscoveryBody, artifacts }),
+    run: async (rt, a, o) => store.recordRediscovery(await ctx(rt, a, o), { body: a.rediscovery, artifacts: a.artifacts as ArtifactSpec[] }),
+  }),
+  tool({
+    name: "chiron_export_summary", title: "Export a summary", annotations: read,
+    description: "Neutral Markdown summary with references, hashes and provenance. Returned as text; nothing is written or sent.",
+    shape: withSel({}), run: async (rt, a, o) => store.exportSummary(await ctx(rt, a, o)),
+  }),
+  tool({
+    name: "chiron_resume", title: "Resume where you left off", annotations: read,
+    description: "Recover the state for a new session: last attempt and assessment, open activities, unresolved errors, due reviews, the next task, and files the learner can open (flagged if changed since assessed).",
+    shape: withSel({}), run: async (rt, a, o) => store.resume(await ctx(rt, a, o)),
+  }),
+];
+
+export type Outcome = { ok: true; data: unknown } | { ok: false; error: { code: string; message: string; hint?: string } };
+
+export function findTool(name: string): Tool | undefined { return TOOLS.find((t) => t.name === name); }
+
+export async function invoke(rt: Runtime, name: string, raw: unknown, opts: InvokeOpts): Promise<Outcome> {
+  const t = findTool(name);
+  if (!t) return { ok: false, error: { code: "NOT_FOUND", message: `unknown tool ${name}` } };
+  try {
+    const parsed = z.object(t.shape).strict().safeParse(raw ?? {});
+    if (!parsed.success) throw new ChironError("INVALID_INPUT", parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "));
+    return { ok: true, data: await t.run(rt, parsed.data, opts) };
+  } catch (e) {
+    if (e instanceof ChironError) return { ok: false, error: { code: e.code, message: e.message, ...(e.hint ? { hint: e.hint } : {}) } };
+    return { ok: false, error: { code: "IO_ERROR", message: e instanceof Error ? e.message : String(e) } };
+  }
+}
