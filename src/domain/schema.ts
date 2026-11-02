@@ -17,6 +17,11 @@ export const ASSISTANCE_EVIDENCE = ["user_reported", "observed", "unknown"] as c
 export const LEVELS = ["exposure", "explanation", "guided_application", "independent_solution", "transfer", "research_inquiry"] as const;
 export const OUTCOMES = ["meets", "partially_meets", "does_not_meet", "inconclusive"] as const;
 export const NOVELTY = ["unchecked", "known_prior_art", "under_investigation", "externally_reviewed"] as const;
+/** How much of the solution the task itself gives away (worked-example fading: Renkl & Atkinson 2003). */
+export const SCAFFOLDS = ["worked_example", "completion", "full_problem"] as const;
+export const TRANSFER_DISTANCE = ["near", "far"] as const;
+export const CONFIDENCE = ["low", "medium", "high"] as const;
+export type Scaffold = (typeof SCAFFOLDS)[number];
 export type Assistance = (typeof ASSISTANCE)[number];
 export type Level = (typeof LEVELS)[number];
 export type Role = (typeof ROLES)[number];
@@ -60,6 +65,8 @@ export const activitySchema = z
     title: z.string().min(1).max(300),
     kind: z.enum(ACTIVITY_KINDS),
     role: z.enum(ROLES).default("practice"),
+    scaffold: z.enum(SCAFFOLDS).default("full_problem"),
+    transfer_distance: z.enum(TRANSFER_DISTANCE).optional(),
     goal: z.string().min(1).max(2000),
     success_condition: z.string().min(1).max(2000),
     competencies: z.array(slug).default([]),
@@ -80,7 +87,14 @@ export const attemptSchema = z
     type: z.enum(["explanation", "prediction", "solution", "derivation", "code", "critique", "experiment_report", "retrieval"]),
     summary: z.string().min(1).max(8000),
     fidelity: z.enum(["verbatim", "summary", "files_only"]),
-    assistance: z.object({ level: z.enum(ASSISTANCE), evidence: z.enum(ASSISTANCE_EVIDENCE), notes: z.string().max(1000).optional() }).strict(),
+    assistance: z
+      .object({ level: z.enum(ASSISTANCE), evidence: z.enum(ASSISTANCE_EVIDENCE), hints: z.number().int().min(0).max(100).optional(), notes: z.string().max(1000).optional() })
+      .strict(),
+    /** The learner's own judgment, captured before any feedback (calibration; Koriat & Bjork). */
+    self_assessment: z
+      .object({ confidence: z.enum(CONFIDENCE), predicted_outcome: z.enum(["meets", "partially_meets", "does_not_meet"]).optional(), reflection: z.string().max(2000).optional() })
+      .strict()
+      .optional(),
     artifacts: z.array(artifactRef).default([]),
     started_at: isoTimestamp.optional(),
     submitted_at: isoTimestamp,
@@ -143,9 +157,11 @@ export const assessmentBody = z
     checks: z.array(checkSchema).default([]),
     outcome: z.enum(OUTCOMES),
     level_demonstrated: z.enum(LEVELS).optional(),
-    confidence: z.enum(["low", "medium", "high"]),
+    confidence: z.enum(CONFIDENCE),
     interpretation_uncertain: z.boolean().default(false),
     misconceptions: z.array(z.object({ tag: z.string().regex(/^[a-z0-9][a-z0-9_.-]{1,60}$/), description: z.string().min(1).max(1000) }).strict()).default([]),
+    /** Tags of earlier misconceptions this work shows corrected. Absence of an error is not evidence of its correction. */
+    resolved_misconceptions: z.array(z.string().regex(/^[a-z0-9][a-z0-9_.-]{1,60}$/)).default([]),
     summary: z.string().min(1).max(4000),
     feedback: z.string().min(1).max(8000),
     limitations: z.array(z.string().max(1000)).default([]),

@@ -5,8 +5,9 @@ import { parseDocument } from "yaml";
 import { iso } from "../core/clock.js";
 import { ChironError } from "../core/errors.js";
 import { CHIRON_DIR, SCHEMAS, VERSION } from "../core/version.js";
-import { progress as progressOf, reviewQueue, type DueItem } from "../domain/progress.js";
-import { validateAssessment, validateRediscovery, worstAssistance } from "../domain/rules.js";
+import { progress as progressOf } from "../domain/progress.js";
+import { reviewQueue, type DueItem } from "../domain/review.js";
+import { validateActivity, validateAssessment, validateAttempt, validateRediscovery, worstAssistance } from "../domain/rules.js";
 import {
   activitySchema, assessmentSchema, attemptSchema, competenciesFileSchema, rediscoverySchema, reviewSchema,
   type Activity, type ArtifactRef, type Assessment, type AssessmentBody, type Attempt, type Competency, type Rediscovery, type RediscoveryBody, type Review,
@@ -118,6 +119,7 @@ const need = <T>(x: T | undefined, what: string): T => { if (x === undefined) th
 
 // ───────── activities ─────────
 export async function createActivity(ctx: Ctx, i: Omit<Activity, "schema" | "id" | "project_id" | "created_at">) {
+  validateActivity(i);
   const all = await loadAll(ctx, ["activity"]);
   for (const ref of [i.relations.transfer_of, i.relations.follows]) if (ref) need(all.activities.find((a) => a.id === ref), `related activity ${ref}`);
   if (i.challenge_file) {
@@ -142,7 +144,7 @@ function statusIndex(d: { attempts: Attempt[]; assessments: Assessment[] }): (id
 export async function listActivities(ctx: Ctx, f: { competency?: string | undefined; status?: ActivityStatus | undefined; limit: number }) {
   const d = await loadAll(ctx);
   const statusOf = statusIndex(d);
-  let rows = d.activities.map((a) => ({ id: a.id, title: a.title, kind: a.kind, role: a.role, competencies: a.competencies, status: statusOf(a.id), created_at: a.created_at, challenge_file: a.challenge_file }));
+  let rows = d.activities.map((a) => ({ id: a.id, title: a.title, kind: a.kind, role: a.role, scaffold: a.scaffold, competencies: a.competencies, status: statusOf(a.id), created_at: a.created_at, challenge_file: a.challenge_file }));
   if (f.competency) rows = rows.filter((r) => r.competencies.includes(f.competency!));
   if (f.status) rows = rows.filter((r) => r.status === f.status);
   rows.reverse();
@@ -162,6 +164,7 @@ export async function getActivity(ctx: Ctx, id: string) {
 // ───────── attempts ─────────
 export interface AttemptInput extends Omit<Attempt, "schema" | "id" | "project_id" | "created_at" | "artifacts" | "status"> { artifacts: ArtifactSpec[] }
 export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
+  validateAttempt(i);
   const d = await loadAll(ctx, ["activity", "attempt"]);
   need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
   if (i.client_ref) {
@@ -250,8 +253,8 @@ export async function recordRediscovery(ctx: Ctx, i: RediscoveryInput) {
 
 // ───────── read models ─────────
 export async function getProgress(ctx: Ctx, competency?: string) {
-  const d = await loadAll(ctx, ["activity", "assessment", "review"]);
-  return { project_id: ctx.project.meta.id, competencies: progressOf(d, competency), problems: d.problems };
+  const [d, competencies] = await Promise.all([loadAll(ctx, ["activity", "attempt", "assessment", "review"]), readCompetencies(ctx)]);
+  return { project_id: ctx.project.meta.id, competencies: progressOf({ ...d, competencies }, competency), problems: d.problems };
 }
 export async function getReviewQueue(ctx: Ctx, includeNotDue: boolean): Promise<{ due: DueItem[]; problems: Problem[] }> {
   const d = await loadAll(ctx, ["activity", "assessment", "review"]);
@@ -259,8 +262,8 @@ export async function getReviewQueue(ctx: Ctx, includeNotDue: boolean): Promise<
 }
 
 export async function resume(ctx: Ctx) {
-  const d = await loadAll(ctx);
-  const prog = progressOf(d);
+  const [d, competencies] = await Promise.all([loadAll(ctx), readCompetencies(ctx)]);
+  const prog = progressOf({ ...d, competencies });
   const due = reviewQueue(d, ctx.rt.clock.now());
   const lastAttempt = d.attempts[d.attempts.length - 1];
   const lastAssessment = d.assessments[d.assessments.length - 1];
@@ -272,7 +275,7 @@ export async function resume(ctx: Ctx) {
   let next: { source: string; text: string };
   if (open.length) next = { source: "open_activity", text: `${open[open.length - 1]!.title} (${open[open.length - 1]!.id})` };
   else if (lastAssessment?.next_steps[0]) next = { source: "last_assessment", text: lastAssessment.next_steps[0].description };
-  else if (prog.length) next = { source: "progress", text: prog[0]!.suggested_next };
+  else if (prog.length) { const p = prog.find((x) => !x.mastery_claim_supported) ?? prog[0]!; next = { source: "progress", text: `${p.competency}: ${p.suggested_next} (${p.rationale})` }; }
   else next = { source: "none", text: "no activity yet: run a short diagnostic" };
   return {
     project: { id: ctx.project.meta.id, name: ctx.project.meta.name, objective: ctx.project.meta.objective, root: ctx.project.root },
@@ -280,6 +283,7 @@ export async function resume(ctx: Ctx) {
     last_assessment: lastAssessment ? { id: lastAssessment.id, activity_id: lastAssessment.activity_id, assessed_at: lastAssessment.assessed_at, outcome: lastAssessment.outcome, assistance: lastAssessment.assistance, summary: lastAssessment.summary, verified: lastAssessment.verified, unverified: lastAssessment.unverified, limitations: lastAssessment.limitations, changed_since_attempt: lastAssessment.changed_since_attempt } : null,
     open_activities: open.map((a) => ({ id: a.id, title: a.title, role: a.role, challenge_file: a.challenge_file })),
     unresolved_misconceptions: unresolved,
+    competencies: prog.map((p) => ({ competency: p.competency, level_reached: p.level_reached, level_status: p.level_status, mastery_claim_supported: p.mastery_claim_supported, blocked_by: p.blocked_by, suggested_next: p.suggested_next })),
     reviews_due: due,
     next: next,
     files: [...files.values()].map((f) => ({ path: f.path, open_path: f.open_path, currency: f.currency, sha256: f.sha256, recoverable: f.recoverable })),
@@ -289,20 +293,23 @@ export async function resume(ctx: Ctx) {
 }
 
 export async function exportSummary(ctx: Ctx): Promise<{ format: "markdown"; content: string }> {
-  const d = await loadAll(ctx);
-  const comps = await readCompetencies(ctx);
-  const prog = progressOf(d);
+  const [d, comps] = await Promise.all([loadAll(ctx), readCompetencies(ctx)]);
+  const prog = progressOf({ ...d, competencies: comps });
   const L: string[] = [];
   L.push(`# ${ctx.project.meta.name}`, "", `Objective: ${ctx.project.meta.objective}`, `Project id: ${ctx.project.meta.id}`, `Generated: ${now(ctx)} by chiron ${VERSION}`, "");
   L.push("## Competencies (evidence-based, no scores)", "");
-  for (const p of prog) L.push(`- **${comps[p.competency]?.name ?? p.competency}** — level: ${p.level_reached}; independence confirmed: ${p.independence_confirmed ? "yes" : "no"}; evidence: ${p.evidence_count}; unresolved: ${p.unresolved_misconceptions.join(", ") || "none"}`);
+  const yn = (b: boolean) => (b ? "yes" : "no");
+  for (const p of prog) {
+    L.push(`- **${comps[p.competency]?.name ?? p.competency}** — level: ${p.level_reached} (${p.level_status}); independence: ${yn(p.independence_confirmed)}; retention: ${yn(p.retention_confirmed)}; mastery claim supported: ${yn(p.mastery_claim_supported)}; evidence: ${p.evidence_count}; unresolved: ${p.unresolved_misconceptions.join(", ") || "none"}`);
+    if (p.blocked_by.length) L.push(`  - blocked by prerequisites: ${p.blocked_by.join(", ")}`);
+  }
   if (!prog.length) L.push("_No evidence yet._");
   L.push("", "## Activities", "");
   for (const a of d.activities) {
-    L.push(`### ${a.title} (${a.id})`, `- kind/role: ${a.kind}/${a.role}; goal: ${a.goal}; success condition: ${a.success_condition}`);
-    for (const t of d.attempts.filter((x) => x.activity_id === a.id)) L.push(`- attempt ${t.id} at ${t.submitted_at}: assistance **${t.assistance.level}** (${t.assistance.evidence}); files: ${t.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
+    L.push(`### ${a.title} (${a.id})`, `- kind/role/scaffold: ${a.kind}/${a.role}/${a.scaffold}; goal: ${a.goal}; success condition: ${a.success_condition}`);
+    for (const t of d.attempts.filter((x) => x.activity_id === a.id)) L.push(`- attempt ${t.id} at ${t.submitted_at}: assistance **${t.assistance.level}** (${t.assistance.evidence}${t.assistance.hints !== undefined ? `, ${t.assistance.hints} hint(s)` : ""})${t.self_assessment ? `; self-rated confidence ${t.self_assessment.confidence}` : ""}; files: ${t.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
     for (const s of d.assessments.filter((x) => x.activity_id === a.id)) {
-      L.push(`- assessment ${s.id} at ${s.assessed_at}: **${s.outcome}** (confidence ${s.confidence}, assistance ${s.assistance}); files: ${s.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
+      L.push(`- assessment ${s.id} at ${s.assessed_at}${s.supersedes ? ` (supersedes ${s.supersedes})` : ""}: **${s.outcome}** (confidence ${s.confidence}, assistance ${s.assistance}); files: ${s.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
       L.push(`  - verified: ${s.verified.join("; ") || "—"}`, `  - unverified: ${s.unverified.join("; ") || "—"}`, `  - limitations: ${s.limitations.join("; ") || "—"}`);
     }
     L.push("");

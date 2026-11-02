@@ -18,7 +18,7 @@ const body = (over: Record<string, unknown> = {}) => ({
   dimensions: { correctness: { status: "partial", basis: "model_judgment", check_ids: [] }, reasoning: { status: "partial", basis: "model_judgment", check_ids: [] }, transfer: { status: "not_assessed", basis: "unknown", check_ids: [] }, independent_verification: { status: "not_assessed", basis: "unknown", check_ids: [] } },
   checks: [], outcome: "partially_meets", level_demonstrated: "guided_application", confidence: "medium", interpretation_uncertain: false,
   misconceptions: [{ tag: "off-by-one", description: "bound is off by one" }],
-  summary: "Works, edge case missing.", feedback: "Fix the loop bound.", limitations: ["Kernel was not run."], verified: ["Read the source"], unverified: ["Runtime behaviour"], next_steps: [], ...over,
+  summary: "Works, edge case missing.", feedback: "Fix the loop bound.", limitations: ["Kernel was not run."], verified: ["Read the source"], unverified: ["Runtime behaviour"], next_steps: [{ type: "practice", description: "Handle the empty list" }], ...over,
 });
 
 beforeEach(async () => {
@@ -66,6 +66,14 @@ describe("standalone learning loop in an arbitrary directory", () => {
     const dup = await data("chiron_attempt_record", { activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "none", assistance_evidence: "observed", client_ref: "x" });
     expect(dup.created).toBe(false);
     expect(dup.attempt.id).toBe(again.attempt.id);
+    const lie = await call("chiron_attempt_record", { activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "none", assistance_evidence: "observed", hints: 2 });
+    expect(lie.ok === false && lie.error.code).toBe("RULE_VIOLATION");
+    const rated = await data("chiron_attempt_record", { activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "hint", assistance_evidence: "observed", hints: 1, self_confidence: "high", predicted_outcome: "meets" });
+    expect(rated.attempt.self_assessment).toEqual({ confidence: "high", predicted_outcome: "meets" });
+    const we = (await data("chiron_activity_create", { title: "w", kind: "math", scaffold: "worked_example", goal: "g", success_condition: "s" })).activity;
+    const watt = (await data("chiron_attempt_record", { activity_id: we.id, type: "explanation", summary: "s", fidelity: "summary", assistance_level: "none", assistance_evidence: "observed" })).attempt;
+    const over = await call("chiron_assessment_record", { activity_id: we.id, attempt_ids: [watt.id], assessment: body() });
+    expect(over.ok === false && over.error.message).toMatch(/worked_example/);
   });
 });
 

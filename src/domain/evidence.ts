@@ -1,0 +1,75 @@
+import { levelCap, levelIndex } from "./rules.js";
+import type { Activity, Assessment, Attempt, Competency, Level, Review } from "./schema.js";
+
+export const DAY = 86_400_000;
+export const ts = (s: string): number => Date.parse(s);
+
+/** Everything the read models need. Competencies may be empty when the project defines none. */
+export interface Data {
+  activities: Activity[];
+  attempts: Attempt[];
+  assessments: Assessment[];
+  reviews: Review[];
+  competencies: Record<string, Competency>;
+}
+
+export const compsOf = (a: Activity | undefined): string[] => (a && a.competencies.length ? a.competencies : ["general"]);
+
+export const isSuccess = (a: Assessment): boolean => a.outcome === "meets" || a.outcome === "partially_meets";
+
+/** Assessments still in force (a revision replaces what it supersedes), oldest first. O(n log n). */
+export function effective(assessments: Assessment[]): Assessment[] {
+  const replaced = new Set<string>();
+  for (const a of assessments) if (a.supersedes) replaced.add(a.supersedes);
+  return assessments.filter((a) => !replaced.has(a.id)).sort((x, y) => ts(x.assessed_at) - ts(y.assessed_at));
+}
+
+/** One pass: items per key, preserving input order. */
+export function groupBy<T>(xs: T[], keys: (x: T) => string[]): Map<string, T[]> {
+  const g = new Map<string, T[]>();
+  for (const x of xs) for (const k of keys(x)) { const l = g.get(k); if (l) l.push(x); else g.set(k, [x]); }
+  return g;
+}
+
+/**
+ * Level evidenced by one assessment, bounded by both the help received and the scaffold of the task.
+ * A partial success never evidences more than guided application.
+ */
+export function evidencedLevel(a: Assessment, act: Activity | undefined): Level | undefined {
+  if (!isSuccess(a) || !a.level_demonstrated) return undefined;
+  let lvl: Level = a.level_demonstrated;
+  if (a.outcome === "partially_meets" && levelIndex(lvl) > levelIndex("guided_application")) lvl = "guided_application";
+  const cap = levelCap(a.assistance, act?.scaffold ?? "full_problem");
+  return levelIndex(lvl) > levelIndex(cap) ? cap : lvl;
+}
+
+export interface Calibration {
+  /** Assessed attempts where the learner rated their confidence before feedback. */
+  rated: number;
+  /** High confidence, but the work did not fully meet the goal. */
+  overconfident: number;
+  /** Low confidence, but the work met the goal. */
+  underconfident: number;
+  /** High confidence and the work did not meet the goal: the errors most worth correcting (hypercorrection). */
+  high_confidence_errors: number;
+  /** Attempts with a predicted outcome, and how many predictions matched the assessment. */
+  predictions: number;
+  predictions_matched: number;
+}
+
+/** Compare self-assessments with the latest assessment of each attempt. Linear in the assessments given. */
+export function calibration(assessments: Assessment[], attemptsById: Map<string, Attempt>): Calibration {
+  const latest = new Map<string, Assessment["outcome"]>();
+  for (const a of assessments) for (const id of a.attempt_ids) latest.set(id, a.outcome);
+  const c: Calibration = { rated: 0, overconfident: 0, underconfident: 0, high_confidence_errors: 0, predictions: 0, predictions_matched: 0 };
+  for (const [id, outcome] of latest) {
+    const s = attemptsById.get(id)?.self_assessment;
+    if (!s || outcome === "inconclusive") continue;
+    c.rated++;
+    if (s.confidence === "high" && outcome !== "meets") c.overconfident++;
+    if (s.confidence === "low" && outcome === "meets") c.underconfident++;
+    if (s.confidence === "high" && outcome === "does_not_meet") c.high_confidence_errors++;
+    if (s.predicted_outcome) { c.predictions++; if (s.predicted_outcome === outcome) c.predictions_matched++; }
+  }
+  return c;
+}

@@ -1,5 +1,5 @@
 import { ChironError } from "../core/errors.js";
-import { LEVELS, type Activity, type Assistance, type AssessmentBody, type Level, type RediscoveryBody } from "./schema.js";
+import { LEVELS, type Activity, type Assistance, type AssessmentBody, type Attempt, type Level, type RediscoveryBody, type Scaffold } from "./schema.js";
 
 const ASSIST_RANK: Record<Assistance, number> = { none: 0, hint: 1, pair_programming: 2, unknown: 3, generated: 4 };
 export const worstAssistance = (xs: Assistance[]): Assistance => xs.reduce<Assistance>((a, b) => (ASSIST_RANK[b] > ASSIST_RANK[a] ? b : a), "none");
@@ -14,8 +14,24 @@ export const LEVEL_CAP: Record<Assistance, Level> = {
 };
 export const levelIndex = (l: Level): number => LEVELS.indexOf(l);
 
+/** Highest level a task can evidence given how much of the solution it hands over. Studying a worked example is not solving. */
+export const SCAFFOLD_CAP: Record<Scaffold, Level> = { worked_example: "explanation", completion: "guided_application", full_problem: "research_inquiry" };
+export const minLevel = (a: Level, b: Level): Level => (levelIndex(a) <= levelIndex(b) ? a : b);
+export const levelCap = (assistance: Assistance, scaffold: Scaffold): Level => minLevel(LEVEL_CAP[assistance], SCAFFOLD_CAP[scaffold]);
+
 function violation(message: string, hint?: string): never {
   throw new ChironError("RULE_VIOLATION", message, hint);
+}
+
+export function validateActivity(a: Pick<Activity, "role" | "transfer_distance" | "relations">): void {
+  if (a.transfer_distance && a.role !== "transfer") violation("transfer_distance is only meaningful on a transfer activity");
+  if (a.relations.transfer_of && a.role !== "transfer") violation("transfer_of requires role=transfer");
+}
+
+export function validateAttempt(a: Pick<Attempt, "assistance">): void {
+  const { level, hints } = a.assistance;
+  if (level === "none" && hints) violation(`assistance is "none" but ${hints} hint(s) were recorded; use "hint"`, "Any hint, however small, is assistance.");
+  if (level === "hint" && hints === 0) violation('assistance is "hint" but hints is 0');
 }
 
 /** Honesty rules for an assessment. Throws RULE_VIOLATION; never silently adjusts. */
@@ -77,12 +93,22 @@ export function validateAssessment(b: AssessmentBody, ctx: { assistance: Assista
     if (b.readability !== "full") violation("outcome meets requires a fully readable submission");
   }
   if (b.outcome !== "inconclusive" && dims.every(([, d]) => d.status === "not_assessed")) violation(`outcome ${b.outcome} but no dimension was assessed`);
+  if ((b.outcome === "partially_meets" || b.outcome === "does_not_meet") && b.next_steps.length === 0) {
+    violation(`outcome ${b.outcome} needs at least one next_step`, "Feedback must say what to do next (feed-forward), not only what was wrong.");
+  }
+  const tagged = new Set(b.misconceptions.map((m) => m.tag));
+  for (const t of b.resolved_misconceptions) if (tagged.has(t)) violation(`misconception ${t} cannot be both present and resolved in the same assessment`);
+  if (b.resolved_misconceptions.length && b.outcome !== "meets" && b.outcome !== "partially_meets") violation("resolved_misconceptions need work that at least partially meets the goal");
   if (b.verified.length === 0 && b.unverified.length === 0) violation("state what was verified and what was not (verified[] / unverified[])", "Say plainly what you checked and what you could not.");
 
   if (b.level_demonstrated) {
     const cap = LEVEL_CAP[ctx.assistance];
     if (levelIndex(b.level_demonstrated) > levelIndex(cap)) {
       violation(`level ${b.level_demonstrated} exceeds what assistance "${ctx.assistance}" can evidence (max ${cap})`, "Lower the level or collect an unassisted attempt.");
+    }
+    const sc = SCAFFOLD_CAP[ctx.activity.scaffold];
+    if (levelIndex(b.level_demonstrated) > levelIndex(sc)) {
+      violation(`level ${b.level_demonstrated} exceeds what a ${ctx.activity.scaffold} task can evidence (max ${sc})`, "Fade the scaffold: give a full problem to show more.");
     }
     if (levelIndex(b.level_demonstrated) >= levelIndex("transfer") && (ctx.activity.role !== "transfer" && ctx.activity.role !== "investigation")) {
       violation(`level ${b.level_demonstrated} needs a transfer or investigation activity`);

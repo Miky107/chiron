@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ChironError } from "../core/errors.js";
-import { ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, LEVELS, assessmentBody, isoTimestamp, recordId, rediscoveryBody, slug, sourceRef } from "../domain/schema.js";
+import { ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, CONFIDENCE, SCAFFOLDS, TRANSFER_DISTANCE, assessmentBody, isoTimestamp, recordId, rediscoveryBody, slug, sourceRef } from "../domain/schema.js";
 import type { ArtifactSpec } from "../storage/artifacts.js";
 import { initProject, registerProject, resolveProject, unregisterProject, type Runtime } from "../storage/project.js";
 import * as store from "../storage/store.js";
@@ -72,9 +72,11 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_activity_create", title: "Create an activity", annotations: append,
-    description: "Record a task (diagnostic, practice, transfer, review, investigation). Keep tasks short. If it has a challenge file, write that file first and pass its project-relative path.",
+    description: "Record a task (diagnostic, practice, transfer, review, investigation). Keep tasks short. Set scaffold honestly: a worked_example evidences at most explanation and a completion task at most guided_application. If it has a challenge file, write that file first and pass its project-relative path.",
     shape: withSel({
       title: z.string().min(1).max(300), kind: z.enum(ACTIVITY_KINDS), role: z.enum(ROLES).default("practice"),
+      scaffold: z.enum(SCAFFOLDS).default("full_problem").describe("worked_example (solution shown, learner explains), completion (partial solution to finish), full_problem."),
+      transfer_distance: z.enum(TRANSFER_DISTANCE).optional().describe("For role=transfer: near (same kind of problem, new surface) or far (new context or representation)."),
       goal: z.string().min(1).max(2000), success_condition: z.string().min(1).max(2000),
       competencies: z.array(slug).default([]), challenge_file: z.string().max(512).optional(),
       sources: z.array(sourceRef).default([]),
@@ -98,18 +100,23 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_attempt_record", title: "Record an attempt", annotations: append,
-    description: "Record what the learner submitted, with an honest assistance label (none, hint, pair_programming, generated, unknown) and whether it was observed or user-reported. Files are referenced and hashed in place. Retrying with the same client_ref returns the existing attempt.",
+    description: "Record what the learner submitted, with an honest assistance label (none, hint, pair_programming, generated, unknown), the number of hints, and whether it was observed or user-reported. Capture the learner's own confidence before giving any feedback. Files are referenced and hashed in place. Retrying with the same client_ref returns the existing attempt.",
     shape: withSel({
       activity_id: recordId, type: z.enum(["explanation", "prediction", "solution", "derivation", "code", "critique", "experiment_report", "retrieval"]),
       summary: z.string().min(1).max(8000), fidelity: z.enum(["verbatim", "summary", "files_only"]),
       assistance_level: z.enum(ASSISTANCE), assistance_evidence: z.enum(ASSISTANCE_EVIDENCE), assistance_notes: z.string().max(1000).optional(),
+      hints: z.number().int().min(0).max(100).optional().describe("How many hints were given. A hint that reveals the answer makes the attempt 'generated'."),
+      self_confidence: z.enum(CONFIDENCE).optional().describe("The learner's confidence in their answer, asked before feedback."),
+      predicted_outcome: z.enum(["meets", "partially_meets", "does_not_meet"]).optional().describe("The learner's prediction of the assessment, asked before feedback."),
+      reflection: z.string().max(2000).optional().describe("The learner's own words on what was hard or what they would change."),
       artifacts, started_at: isoTimestamp.optional(), submitted_at: isoTimestamp.optional(), client_ref: z.string().max(100).optional(),
     }),
     run: async (rt, a, o) => {
       const c = await ctx(rt, a, o);
       return store.recordAttempt(c, {
         activity_id: a.activity_id, type: a.type, summary: a.summary, fidelity: a.fidelity,
-        assistance: { level: a.assistance_level, evidence: a.assistance_evidence, ...(a.assistance_notes ? { notes: a.assistance_notes } : {}) },
+        assistance: { level: a.assistance_level, evidence: a.assistance_evidence, ...(a.hints !== undefined ? { hints: a.hints } : {}), ...(a.assistance_notes ? { notes: a.assistance_notes } : {}) },
+        ...(a.self_confidence ? { self_assessment: { confidence: a.self_confidence, ...(a.predicted_outcome ? { predicted_outcome: a.predicted_outcome } : {}), ...(a.reflection ? { reflection: a.reflection } : {}) } } : {}),
         artifacts: a.artifacts as ArtifactSpec[], ...(a.started_at ? { started_at: a.started_at } : {}),
         submitted_at: a.submitted_at ?? c.rt.clock.now().toISOString().replace(/\.\d+Z$/, "Z"), ...(a.client_ref ? { client_ref: a.client_ref } : {}),
       } as never);
@@ -122,7 +129,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_assessment_record", title: "Record an assessment", annotations: append,
-    description: "Append an evidence-based assessment of one or more attempts. Never overwrites; to revise, record a new one with supersedes. Rules are enforced: a test_result basis needs a check that really ran, level cannot exceed what the assistance allows, unreadable work is inconclusive, and verified/unverified must be stated. Pins the SHA-256 of the files assessed.",
+    description: "Append an evidence-based assessment of one or more attempts. Never overwrites; to revise, record a new one with supersedes. Rules are enforced: a test_result basis needs a check that really ran, level cannot exceed what the assistance and task scaffold allow, unreadable work is inconclusive, a partial or failed outcome needs a next step, a misconception closes only via resolved_misconceptions, and verified/unverified must be stated. Pins the SHA-256 of the files assessed.",
     shape: withSel({
       activity_id: recordId, attempt_ids: z.array(recordId).min(1), supersedes: recordId.optional(),
       artifacts: z.array(artifactSpec).max(20).optional().describe("Files assessed. Defaults to the files the attempts referenced, hashed as they are now."),
@@ -132,17 +139,17 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_progress", title: "Evidence-based progress", annotations: read,
-    description: "Per-competency level reached (capped by the assistance used), whether independence is confirmed, recurring and unresolved misconceptions, uncertainty and suggested next step. No scores.",
+    description: "Per-competency level reached (capped by assistance and scaffold) and whether it is corroborated by more than one task; independence (unassisted transfer), retention (unassisted success a day or more later) and whether a mastery claim is supported; misconceptions, unmet prerequisites, the learner's confidence calibration, uncertainty, and the suggested next step with its rationale. No scores.",
     shape: withSel({ competency: slug.optional() }), run: async (rt, a, o) => store.getProgress(await ctx(rt, a, o), a.competency),
   }),
   tool({
     name: "chiron_review_queue", title: "Review queue", annotations: read,
-    description: "Competencies due for spaced review.",
+    description: "Competencies due for spaced retrieval, most overdue first. Intervals expand with unassisted recall, step back on partial recall and restart after forgetting.",
     shape: withSel({ include_not_due: z.boolean().default(false) }), run: async (rt, a, o) => store.getReviewQueue(await ctx(rt, a, o), a.include_not_due),
   }),
   tool({
     name: "chiron_review_record", title: "Record a review", annotations: append,
-    description: "Record a spaced-review result (recalled, partial, forgot) with the assistance used.",
+    description: "Record a spaced-review result (recalled, partial, forgot) with the assistance used. Only unassisted recall lengthens the interval.",
     shape: withSel({
       competency: slug, activity_id: recordId.optional(), performed_at: isoTimestamp.optional(), outcome: z.enum(["recalled", "partial", "forgot"]),
       assistance: z.enum(ASSISTANCE), transfer_probe: z.boolean().default(false), notes: z.string().max(2000).optional(), artifacts,
