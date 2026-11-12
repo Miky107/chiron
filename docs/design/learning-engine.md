@@ -1074,7 +1074,9 @@ chiron_lab_create: {
 chiron_attempt_record: {        // additions only
   shape: { ...v1, session_id?, item_id?, mode?, icap?, first_try?, hint_max_rung?: 0..4, bottom_out?: boolean,
            confidence_pct?: 0..100, duration_s?: number },
-  returns: { attempt_id, assistance: { level, derived_from_hints: boolean }, hint_max_rung, warnings: string[], next?: PlanEntry },
+  returns: { attempt_id, assistance: { level, derived_from_hints: boolean }, hint_max_rung, matches_reference?: true, warnings: string[], next?: PlanEntry },
+  // With item_id: if the summary or a text artifact contains the item's agent-written rubric reference verbatim
+  // (case, whitespace and ';' ignored; references of 40+ characters), the level is recorded as generated.
 }
 
 chiron_attempt_supersede: { shape: withSel({ attempt_id, reason, replacement_id?, note? }), returns: { superseded: true, affected_assessments: recordId[] } }

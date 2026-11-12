@@ -22,6 +22,22 @@ export function deriveAttempt(
   return { level: der.level, rung: der.rung, derived_from_hints: der.derived_from_hints, first_try, hints_seen: seen.length, warnings };
 }
 
+/** Whitespace, case and statement terminators do not make a copy original. */
+const flat = (s: string) => s.toLowerCase().replace(/[;\s]+/g, " ").trim();
+/** Below this, a match is as likely a short correct answer as a copy. */
+const MIN_REFERENCE = 40;
+
+/**
+ * Provenance (§8.3): work that contains an agent-written reference solution verbatim was most likely shown, not
+ * written. Returns the capped level, or undefined when nothing matches or the level already admits generated work.
+ */
+export function referenceCopy(reference: string | undefined, texts: string[], level: Assistance): Assistance | undefined {
+  if (!reference || level === "generated" || level === "pair_programming") return undefined;
+  const ref = flat(reference);
+  if (ref.length < MIN_REFERENCE) return undefined;
+  return texts.some((t) => flat(t).includes(ref)) ? "generated" : undefined;
+}
+
 /** Review-side derivation: confident failures need a misconception, hints raise the rung, Easy only on clean recall. */
 export function deriveReview(
   i: Pick<Review, "competency" | "outcome" | "assistance" | "performed_at"> & { session_id?: string | undefined; item_id?: string | undefined; activity_id?: string | undefined; hint_rung?: number | undefined; confidence_pct?: number | undefined; misconception_tag?: string | undefined; no_misconception_reason?: string | undefined; accept_easy?: boolean | undefined },

@@ -82,6 +82,22 @@ describe("reviews (§9, §11)", () => {
 });
 
 describe("items (§8.4, §10.4)", () => {
+  it("records work that contains an agent-written reference verbatim as generated, whatever was declared", async () => {
+    const fs = await import("node:fs/promises");
+    const path = await import("node:path");
+    const ref = "SELECT c.name, o.total FROM customers c INNER JOIN orders o ON o.customer_id = c.id;";
+    const it1 = await h.data("chiron_item_upsert", { item: { competency: "c", kind: "problem", prompt: "join", author: "agent", check: { mode: "rubric", key_ideas: ["join on the key"], reference: ref } } });
+    await fs.writeFile(path.join(h.dir, "q.sql"), "select c.name,  o.total\nfrom customers c inner join orders o on o.customer_id = c.id\n");
+    const a = await attempt(await activity(), { item_id: it1.item_id, fidelity: "files_only", assistance_evidence: "user_reported", artifacts: [{ path: "q.sql" }] });
+    expect(a.assistance.level).toBe("generated");
+    expect(a.matches_reference).toBe(true);
+    expect(a.warnings.join(" ")).toMatch(/reference solution verbatim/);
+    expect(a.attempt.assistance.notes).toMatch(/verbatim/);
+    await fs.writeFile(path.join(h.dir, "own.sql"), "select name, total from customers join orders using (customer_id)\n");
+    const b = await attempt(await activity(), { item_id: it1.item_id, fidelity: "files_only", artifacts: [{ path: "own.sql" }] });
+    expect(b.assistance.level).toBe("none");
+    expect(b.matches_reference).toBeUndefined();
+  });
   const exact = { competency: "c", kind: "recall", prompt: "2+2?", check: { mode: "exact", answer: "4" }, author: "agent" };
   it("stores agent items unvetted, checks without revealing, and reveals only after a try", async () => {
     const it1 = await h.data("chiron_item_upsert", { item: exact });

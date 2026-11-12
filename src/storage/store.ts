@@ -17,7 +17,7 @@ import { createTextExclusive, resolveInside } from "./fsafe.js";
 import { newId, PREFIX } from "./ids.js";
 import { persist, type Ctx, type Kind, type Problem } from "./records.js";
 import { loadState } from "./load.js";
-import { attributionWarnings, checkResolved, deriveAttempt, deriveReview, reviewResult } from "./derive.js";
+import { attributionWarnings, checkResolved, deriveAttempt, deriveReview, referenceCopy, reviewResult } from "./derive.js";
 import { loadStudy } from "./study.js";
 import { progressView, type ProgressView } from "./views.js";
 import type { Project, Runtime } from "./project.js";
@@ -106,7 +106,7 @@ export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
   const d = await loadAll(ctx, ["activity", "attempt", "hint", "session", "item"]);
   need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
   if (i.session_id) need(d.sessions.find((s) => s.id === i.session_id), `session ${i.session_id}`);
-  if (i.item_id) need(d.items.find((x) => x.id === i.item_id), `item ${i.item_id}`);
+  const item = i.item_id ? need(d.items.find((x) => x.id === i.item_id), `item ${i.item_id}`) : undefined;
   if (i.client_ref) {
     const dup = d.attempts.find((a) => a.activity_id === i.activity_id && a.client_ref === i.client_ref);
     if (dup) return { created: false, attempt: dup, attempt_id: dup.id, assistance: { level: dup.assistance.level, derived_from_hints: dup.assistance.derived_from_hints }, hint_max_rung: dup.hint_max_rung, warnings: [] };
@@ -115,17 +115,33 @@ export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
   const artifacts: ArtifactRef[] = [];
   for (const s of i.artifacts) artifacts.push(await captureArtifact(ctx.rt, ctx.project, s));
   const { artifacts: _specs, bottom_out: _b, hint_max_rung: _r, ...rest } = i;
+  // An agent-written reference found verbatim in the work caps the label at generated, whatever was declared.
+  const reference = item?.author === "agent" && item.check?.mode === "rubric" ? item.check.reference : undefined;
+  const copied = referenceCopy(reference, reference ? [i.summary, ...(await artifactTexts(ctx, artifacts))] : [], der.level);
+  const level = copied ?? der.level;
+  const notes = copied ? [i.assistance.notes, "contains the item's agent-written reference verbatim"].filter(Boolean).join("; ").slice(0, 1000) : i.assistance.notes;
   const rec: Attempt = {
     schema: SCHEMAS.attempt, id: newId(PREFIX.attempt, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), status: "submitted", artifacts, ...rest,
-    assistance: { ...i.assistance, level: der.level, derived_from_hints: der.derived_from_hints }, hint_max_rung: der.rung, first_try: der.first_try,
+    assistance: { ...i.assistance, level, derived_from_hints: der.derived_from_hints, ...(notes ? { notes } : {}) }, hint_max_rung: der.rung, first_try: der.first_try,
   };
   const saved = await persist(ctx, "attempt", rec);
   const warnings = [...der.warnings];
+  if (copied) warnings.push(`the work contains the item's reference solution verbatim, so it is recorded as generated, not ${der.level}: it cannot support an independent level. Tell the learner plainly, and offer a fresh variant to solve unaided`);
   if (!i.self_assessment?.confidence_pct && der.first_try) warnings.push("no confidence recorded: ask the learner how sure they are (0-100) before giving feedback");
   return {
-    created: true, attempt: saved, attempt_id: saved.id, assistance: { level: der.level, derived_from_hints: der.derived_from_hints }, hint_max_rung: der.rung, first_try: der.first_try,
+    created: true, attempt: saved, attempt_id: saved.id, assistance: { level, derived_from_hints: der.derived_from_hints }, ...(copied ? { matches_reference: true } : {}), hint_max_rung: der.rung, first_try: der.first_try,
     warnings, not_recoverable: artifacts.filter((a) => !a.snapshot && !a.git_commit).map((a) => a.path),
   };
+}
+
+/** Text of the captured, in-project artifacts small enough to compare (binary files are skipped by the comparison). */
+async function artifactTexts(ctx: Ctx, refs: ArtifactRef[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const r of refs) {
+    if (r.external || r.bytes > 256_000) continue;
+    try { out.push(await fs.readFile(await resolveInside(ctx.project.root, r.path), "utf8")); } catch { /* unreadable: nothing to compare */ }
+  }
+  return out;
 }
 
 export async function getAttempt(ctx: Ctx, id: string) {
