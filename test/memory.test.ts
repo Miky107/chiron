@@ -57,6 +57,13 @@ describe("memory states", () => {
     expect(state(study({ activities: [a], assessments: [asm(a, at(0))] }), 0).status).toBe("acquired");
   });
 
+  it("does not acquire from an assessment of a same-day retry", () => {
+    const a = act();
+    const retry = attempt(a, at(0, 30), { first_try: false });
+    const s = state(study({ activities: [a], attempts: [retry], assessments: [asm(a, at(0, 31), { attempt_ids: [retry.id] })] }), 0);
+    expect(s.status).toBe("learning");
+  });
+
   it("caps intervals before a goal date", () => {
     const reviews = [...acquire(0), ...[1, 4, 12].map((d) => rev(at(d), "recalled", { easy_accepted: true, confidence_pct: 95 }))];
     const free = dueIn(study({ reviews }), 12);

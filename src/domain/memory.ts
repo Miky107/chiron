@@ -255,7 +255,7 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
     if (run.acquired === undefined) {
       const spaced = tr.t - ses.lastT >= ACQUIRE_GAP_MS || trials.slice(Math.max(0, ses.lastIdx + 1), idx).some((o) => o.session === tr.session && o.unit !== tr.unit);
       if (tr.correct && (ses.correct === 0 || spaced)) { ses.correct++; ses.lastT = tr.t; ses.lastIdx = idx; }
-      const byAssessment = tr.source === "assessment" && tr.correct && tr.unaided && tr.full_problem && tr.grade >= GOOD;
+      const byAssessment = tr.source === "assessment" && tr.counted && tr.correct && tr.unaided && tr.full_problem && tr.grade >= GOOD;
       if (byAssessment || ses.correct >= ACQUIRE_TRIALS) { run.acquired = tr.t; run.acquiredDay = tr.day; }
     }
     run.sessions.set(tr.session, ses);
