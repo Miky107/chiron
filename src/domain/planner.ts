@@ -6,7 +6,7 @@ import { progress, type CompetencyProgress } from "./progress.js";
 import { ITEM_MINUTES, type Competency, type Goal, type Item } from "./schema.js";
 
 /** Candidate rules in priority order (§7.2). */
-export const RULES = ["requeue", "hypercorrect", "due_review", "open_activity", "drill", "prerequisite", "ladder", "new"] as const;
+export const RULES = ["requeue", "hypercorrect", "due_review", "open_activity", "drill", "prerequisite", "ladder", "new", "prequestion", "free_recall"] as const;
 export type Rule = (typeof RULES)[number];
 export type Horizon = "next" | "today" | "week";
 export type DeferReason = "budget" | "band" | "backlog" | "blocked" | "stale";
@@ -171,7 +171,7 @@ export function plan(d: StudyData, o: PlanOpts, pre?: Precomputed): Plan {
     if (!pick.length) notes.push("nothing is due and no goal names new material; set a goal with goal_set or add competencies");
     return { ...base, est_min: pick[0]?.est_min ?? 0, blocks: pick.length ? [{ kind: "next", entries: pick.slice(0, 1) }, ...(pick.length > 1 ? [{ kind: "alternatives", entries: pick.slice(1) }] : [])] : [], deferred, notes };
   }
-  if (o.horizon === "week") return { ...week(c, list, budget, b.state), deferred };
+  if (o.horizon === "week") return { ...week(c, list, deferred, budget, b.state), deferred };
   return today(c, list, deferred, budget, b, notes);
 }
 
@@ -224,8 +224,15 @@ function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferre
   const news = keep.filter((e) => e.rule === "new" || e.rule === "prerequisite");
   const firstNew = news[0];
   const lastStudied = c.trials.at(-1)?.competency;
-  if (firstNew) blocks.push({ kind: "opening_retrieval", entries: [{ rule: firstNew.rule, target: firstNew.target, est_min: OPENING_MIN, reason: `prequestion: try to answer before any explanation of ${firstNew.target}; guessing wrong now still helps it stick later`, evidence: [] }] });
-  else if (lastStudied && keep.length) blocks.push({ kind: "opening_retrieval", entries: [{ rule: "due_review", target: lastStudied, est_min: OPENING_MIN, reason: `free recall: without notes, list what you remember about ${lastStudied} from last time`, evidence: [] }] });
+  // The opening prequestion is the first step of the first new unit: it carries the item, and the unit's own entry
+  // continues from it instead of asking for a prequestion again.
+  if (firstNew) {
+    const { item_id, prompt_preview } = firstNew;
+    blocks.push({ kind: "opening_retrieval", entries: [{ rule: "prequestion", target: firstNew.target, ...(item_id ? { item_id } : {}), ...(prompt_preview ? { prompt_preview } : {}), est_min: OPENING_MIN, reason: `prequestion: try to answer before any explanation of ${firstNew.target}; guessing wrong now still helps it stick later`, evidence: [] }] });
+    const i = keep.indexOf(firstNew);
+    const { item_id: _i, prompt_preview: _p, ...rest } = firstNew;
+    keep[i] = { ...rest, reason: rest.reason.replace("start with a prequestion, then a worked example", "after the opening prequestion: a worked example") };
+  } else if (lastStudied && keep.length) blocks.push({ kind: "opening_retrieval", entries: [{ rule: "free_recall", target: lastStudied, est_min: OPENING_MIN, reason: `free recall: without notes, list what you remember about ${lastStudied} from last time`, evidence: [] }] });
   const rev = keep.filter((e) => e.rule === "requeue" || e.rule === "hypercorrect" || e.rule === "due_review").map(strip);
   if (rev.length) {
     const il = interleave(rev.map((e) => ({ ...e, competency: e.target })), confusableGroups(c.comps, c.d.reviews), c.states, c.now);
@@ -235,18 +242,30 @@ function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferre
   push("drills", ["drill"]);
   push("open_work", ["open_activity", "ladder"]);
   push("new", ["prerequisite", "new"]);
-  if (blocks.length) blocks.push({ kind: "closing_retrieval", entries: [{ rule: "due_review", target: [...new Set(keep.map((e) => e.target))].join(", "), est_min: CLOSING_MIN, reason: "closing retrieval: without notes, write the key ideas from today and one question you still have", evidence: [] }] });
+  if (blocks.length) blocks.push({ kind: "closing_retrieval", entries: [{ rule: "free_recall", target: [...new Set(keep.map((e) => e.target))].join(", "), est_min: CLOSING_MIN, reason: "closing retrieval: without notes, write the key ideas from today and one question you still have", evidence: [] }] });
   else notes.push("nothing is due and nothing new fits; a rest day is fine");
   const est = blocks.reduce((s, bl) => s + bl.entries.reduce((x, e) => x + e.est_min, 0), 0);
+  const blockedN = deferred.filter((x) => x.deferred_reason === "blocked").length;
+  if (blocks.length && cap - est >= NEW_MIN && blockedN) notes.push(`${round1(est)} of ${budget} min planned: ${blockedN} unit(s) wait for prerequisites that are introduced today, so the rest of the time is free (or extra practice on today's unit)`);
   return { now: c.now.toISOString(), horizon: "today", budget_min: budget, est_min: round1(est), blocks, deferred, band: b, notes };
 }
 
 const WEEKDAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 /** A forecast, not a commitment (§7.8): due reviews land on study days; new material fills what is left, never in the last 2 days before the target. */
-function week(c: Ctx, list: Entry[], budget: number, bandState: string): Omit<Plan, "deferred"> {
+function week(c: Ctx, list: Entry[], deferred: Deferred[], budget: number, bandState: string): Omit<Plan, "deferred"> {
   const studyDays = new Set<string>(c.goals.flatMap((g) => g.study_days ?? []));
-  const isStudy = (t: number) => !studyDays.size || studyDays.has(WEEKDAY[new Date(t).getUTCDay()]!);
+  // Weekdays of the learner's study day (settings.timezone), not of UTC.
+  const isStudy = (t: number) => !studyDays.size || studyDays.has(WEEKDAY[new Date(`${studyDay(t, c.d.settings)}T00:00:00Z`).getUTCDay()]!);
   const queue = list.filter((e) => e.rule === "new" || e.rule === "prerequisite");
+  // A unit blocked only by prerequisites becomes available the day after its last prerequisite is introduced in the
+  // forecast (or tomorrow, for one being drilled today), so a chain of prerequisites still fills the week.
+  let blocked = deferred.filter((x) => x.rule === "new" && x.deferred_reason === "blocked").map((x) => x.target);
+  const learned = new Set<string>([...c.states.entries()].filter(([, s]) => s.status !== "not_started").map(([k]) => k));
+  const unblock = () => {
+    const ready = blocked.filter((k) => (c.comps[k]?.prerequisites ?? []).every((p) => learned.has(p)));
+    blocked = blocked.filter((k) => !ready.includes(k));
+    for (const k of ready) queue.push({ rule: c.scope.has(k) ? "new" : "prerequisite", target: k, est_min: NEW_MIN, reason: "available once its prerequisites are introduced", evidence: [] });
+  };
   // The coverage gate of today() (§7.2), carried forward: each forecast new unit is one more started unit the
   // two days before the target date must retrieve. Prerequisites outside the goal scope are not counted, as in today().
   let started = startedUnits(c);
@@ -262,6 +281,7 @@ function week(c: Ctx, list: Entry[], budget: number, bandState: string): Omit<Pl
     const due = i === 0 ? 0 : dueAt.filter((x) => x > c.now.getTime() + (i - 1) * DAY && x <= t).length;
     carry += due;
     const day: Day = { date, study_day: study, est_min: 0, reviews: 0, new: [] };
+    if (i > 0) unblock();
     if (study) {
       day.reviews = Math.min(carry, Math.floor((budget - CLOSING_MIN) / REVIEW_MIN));
       carry -= day.reviews;
@@ -281,9 +301,11 @@ function week(c: Ctx, list: Entry[], budget: number, bandState: string): Omit<Pl
       }
     }
     days.push(day);
+    for (const k of day.new) learned.add(k);
   }
   const est = days.reduce((s, d) => s + d.est_min, 0);
-  const notes = ["forecast: assumes every review succeeds; the real plan is recomputed each day"];
+  const notes = ["forecast: assumes every review succeeds and each new unit is learned the day it is introduced; the real plan is recomputed each day"];
+  if (blocked.length) notes.push(`${blocked.length} unit(s) still wait for prerequisites at the end of the week: ${blocked.slice(0, 5).join(", ")}`);
   if (gated) notes.push(coverageNote(started, budget, windowCap));
   return { now: c.now.toISOString(), horizon: "week", budget_min: budget, est_min: est, blocks: [], days, band: band(c.trials), notes };
 }

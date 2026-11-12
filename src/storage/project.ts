@@ -142,7 +142,10 @@ export type InitResult = { project: Project; created: boolean; differs?: string[
  * Initialize `.chiron/` in an existing directory. Idempotent: on an initialized project it changes nothing
  * except adding missing directories and support files, and reports which requested fields differ.
  */
-export async function initProject(rt: Runtime, input: { project_root: string; name: string; objective: string }): Promise<InitResult> {
+export async function initProject(rt: Runtime, input: { project_root: string; name: string; objective: string; timezone?: string | undefined }): Promise<InitResult> {
+  if (input.timezone !== undefined) {
+    try { new Intl.DateTimeFormat("en", { timeZone: input.timezone }); } catch { throw new ChironError("INVALID_INPUT", `unknown timezone: ${input.timezone}`, "Pass an IANA zone such as Europe/Madrid or America/Bogota."); }
+  }
   const target = path.resolve(rt.cwd, input.project_root);
   if (!(await isDir(target))) throw new ChironError("PROJECT_NOT_FOUND", `init target is not an existing directory: ${target}`, "Chiron does not create the working folder; create it first.");
   const root = await fsp.realpath(target);
@@ -156,7 +159,8 @@ export async function initProject(rt: Runtime, input: { project_root: string; na
     return { project, created: false, ...(differs.length ? { differs } : {}) };
   }
   await ensureLayout(root);
-  const meta: ProjectMeta = { schema: SCHEMAS.project, id: newId(PREFIX.project, rt.clock), name: input.name, objective: input.objective, created_at: iso(rt.clock.now()) };
+  const meta: ProjectMeta = { schema: SCHEMAS.project, id: newId(PREFIX.project, rt.clock), name: input.name, objective: input.objective, created_at: iso(rt.clock.now()),
+    ...(input.timezone ? { settings: { timezone: input.timezone, day_starts_at: "04:00", snapshot_max_file_mb: 20, snapshot_max_total_mb: 200, stale_activity_days: 14 } } : {}) };
   await createTextExclusive(marker, stringifyYaml(meta)); // written last: its presence marks a complete init
   return { project: { root, meta }, created: true };
 }

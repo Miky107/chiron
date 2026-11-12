@@ -342,7 +342,7 @@ The agent runs the flows, following the skills in §17. The engine provides the 
 
 Each candidate is `{ kind, target, item_id?, activity_id?, est_minutes, rule, reason, evidence[] }`.
 
-There are eight kinds. Each is produced by a small pure generator:
+There are eight kinds of candidate. Each is produced by a small pure generator:
 
 | Rule id | Generator |
 | --- | --- |
@@ -354,6 +354,8 @@ There are eight kinds. Each is produced by a small pure generator:
 | `prerequisite` | Goal competencies blocked by an unmet prerequisite. The candidate targets the prerequisite. |
 | `ladder` | The 0.1.0 `next()` ladder per competency: resubmit, worked example, fade, no hints, transfer, corroborate, next level. Its relearning and delayed-retrieval steps are absorbed by `due_review`. |
 | `new` | The next goal competency in topological order whose prerequisites reach `guided_application`. Ties are broken by importance, then by goal date. |
+
+The session bookends of `today` carry two more rule ids that never compete in triage: `prequestion` (the opening question of the first new unit, which carries its item so the unit's own entry does not ask again) and `free_recall` (the opening recall of the last-studied unit and the closing retrieval). When time is left because units wait for prerequisites introduced today, `today` says so in its notes.
 
 ### 7.2 Ordering
 
@@ -391,7 +393,7 @@ Every candidate that is not taken is still reported, with a `deferred_reason`: `
 
   Each block shows its estimated minutes.
 - **`week`:**
-  - Simulate the memory state forward day by day on the learner's `study_days`. Use the FSRS intervals, and assume first-try success at the desired retention.
+  - Simulate the memory state forward day by day on the learner's `study_days`, read in `settings.timezone`. A unit blocked only by prerequisites becomes available the day after its last prerequisite is introduced, so a prerequisite chain fills the week instead of stopping at its first link. Use the FSRS intervals, and assume first-try success at the desired retention.
   - Spread the projected review load.
   - Place new material on days that are not the day before the target date.
   - Put the first review of new hard material on the next study day (digest §20).
@@ -858,6 +860,7 @@ If none of these resolves, the error is `NO_PROJECT`. Its hint names the options
 - **`chiron_project_init` is idempotent:**
   - On a directory that already has a matching `.chiron/project.yaml`, it returns `{created: false, project_id, root}`.
   - If the name or objective differs, it returns `{created: false, differs: [...]}` and changes nothing.
+  - An optional `timezone` (IANA) is stored as `settings.timezone` on a new project; the result always names the zone in use (`UTC` when unset).
   - `PROJECT_EXISTS` is removed.
 - **Choosing a folder.** The setup skill uses an env or registry default when one exists. Otherwise the agent proposes `<cwd>/study` or a folder the learner names, and confirms in one line. It never asks open-ended questions about paths.
 - **`chiron_project_register`** gains `default: boolean`.

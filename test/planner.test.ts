@@ -22,6 +22,27 @@ describe("planner: today (§7, §20.3)", () => {
     expect(p.est_min).toBeLessThanOrEqual(p.budget_min);
     for (const e of allEntries(p)) { expect(RULES).toContain(e.rule); expect(e.reason.length).toBeGreaterThan(0); }
   });
+  it("does not repeat the prequestion, labels the bookends as their own rules and says why time is left", () => {
+    const d = study({ competencies: three, goals: [goal({ competencies: ["a", "b", "c"], daily_budget_min: 60 })] });
+    const p = plan(d, { now: now(0), horizon: "today" });
+    expect(p.blocks[0]!.entries[0]!.rule).toBe("prequestion");
+    expect(p.blocks.find((b) => b.kind === "new")!.entries[0]!.reason).not.toMatch(/start with a prequestion/);
+    expect(p.blocks.at(-1)!.entries[0]!.rule).toBe("free_recall");
+    expect(p.notes.join(" ")).toMatch(/of 60 min planned: 2 unit\(s\) wait for prerequisites/);
+  });
+  it("forecasts a prerequisite chain across the week instead of stopping at its first link", () => {
+    const d = study({ competencies: three, goals: [goal({ competencies: ["a", "b", "c"], daily_budget_min: 30 })] });
+    const w = plan(d, { now: now(0), horizon: "week" });
+    expect(w.days!.flatMap((x) => x.new)).toEqual(["a", "b", "c"]);
+    expect(w.days!.findIndex((x) => x.new.includes("b"))).toBeGreaterThan(w.days!.findIndex((x) => x.new.includes("a")));
+  });
+  it("reads study days in the learner's timezone", () => {
+    // 2026-01-06T06:00Z is Tuesday in UTC but Monday evening in Los Angeles.
+    const d = study({ competencies: three, settings: { timezone: "America/Los_Angeles" } as never, goals: [goal({ competencies: ["a"], study_days: ["mon"] })] });
+    const w = plan(d, { now: now(0, 20 * 60), horizon: "week" });
+    expect(w.days![0]).toMatchObject({ date: "2026-01-05", study_day: true });
+    expect(w.days![1]!.study_day).toBe(false);
+  });
   it("is deterministic for the same data and time", () => {
     const d = study({ competencies: three, goals: [goal({ competencies: ["a", "b", "c"] })] });
     expect(plan(d, { now: now(0), horizon: "today" })).toEqual(plan(d, { now: now(0), horizon: "today" }));
