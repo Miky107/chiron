@@ -18,6 +18,7 @@ import { newId, PREFIX } from "./ids.js";
 import { persist, type Ctx, type Kind, type Problem } from "./records.js";
 import { loadState } from "./load.js";
 import { attributionWarnings, checkResolved, deriveAttempt, deriveReview, referenceCopy, reviewResult } from "./derive.js";
+import { artifactTexts, referencesFor } from "./provenance.js";
 import { loadStudy } from "./study.js";
 import { progressView, type ProgressView } from "./views.js";
 import type { Project, Runtime } from "./project.js";
@@ -49,7 +50,7 @@ const SKEW_MS = 5 * 60_000;
 function notFuture(ctx: Ctx, at: string | undefined, what: string): void {
   if (at && Date.parse(at) > ctx.rt.clock.now().getTime() + SKEW_MS) throw new ChironError("INVALID_INPUT", `${what} is in the future: ${at}`);
 }
-const need = <T>(x: T | undefined, what: string): T => { if (x === undefined) throw new ChironError("NOT_FOUND", `${what} not found`); return x; };
+const need = <T>(x: T | undefined, what: string, hint?: string): T => { if (x === undefined) throw new ChironError("NOT_FOUND", `${what} not found`, hint); return x; };
 
 // ───────── activities ─────────
 export async function createActivity(ctx: Ctx, i: Omit<Activity, "schema" | "id" | "project_id" | "created_at">) {
@@ -104,7 +105,7 @@ export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
   notFuture(ctx, i.submitted_at, "submitted_at");
   notFuture(ctx, i.started_at, "started_at");
   const d = await loadAll(ctx, ["activity", "attempt", "hint", "session", "item"]);
-  need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
+  const activity = need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`, i.activity_id.startsWith(`${PREFIX.item}_`) ? "item ids go in item_id; create an activity for the work first with chiron_activity_create" : undefined);
   if (i.session_id) need(d.sessions.find((s) => s.id === i.session_id), `session ${i.session_id}`);
   const item = i.item_id ? need(d.items.find((x) => x.id === i.item_id), `item ${i.item_id}`) : undefined;
   if (i.client_ref) {
@@ -115,18 +116,19 @@ export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
   const artifacts: ArtifactRef[] = [];
   for (const s of i.artifacts) artifacts.push(await captureArtifact(ctx.rt, ctx.project, s));
   const { artifacts: _specs, bottom_out: _b, hint_max_rung: _r, ...rest } = i;
-  // An agent-written reference found verbatim in the work caps the label at generated, whatever was declared.
-  const reference = item?.author === "agent" && item.check?.mode === "rubric" ? item.check.reference : undefined;
-  const copied = referenceCopy(reference, reference ? [i.summary, ...(await artifactTexts(ctx, artifacts))] : [], der.level);
+  // An agent-written reference (item key or lab reference file) found verbatim in the work caps the label at generated.
+  const references = await referencesFor(ctx, d.items, activity, item, artifacts);
+  const copied = referenceCopy(references, references.length ? [i.summary, ...(await artifactTexts(ctx, artifacts))] : [], der.level);
   const level = copied ?? der.level;
-  const notes = copied ? [i.assistance.notes, "contains the item's agent-written reference verbatim"].filter(Boolean).join("; ").slice(0, 1000) : i.assistance.notes;
+  const notes = copied ? [i.assistance.notes, "contains an agent-written reference verbatim"].filter(Boolean).join("; ").slice(0, 1000) : i.assistance.notes;
   const rec: Attempt = {
     schema: SCHEMAS.attempt, id: newId(PREFIX.attempt, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), status: "submitted", artifacts, ...rest,
     assistance: { ...i.assistance, level, derived_from_hints: der.derived_from_hints, ...(notes ? { notes } : {}) }, hint_max_rung: der.rung, first_try: der.first_try,
   };
   const saved = await persist(ctx, "attempt", rec);
   const warnings = [...der.warnings];
-  if (copied) warnings.push(`the work contains the item's reference solution verbatim, so it is recorded as generated, not ${der.level}: it cannot support an independent level. Tell the learner plainly, and offer a fresh variant to solve unaided`);
+  if (i.assistance.evidence === "user_reported" && !i.assistance.notes?.trim()) warnings.push("assistance_evidence user_reported without assistance_notes: quote what the learner said about the help they used, or record unknown/unknown");
+  if (copied) warnings.push(`the work contains an agent-written reference solution verbatim, so it is recorded as generated, not ${der.level}: it cannot support an independent level. Tell the learner plainly, and offer a fresh variant to solve unaided`);
   if (!i.self_assessment?.confidence_pct && der.first_try) warnings.push("no confidence recorded: ask the learner how sure they are (0-100) before giving feedback");
   return {
     created: true, attempt: saved, attempt_id: saved.id, assistance: { level, derived_from_hints: der.derived_from_hints }, ...(copied ? { matches_reference: true } : {}), hint_max_rung: der.rung, first_try: der.first_try,
@@ -134,15 +136,6 @@ export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
   };
 }
 
-/** Text of the captured, in-project artifacts small enough to compare (binary files are skipped by the comparison). */
-async function artifactTexts(ctx: Ctx, refs: ArtifactRef[]): Promise<string[]> {
-  const out: string[] = [];
-  for (const r of refs) {
-    if (r.external || r.bytes > 256_000) continue;
-    try { out.push(await fs.readFile(await resolveInside(ctx.project.root, r.path), "utf8")); } catch { /* unreadable: nothing to compare */ }
-  }
-  return out;
-}
 
 export async function getAttempt(ctx: Ctx, id: string) {
   const d = await loadAll(ctx, ["attempt", "assessment"]);

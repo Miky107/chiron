@@ -28,14 +28,29 @@ const flat = (s: string) => s.toLowerCase().replace(/[;\s]+/g, " ").trim();
 const MIN_REFERENCE = 40;
 
 /**
- * Provenance (§8.3): work that contains an agent-written reference solution verbatim was most likely shown, not
- * written. Returns the capped level, or undefined when nothing matches or the level already admits generated work.
+ * The bodies of a reference's top-level definitions: a line at column 0 opens a block, its indented lines are the
+ * body. The signature is dropped, since starter files share it; blank and comment-only lines are dropped too.
  */
-export function referenceCopy(reference: string | undefined, texts: string[], level: Assistance): Assistance | undefined {
-  if (!reference || level === "generated" || level === "pair_programming") return undefined;
-  const ref = flat(reference);
-  if (ref.length < MIN_REFERENCE) return undefined;
-  return texts.some((t) => flat(t).includes(ref)) ? "generated" : undefined;
+function bodies(reference: string): string[] {
+  const out: string[][] = [];
+  for (const line of reference.split(/\r?\n/)) {
+    if (!line.trim() || /^\s*(#|\/\/|--)/.test(line)) continue;
+    if (/^\S/.test(line)) out.push([]);
+    else out.at(-1)?.push(line);
+  }
+  return out.map((b) => b.join("\n")).filter((b) => flat(b).length >= MIN_REFERENCE);
+}
+
+/**
+ * Provenance (§8.3): work that contains an agent-written reference solution verbatim (whole, or one definition's
+ * body) was most likely shown, not written. Returns the capped level, or undefined when nothing matches or the
+ * level already admits generated work.
+ */
+export function referenceCopy(references: string[], texts: string[], level: Assistance): Assistance | undefined {
+  if (!references.length || level === "generated" || level === "pair_programming") return undefined;
+  const work = texts.map(flat);
+  const parts = references.flatMap((r) => [r, ...bodies(r)]).map(flat).filter((r) => r.length >= MIN_REFERENCE);
+  return parts.some((p) => work.some((t) => t.includes(p))) ? "generated" : undefined;
 }
 
 /** Review-side derivation: confident failures need a misconception, hints raise the rung, Easy only on clean recall. */

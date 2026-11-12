@@ -134,8 +134,12 @@ export async function createLab(ctx: Ctx, i: LabInput) {
   const hasHidden = files.some((f) => f.visibility === "hidden");
   const learnerTests = learner.some((f) => TEST_FILE.test(f.path));
   const tmpRel = path.relative(dirAbs, path.join(await fs.realpath(root), CHIRON_DIR, "cache", "checks")).split(path.sep).join("/");
+  // pytest collects only test_*.py and *_test.py from a folder; any other hidden file has to be named on the command line.
+  const PYTEST = /(^|\/)(test_[^/]*|[^/]*_test)\.py$/;
+  const hiddenPy = files.filter((f) => f.visibility === "hidden" && f.path.endsWith(".py"));
+  const hiddenArg = tc.toolchain.language === "python" && hiddenPy.some((f) => !PYTEST.test(f.path)) ? hiddenPy.map((f) => `${hiddenRel}/${f.path}`).join(" ") : hiddenRel;
   const hiddenCmd = !hasHidden ? undefined
-    : tc.hidden_test_command?.(hiddenRel) ?? (ctx.rt.platform !== "win32" && dirRel !== "." ? overlayCommand(tc.test_command, hiddenRel, tmpRel) : undefined);
+    : tc.hidden_test_command?.(hiddenArg) ?? (ctx.rt.platform !== "win32" && dirRel !== "." ? overlayCommand(tc.test_command, hiddenRel, tmpRel) : undefined);
 
   await ensureDir(root, dirRel);
   const created: string[] = [];
@@ -167,6 +171,8 @@ export async function createLab(ctx: Ctx, i: LabInput) {
     reference_files: files.filter((f) => f.visibility === "reference").map((f) => f.path), activities, created_at: iso(ctx.rt.clock.now()),
   };
   if (hasHidden && !rec.hidden_test_command) warnings.push(`hidden tests cannot be run in place here: copy the lab and ${stateRel}/hidden into a folder under ${CHIRON_DIR}/cache/checks, run ${tc.test_command} there, then delete the copy`);
+  const uncollected = tc.toolchain.language === "python" ? learner.filter((f) => f.path.endsWith(".py") && /(^|\/)(check|tests?|examples?)[^/]*\.py$/i.test(f.path) && !PYTEST.test(f.path)).map((f) => f.path) : [];
+  if (uncollected.length) warnings.push(`pytest collects only test_*.py and *_test.py files, so ${uncollected.join(", ")} will not run: rename ${uncollected.length > 1 ? "them" : "it"} (for example test_examples.py)`);
   if (!learnerTests) warnings.push(hasHidden
     ? "the learner folder has no tests, so test_command checks nothing (pytest collects 0 items, cargo test passes vacuously): judge the work with hidden_test_command and tell the learner only pass or fail per case"
     : "the learner folder has no tests, so test_command checks nothing: give the learner another way to check the work");
