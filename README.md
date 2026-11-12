@@ -127,6 +127,8 @@ Project selection: CLI `--project <path|alias>`, otherwise nearest `.chiron/proj
 
 `chiron doctor` checks the install (Node version, plugin bundle, registry, project permissions, `.gitattributes`, snapshot size) and exits 1 on a failure. `chiron hook session-start` is what the session hook runs. Both bundles refuse to start on Node older than 22.
 
+To test scheduling from outside (later days, a two-week gap), set `CHIRON_NOW=2026-03-01T09:00:00Z`: the clock starts there and runs at real speed. Records written under it carry the simulated time, so use it only on throwaway projects; `project-status` and `doctor` report it while it is set.
+
 ## How it decides what you have learned
 
 Chiron's rules follow the learning-science evidence summarised in [`docs/LEARNING_SCIENCE.md`](docs/LEARNING_SCIENCE.md):

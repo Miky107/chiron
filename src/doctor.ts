@@ -107,6 +107,7 @@ export async function doctor(rt: Runtime, opts: { pluginRoot: string; nodeVersio
     const known = e instanceof ChironError && (e.code === "NO_PROJECT" || e.code === "PROJECT_NOT_FOUND");
     checks.push({ name: "project", status: known ? "warn" : "fail", detail: (e as Error).message, ...(e instanceof ChironError && e.hint ? { hint: e.hint } : {}) });
   }
+  if (rt.clock.simulated) checks.push({ name: "clock", status: "warn", detail: `CHIRON_NOW moved the clock to ${rt.clock.simulated}: every record written now carries simulated time`, hint: "unset CHIRON_NOW outside throwaway test projects" });
   const count = (s: Status) => checks.filter((c) => c.status === s).length;
   return { version: VERSION, ok: count("fail") === 0, summary: `${count("pass")} pass, ${count("warn")} warn, ${count("fail")} fail`, checks };
 }

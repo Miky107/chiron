@@ -303,5 +303,6 @@ export async function projectStatus(ctx: Ctx) {
     project: { id: ctx.project.meta.id, name: ctx.project.meta.name, objective: ctx.project.meta.objective, root: ctx.project.root, created_at: ctx.project.meta.created_at },
     counts: { activities: d.activities.length, attempts: d.attempts.length, assessments: d.assessments.length, reviews: d.reviews.length, rediscoveries: d.rediscoveries.length, competencies: Object.keys(comps).length },
     problems: d.problems,
+    ...(ctx.rt.clock.simulated ? { simulated_clock: { started_at: ctx.rt.clock.simulated, now: iso(ctx.rt.clock.now()), note: "CHIRON_NOW is set: records carry simulated time" } } : {}),
   };
 }
