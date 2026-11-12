@@ -1,0 +1,311 @@
+import { compsOf, DAY, effective, reviewTime, ts, type Data } from "./evidence.js";
+import { AGAIN, DEFAULT_MODEL, EASY, GOOD, HARD, nextIntervalDays, retrievability, review as fsrsReview, shortTermStability, type Fsrs, type Grade, type MemoryCore } from "./fsrs.js";
+import type { Assessment, Attempt, Goal, Hint, Item, Level, Review, Session, SessionEnd, Settings } from "./schema.js";
+
+/** Everything the learning engine reads. The v2 kinds are optional so older callers keep working. */
+export interface StudyData extends Data {
+  items?: Item[];
+  hints?: Hint[];
+  goals?: Goal[];
+  sessions?: Session[];
+  session_ends?: SessionEnd[];
+  settings?: Partial<Settings> | undefined;
+}
+
+export const DEFAULT_RETENTION = 0.9;
+/** Spacing between acquisition trials: another item in between, or this long. */
+const ACQUIRE_GAP_MS = 2 * 60_000;
+const ACQUIRE_TRIALS = 3;
+
+// ───────── study days ─────────
+const fmtCache = new Map<string, Intl.DateTimeFormat>();
+/**
+ * The learner's study day (YYYY-MM-DD) for an instant: the calendar date in `timezone` (UTC when unset, so
+ * results never depend on the host) after shifting back by `day_starts_at`, so 01:00 belongs to the day before.
+ */
+export function studyDay(t: number, settings?: Partial<Settings>): string {
+  const tz = settings?.timezone ?? "UTC";
+  const [h, m] = (settings?.day_starts_at ?? "04:00").split(":").map(Number);
+  let f = fmtCache.get(tz);
+  if (!f) { f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }); fmtCache.set(tz, f); }
+  return f.format(new Date(t - ((h ?? 4) * 60 + (m ?? 0)) * 60_000));
+}
+
+// ───────── goals ─────────
+/** Goals in force: the latest revision of each chain, oldest first. */
+export function currentGoals(goals: Goal[] = []): Goal[] {
+  const replaced = new Set(goals.map((g) => g.supersedes).filter((x): x is string => !!x));
+  return goals.filter((g) => !replaced.has(g.id));
+}
+export const activeGoals = (goals: Goal[] = []): Goal[] => currentGoals(goals).filter((g) => g.status === "active");
+
+// ───────── trials ─────────
+/** One observed retrieval of a memory unit: a review, or an assessed attempt. */
+export interface Trial {
+  /** The memory unit: a competency slug, or the id of an item with its own schedule. */
+  unit: string;
+  competency: string;
+  t: number;
+  day: string;
+  /** Session id, or `day:<study day>` for work recorded outside a session. */
+  session: string;
+  source: "review" | "assessment";
+  id: string;
+  item_id?: string;
+  activity_id?: string;
+  grade: Grade;
+  /** Recalled, or the work met the goal (even with help). */
+  correct: boolean;
+  /** No hint above rung 0 and no assistance. */
+  unaided: boolean;
+  /** May update stability: false for a same-day retry, and for item trials feeding their competency. */
+  eligible: boolean;
+  confidence?: number;
+  full_problem: boolean;
+  level?: Level;
+  /** Set by memoryStates: this trial was the first try of its study day for the unit. */
+  counted?: boolean;
+}
+
+/** FSRS grade of a review (§9.2). Easy only when the learner accepted it on a confident, unaided recall. */
+export function reviewGrade(r: Pick<Review, "outcome" | "assistance" | "hint_rung" | "confidence_pct" | "easy_accepted">): Grade {
+  if (r.outcome === "forgot" || r.hint_rung >= 3 || r.assistance === "generated") return AGAIN;
+  if (r.outcome === "partial" || r.hint_rung >= 1 || r.assistance !== "none") return HARD;
+  if (r.confidence_pct !== undefined && r.confidence_pct < 40) return HARD;
+  if (r.easy_accepted && (r.confidence_pct ?? 100) >= 80) return EASY;
+  return GOOD;
+}
+
+/** FSRS grade of an assessment for one competency, or undefined when it does not feed the scheduler. */
+export function assessmentGrade(a: Assessment, rung: number, failed: boolean): Grade | undefined {
+  if (a.outcome === "inconclusive") return undefined;
+  if (a.outcome === "does_not_meet") return failed ? AGAIN : undefined;
+  if (rung >= 3 || a.assistance === "generated") return AGAIN;
+  if (a.outcome === "partially_meets" || rung >= 1 || a.assistance !== "none") return HARD;
+  return GOOD;
+}
+
+/**
+ * Competencies a failed assessment lapses (bug 2): its `failed_competencies`, else those its misconceptions
+ * name, else the only competency of a single-competency activity. Multi-competency work without attribution lapses none.
+ */
+export function failedCompetencies(a: Pick<Assessment, "failed_competencies" | "misconceptions">, comps: string[]): string[] {
+  if (a.failed_competencies?.length) return a.failed_competencies.filter((c) => comps.includes(c));
+  const named = [...new Set(a.misconceptions.map((m) => m.competency).filter((c): c is string => !!c && comps.includes(c)))];
+  if (named.length) return named;
+  return comps.length === 1 ? comps : [];
+}
+
+/** Every trial in time order. Superseded attempts are already excluded by the loader; superseded assessments here. */
+export function trialsOf(d: StudyData): Trial[] {
+  const settings = d.settings;
+  const acts = new Map(d.activities.map((a) => [a.id, a]));
+  const attempts = new Map<string, Attempt>(d.attempts.map((a) => [a.id, a]));
+  const items = new Map((d.items ?? []).map((i) => [i.id, i]));
+  const out: Trial[] = [];
+  const base = (t: number, session: string | undefined) => { const day = studyDay(t, settings); return { t, day, session: session ?? `day:${day}` }; };
+
+  for (const a of effective(d.assessments)) {
+    const act = acts.get(a.activity_id);
+    const comps = compsOf(act);
+    if (!comps.length) continue;
+    const cited = a.attempt_ids.map((id) => attempts.get(id)).filter((x): x is Attempt => !!x);
+    const rung = Math.max(0, ...cited.map((x) => x.hint_max_rung));
+    const failed = new Set(a.outcome === "does_not_meet" ? failedCompetencies(a, comps) : []);
+    const first = cited[0];
+    const eligible = cited.length === 0 || cited.some((x) => x.first_try);
+    const conf = first?.self_assessment?.confidence_pct;
+    const item = first?.item_id;
+    for (const c of comps) {
+      const grade = assessmentGrade(a, rung, failed.has(c));
+      if (grade === undefined) continue;
+      out.push({
+        unit: c, competency: c, ...base(ts(a.assessed_at), first?.session_id), source: "assessment", id: a.id, activity_id: a.activity_id,
+        ...(item ? { item_id: item } : {}), grade, correct: a.outcome === "meets", unaided: rung === 0 && a.assistance === "none", eligible,
+        ...(conf !== undefined ? { confidence: conf } : {}), full_problem: (act?.scaffold ?? "full_problem") === "full_problem",
+        ...(a.level_demonstrated ? { level: a.level_demonstrated } : {}),
+      });
+    }
+  }
+  for (const r of d.reviews) {
+    const t = reviewTime(r);
+    const grade = reviewGrade(r);
+    const item = r.item_id ? items.get(r.item_id) : undefined;
+    const common = {
+      competency: r.competency, ...base(t, r.session_id), source: "review" as const, id: r.id, ...(r.activity_id ? { activity_id: r.activity_id } : {}),
+      ...(r.item_id ? { item_id: r.item_id } : {}), grade, correct: r.outcome === "recalled" && grade !== AGAIN, unaided: r.hint_rung === 0 && r.assistance === "none",
+      ...(r.confidence_pct !== undefined ? { confidence: r.confidence_pct } : {}), full_problem: (item?.scaffold ?? "full_problem") === "full_problem",
+    };
+    if (item?.schedule === "own") {
+      out.push({ ...common, unit: item.id, eligible: true });
+      out.push({ ...common, unit: r.competency, eligible: false });
+    } else out.push({ ...common, unit: r.competency, eligible: true });
+  }
+  return out.sort((a, b) => a.t - b.t || a.id.localeCompare(b.id));
+}
+
+// ───────── memory states ─────────
+export type MemoryStatus = "not_started" | "learning" | "acquired" | "retained" | "durable";
+export interface MemoryState {
+  unit: string;
+  competency: string;
+  kind: "competency" | "item";
+  status: MemoryStatus;
+  /** Overlay: the latest first try was Again and no unaided success has followed. */
+  lapsed: boolean;
+  d?: number;
+  s?: number;
+  r_now?: number;
+  due_at?: string;
+  last_first_try_at?: string;
+  acquired_at?: string;
+  first_tries: number;
+  lapses: number;
+  /** Distinct study days after acquisition on which the unit was recalled. */
+  relearn_days: number;
+  retained: boolean;
+  durable: boolean;
+  /** Sessions in which the unit was failed and not yet recalled. */
+  requeue_sessions: string[];
+  desired_retention: number;
+  /** The goal date shortened the interval. */
+  deadline_capped: boolean;
+  trials: number;
+}
+
+export interface MemoryOpts { now: Date; model?: Fsrs }
+
+interface Run {
+  core?: MemoryCore & { r: number };
+  lastFirst?: number;
+  lastFirstDay?: string;
+  days: Map<string, { failed: boolean; boosted: boolean }>;
+  acquired?: number;
+  acquiredDay?: string;
+  lapsed: boolean;
+  lapses: number;
+  retained: boolean;
+  relearn: Set<string>;
+  lastSuccessDelay: number;
+  firsts: number;
+  trials: number;
+  sessions: Map<string, { correct: number; lastT: number; lastIdx: number; failedPending: boolean }>;
+}
+
+/** Retention target for a unit: the highest among active goals that include it (default 0.9). */
+function retentionFor(goals: Goal[], competency: string): number {
+  const rs = goals.filter((g) => g.competencies.includes(competency)).map((g) => g.desired_retention);
+  return rs.length ? Math.max(...rs) : DEFAULT_RETENTION;
+}
+/** Earliest future target date among active goals including the competency, as a timestamp. */
+function targetFor(goals: Goal[], competency: string, after: number): number | undefined {
+  const ds = goals.filter((g) => g.competencies.includes(competency) && g.target_date).map((g) => Date.parse(`${g.target_date}T00:00:00Z`)).filter((t) => t > after);
+  return ds.length ? Math.min(...ds) : undefined;
+}
+
+/**
+ * Replay every trial through FSRS with successive relearning (§9). Only the first eligible trial of a study day
+ * updates stability; later same-day successes after a failure apply the short-term formula once. Marks each
+ * trial's `counted`. Linear in the number of trials.
+ */
+export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = trialsOf(d)): Map<string, MemoryState> {
+  const m = opts.model ?? DEFAULT_MODEL;
+  const now = opts.now.getTime();
+  const runs = new Map<string, Run>();
+  const meta = new Map<string, { competency: string; kind: "competency" | "item" }>();
+  const units = new Set<string>(Object.keys(d.competencies));
+  for (const a of d.activities) for (const c of compsOf(a)) units.add(c);
+  for (const u of units) meta.set(u, { competency: u, kind: "competency" });
+  const newRun = (): Run => ({ days: new Map(), lapsed: false, lapses: 0, retained: false, relearn: new Set(), lastSuccessDelay: 0, firsts: 0, trials: 0, sessions: new Map() });
+
+  trials.forEach((tr, idx) => {
+    if (!meta.has(tr.unit)) meta.set(tr.unit, { competency: tr.competency, kind: tr.unit === tr.competency ? "competency" : "item" });
+    let run = runs.get(tr.unit);
+    if (!run) { run = newRun(); runs.set(tr.unit, run); }
+    run.trials++;
+    const day = run.days.get(tr.day);
+    tr.counted = tr.eligible && !day;
+    if (!day) run.days.set(tr.day, { failed: false, boosted: false });
+    const today = run.days.get(tr.day)!;
+    if (tr.counted) {
+      const elapsed = run.lastFirst === undefined ? 0 : Math.max(0, (tr.t - run.lastFirst) / DAY);
+      run.core = fsrsReview(m, run.core, elapsed, tr.grade);
+      run.firsts++;
+      if (tr.grade === AGAIN) { today.failed = true; if (run.acquired !== undefined) { run.lapses++; run.lapsed = true; } }
+      else if (!tr.correct) today.failed = true;
+      if (tr.correct && tr.unaided) {
+        run.lapsed = false;
+        run.lastSuccessDelay = elapsed;
+        if (run.acquired !== undefined && tr.t - run.acquired >= DAY) run.retained = true;
+      }
+      run.lastFirst = tr.t;
+      run.lastFirstDay = tr.day;
+    } else if (tr.correct && today.failed && !today.boosted && run.core) {
+      run.core = { ...run.core, s: shortTermStability(m, run.core.s, tr.grade) };
+      today.boosted = true;
+    } else if (!tr.correct) today.failed = true;
+
+    // Relearning: a recall on a later study day than acquisition.
+    if (tr.correct && run.acquiredDay !== undefined && tr.day !== run.acquiredDay) run.relearn.add(tr.day);
+    // Requeue: the last trial of the unit in this session failed.
+    const ses = run.sessions.get(tr.session) ?? { correct: 0, lastT: -Infinity, lastIdx: -Infinity, failedPending: false };
+    ses.failedPending = !tr.correct;
+    // Acquisition: 3 spaced correct trials in one session, or an unaided full-problem meets.
+    if (run.acquired === undefined) {
+      const spaced = tr.t - ses.lastT >= ACQUIRE_GAP_MS || trials.slice(Math.max(0, ses.lastIdx + 1), idx).some((o) => o.session === tr.session && o.unit !== tr.unit);
+      if (tr.correct && (ses.correct === 0 || spaced)) { ses.correct++; ses.lastT = tr.t; ses.lastIdx = idx; }
+      const byAssessment = tr.source === "assessment" && tr.correct && tr.unaided && tr.full_problem && tr.grade >= GOOD;
+      if (byAssessment || ses.correct >= ACQUIRE_TRIALS) { run.acquired = tr.t; run.acquiredDay = tr.day; }
+    }
+    run.sessions.set(tr.session, ses);
+  });
+
+  const goals = activeGoals(d.goals);
+  const out = new Map<string, MemoryState>();
+  for (const [unit, mt] of meta) {
+    const run = runs.get(unit) ?? newRun();
+    const r = retentionFor(goals, mt.competency);
+    const st: MemoryState = {
+      unit, competency: mt.competency, kind: mt.kind, status: "not_started", lapsed: run.lapsed, first_tries: run.firsts, lapses: run.lapses,
+      relearn_days: run.relearn.size, retained: false, durable: false, requeue_sessions: [...run.sessions].filter(([, s]) => s.failedPending).map(([k]) => k),
+      desired_retention: r, deadline_capped: false, trials: run.trials,
+    };
+    if (run.trials) st.status = "learning";
+    if (run.core && run.lastFirst !== undefined) {
+      st.d = run.core.d;
+      st.s = run.core.s;
+      st.r_now = retrievability(m, Math.max(0, (now - run.lastFirst) / DAY), run.core.s);
+      st.last_first_try_at = new Date(run.lastFirst).toISOString();
+    }
+    if (run.acquired !== undefined && run.core && run.lastFirst !== undefined) {
+      st.acquired_at = new Date(run.acquired).toISOString();
+      st.retained = run.retained;
+      st.durable = run.retained && run.relearn.size >= 3 && run.lastSuccessDelay >= 7;
+      st.status = st.durable ? "durable" : st.retained ? "retained" : "acquired";
+      const target = targetFor(goals, mt.competency, run.lastFirst);
+      const cap = target !== undefined ? Math.max(1, Math.round((0.2 * (target - run.lastFirst)) / DAY)) : undefined;
+      const days = nextIntervalDays(m, run.core.s, r, `${unit}:${run.lastFirst}`, cap);
+      let due = Math.max(run.lastFirst + days * DAY, run.acquired + DAY);
+      if (target !== undefined && due > target - 2 * DAY) {
+        due = Math.max(run.lastFirst + DAY, Math.min(due, target - 2 * DAY));
+        st.deadline_capped = true;
+      } else if (cap !== undefined && days === cap) st.deadline_capped = true;
+      st.due_at = new Date(due).toISOString();
+    }
+    out.set(unit, st);
+  }
+  return out;
+}
+
+/** First-try success rate over the last `n` counted trials (the success band, §7.6). */
+export function band(trials: Trial[], n = 20): { first_try_success: number | null; n: number; state: "low" | "in_band" | "high" | "unknown" } {
+  const firsts = trials.filter((t) => t.counted && t.unit === t.competency).slice(-n);
+  if (firsts.length < 5) return { first_try_success: firsts.length ? firsts.filter((t) => t.correct).length / firsts.length : null, n: firsts.length, state: "unknown" };
+  const rate = firsts.filter((t) => t.correct).length / firsts.length;
+  return { first_try_success: Math.round(rate * 100) / 100, n: firsts.length, state: rate < 0.7 ? "low" : rate > 0.85 ? "high" : "in_band" };
+}
+
+/** The due units at `now`, most urgent first. */
+export function dueUnits(states: Map<string, MemoryState>, now: Date): MemoryState[] {
+  return [...states.values()].filter((s) => s.due_at && Date.parse(s.due_at) <= now.getTime()).sort((a, b) => (a.r_now ?? 1) - (b.r_now ?? 1) || a.unit.localeCompare(b.unit));
+}
