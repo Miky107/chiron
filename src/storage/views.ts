@@ -58,7 +58,7 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
   const changed = rows.some((r) => "evidence_changed" in r);
   return {
     ...head,
-    ...(summary ? { detail: "summary" as const, hint: "One row per competency; pass competency for its full detail (mastery conditions, calibration, uncertainty, suggested next step).", competencies_total: all.length } : {}),
+    ...(summary ? { detail: "summary" as const, hint: `One row per competency; pass competency for its full detail (mastery conditions, calibration, uncertainty, suggested next step).${rows.length < all.length ? ` Showing ${rows.length} of ${all.length}: pass limit (up to ${all.length}) for the rest.` : ""}`, competencies_total: all.length } : {}),
     competencies: rows,
     goals: activeGoals(d.goals).map((g) => ({ id: g.id, title: g.title, competencies: g.competencies, target_date: g.target_date ?? null })),
     rediscoveries: raw.rediscoverys.filter((r) => !i.competency || r.competencies.includes(i.competency)).map((r) => ({ id: r.id, title: r.title, novelty: r.novelty, competencies: r.competencies, reconstructed_at: r.reconstructed_at })),

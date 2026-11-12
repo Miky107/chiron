@@ -77,7 +77,7 @@ describe("scale (H19)", () => {
       practice_set: await h.data("chiron_practice_set", { size: 10 }),
     };
     expect((cold as { problems: unknown[] }).problems).toEqual([]);
-    expect(outputs["progress"]).toMatchObject({ detail: "summary", competencies_total: COMPS });
+    expect(outputs["progress"]).toMatchObject({ detail: "summary", competencies_total: COMPS, hint: expect.stringMatching(/Showing 40 of 60: pass limit/) });
     expect(outputs["scheduler"]).toMatchObject({ units_total: expect.any(Number) });
     for (const [name, out] of Object.entries(outputs)) expect(JSON.stringify(out).length, name).toBeLessThan(8_000);
   }, 120_000);
