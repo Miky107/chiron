@@ -108,6 +108,24 @@ describe("planner: week (§7.8)", () => {
     expect(p.days![2]!.note).toMatch(/retrieval only/);
     expect(p.days![0]!.new).toEqual(["a"]);
   });
+  it("applies the coverage gate of today: no forecast new unit the exam window could not retrieve, until the target passes", () => {
+    const names = Array.from({ length: 20 }, (_, i) => `k${String(i).padStart(2, "0")}`);
+    const comps = Object.fromEntries(names.map((c) => [c, comp()]));
+    const reviews = names.slice(0, 12).flatMap((c) => acquire(13, c, `ses_${c}`)); // 12 started; the window holds 14
+    const g = goal({ competencies: names, daily_budget_min: 20, target_date: at(60).slice(0, 10) });
+    const d = study({ competencies: comps, reviews, goals: [g] });
+    const w = plan(d, { now: now(14), horizon: "week" });
+    expect(w.days!.flatMap((x) => x.new)).toEqual(["k12", "k13"]);
+    expect(w.notes.join(" ")).toMatch(/14 units are started; .* about 14/);
+    // A target inside the week: the gate lifts once it has passed.
+    const soon = plan(study({ competencies: comps, reviews, goals: [{ ...g, target_date: at(17).slice(0, 10) }] }), { now: now(14), horizon: "week" });
+    const before = soon.days!.filter((x) => x.date < at(17).slice(0, 10)).flatMap((x) => x.new);
+    expect(before.length).toBeLessThanOrEqual(2);
+    expect(soon.days!.filter((x) => x.date >= at(17).slice(0, 10)).flatMap((x) => x.new).length).toBeGreaterThan(0);
+    const open = plan(study({ competencies: comps, reviews, goals: [{ ...g, target_date: undefined } as typeof g] }), { now: now(14), horizon: "week" });
+    expect(open.days!.flatMap((x) => x.new).length).toBeGreaterThan(2);
+    expect(open.notes.join(" ")).not.toMatch(/units are started/);
+  });
 });
 
 describe("interleaving (§7.5)", () => {

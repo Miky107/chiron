@@ -396,6 +396,7 @@ Every candidate that is not taken is still reported, with a `deferred_reason`: `
   - Place new material on days that are not the day before the target date.
   - Put the first review of new hard material on the next study day (digest §20).
   - Reserve the 1–2 days before a target date for retrieval only.
+  - Apply the coverage gate of `today` to every forecast day before a target date. Each forecast new unit counts as one more started unit. When the next one would exceed what the two days before the target can retrieve, new material waits until the target has passed, and the forecast carries the same note.
   - The output is a per-day list with minutes, and the projected load against the budget.
 
   The week plan is a forecast. It is labeled as one and recomputed every day.

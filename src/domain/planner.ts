@@ -175,6 +175,13 @@ export function plan(d: StudyData, o: PlanOpts, pre?: Precomputed): Plan {
   return today(c, list, deferred, budget, b, notes);
 }
 
+/** Goal-scope units with any practice: each needs one retrieval in the two days before a target date (§7.3, §20.2). */
+const startedUnits = (c: Ctx): number => [...c.scope].filter((x) => (c.states.get(x)?.status ?? "not_started") !== "not_started").length;
+/** Reviews the two days before a target date hold: 2 × (budget − bookends) / REVIEW_MIN. */
+const examWindowCap = (budget: number): number => 2 * Math.floor((budget - OPENING_MIN - CLOSING_MIN) / REVIEW_MIN);
+const coverageNote = (started: number, budget: number, cap: number): string =>
+  `${started} units are started; at ${budget} min/day the two days before the target date can retrieve about ${cap}, so new material waits until after the target date (or raise the budget)`;
+
 function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferred[], budget: number, b: ReturnType<typeof band>, notes: string[]): Plan {
   const low = b.state === "low";
   const cap = low ? Math.round(budget * 0.7) : budget;
@@ -189,11 +196,11 @@ function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferre
   const keep: Entry[] = [];
   // Coverage (§7.3, §20.2): before a target date, every started unit needs one retrieval in the last two days, which hold
   // about 2 × (budget − bookends) / REVIEW_MIN reviews. New material waits rather than start a unit the exam window cannot cover.
-  const started = [...c.scope].filter((x) => (c.states.get(x)?.status ?? "not_started") !== "not_started").length;
-  const windowCap = 2 * Math.floor((budget - OPENING_MIN - CLOSING_MIN) / REVIEW_MIN);
+  const started = startedUnits(c);
+  const windowCap = examWindowCap(budget);
   const full = c.target !== undefined && started + 1 > windowCap;
   const newGate = (): DeferReason | undefined => (low ? "band" : rate < 0.65 && firsts.length >= 5 ? "band" : backlog > budget ? "backlog" : full ? "budget" : undefined);
-  if (full && list.some((e) => e.rule === "new")) notes.push(`${started} units are started; at ${budget} min/day the two days before the target date can retrieve about ${windowCap}, so new material waits until after the target date (or raise the budget)`);
+  if (full && list.some((e) => e.rule === "new")) notes.push(coverageNote(started, budget, windowCap));
   // Ladder steps deepen what is started; they may not crowd out the day's first new unit when new material is allowed,
   // or a goal never gets past its first competency on a small budget.
   const pendingNew = list.find((e) => e.rule === "new");
@@ -239,7 +246,12 @@ const WEEKDAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 function week(c: Ctx, list: Entry[], budget: number, bandState: string): Omit<Plan, "deferred"> {
   const studyDays = new Set<string>(c.goals.flatMap((g) => g.study_days ?? []));
   const isStudy = (t: number) => !studyDays.size || studyDays.has(WEEKDAY[new Date(t).getUTCDay()]!);
-  const queue = list.filter((e) => e.rule === "new" || e.rule === "prerequisite").map((e) => e.target);
+  const queue = list.filter((e) => e.rule === "new" || e.rule === "prerequisite");
+  // The coverage gate of today() (§7.2), carried forward: each forecast new unit is one more started unit the
+  // two days before the target date must retrieve. Prerequisites outside the goal scope are not counted, as in today().
+  let started = startedUnits(c);
+  const windowCap = examWindowCap(budget);
+  let gated = false;
   const dueAt = [...c.states.values()].filter((s) => s.due_at).map((s) => Date.parse(s.due_at!));
   const days: Day[] = [];
   let carry = list.filter((e) => e.rule !== "new" && e.rule !== "prerequisite").length;
@@ -256,10 +268,22 @@ function week(c: Ctx, list: Entry[], budget: number, bandState: string): Omit<Pl
       day.est_min = day.reviews * REVIEW_MIN + CLOSING_MIN;
       const nearTarget = c.target !== undefined && c.target - t <= 2 * DAY && c.target > t;
       if (nearTarget) day.note = "retrieval only: the target date is close";
-      else if (bandState !== "low") while (queue.length && day.est_min + NEW_MIN + OPENING_MIN <= budget) { day.new.push(queue.shift()!); day.est_min += NEW_MIN + (day.new.length === 1 ? OPENING_MIN : 0); }
+      else if (bandState !== "low") {
+        const beforeTarget = c.target !== undefined && t < c.target;
+        while (queue.length && day.est_min + NEW_MIN + OPENING_MIN <= budget) {
+          const next = queue[0]!;
+          if (next.rule === "new" && beforeTarget && started + 1 > windowCap) { gated = true; break; }
+          queue.shift();
+          if (next.rule === "new") started++;
+          day.new.push(next.target);
+          day.est_min += NEW_MIN + (day.new.length === 1 ? OPENING_MIN : 0);
+        }
+      }
     }
     days.push(day);
   }
   const est = days.reduce((s, d) => s + d.est_min, 0);
-  return { now: c.now.toISOString(), horizon: "week", budget_min: budget, est_min: est, blocks: [], days, band: band(c.trials), notes: ["forecast: assumes every review succeeds; the real plan is recomputed each day"] };
+  const notes = ["forecast: assumes every review succeeds; the real plan is recomputed each day"];
+  if (gated) notes.push(coverageNote(started, budget, windowCap));
+  return { now: c.now.toISOString(), horizon: "week", budget_min: budget, est_min: est, blocks: [], days, band: band(c.trials), notes };
 }
