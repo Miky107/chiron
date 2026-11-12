@@ -168,7 +168,7 @@ describe("evidence", () => {
     expect(got.evidence.find((x: { id: string }) => x.id === e2.evidence_id).transcription.text).toBe("x = 2");
     const back = await h.data("chiron_resume", {});
     expect(back.evidence).toHaveLength(2);
-    expect(back.evidence[1]).toMatchObject({ kind: "pdf", path: "work.pdf", transcription: { fidelity: "partial", excerpt: "x = 2" } });
+    expect(back.evidence.find((x: { id: string }) => x.id === e2.evidence_id)).toMatchObject({ kind: "pdf", path: "work.pdf", transcription: { fidelity: "partial", excerpt: "x = 2" } });
     expect(back.files.map((f: { path: string }) => f.path)).toContain("work.pdf");
     const r = await h.data("chiron_assessment_record", { activity_id: act, attempt_ids: [at.attempt.id], assessment: assessment({ level_demonstrated: "guided_application" }) });
     expect(r.warnings.join(" ")).toMatch(/unreadable regions/);
