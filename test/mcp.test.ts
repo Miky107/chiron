@@ -30,7 +30,7 @@ describe("MCP server over stdio (real SDK client)", () => {
   it("never guesses the project from its own working directory", async () => {
     const r = await call("chiron_project_status", {});
     expect(r.isError).toBe(true);
-    expect(r.out.error.code).toBe("PROJECT_REQUIRED");
+    expect(r.out.error.code).toBe("NO_PROJECT");
   });
   it("validates input", async () => {
     const r: any = await client.callTool({ name: "chiron_activity_get", arguments: { project_root: dir, id: "bad" } }).catch((e) => ({ isError: true, e }));

@@ -20,7 +20,11 @@ export interface Runtime {
 }
 export interface Project { root: string; meta: ProjectMeta }
 
-export const SUBDIRS = ["activities", "attempts", "assessments", "reviews", "rediscoveries", "exports", "snapshots", "cache"];
+export const SUBDIRS = [
+  "activities", "attempts", "assessments", "reviews", "rediscoveries", "goals", "sessions", "items", "hints", "evidence", "labs", "audit", "exports", "snapshots", "cache",
+];
+/** Append-only logs merge cleanly when two machines sync the same project through git. */
+const GITATTRIBUTES = "*.jsonl merge=union\n";
 
 export function configDirOf(rt: Pick<Runtime, "env" | "configDir">): string {
   if (rt.configDir) return rt.configDir;
@@ -74,8 +78,10 @@ export async function readRegistry(rt: Runtime): Promise<Registry> {
 }
 
 /**
- * Resolve the target project for an operation. `discover` (CLI only) allows walking up from the cwd;
- * MCP calls never do, because the server's cwd is not the editor's workspace.
+ * Resolve the target project, in order: explicit `project_root`; a registered id or alias in `project`;
+ * the CHIRON_PROJECT_ROOT environment variable; the registry's `default`; and (CLI only, `discover`)
+ * the nearest initialized ancestor of the cwd. MCP calls never discover, because the server's cwd is
+ * not the editor's workspace.
  */
 export async function resolveProject(rt: Runtime, sel: { project_root?: string | undefined; project?: string | undefined }, opts: { discover: boolean }): Promise<Project> {
   if (sel.project_root) return loadProject(path.resolve(rt.cwd, sel.project_root));
@@ -85,36 +91,73 @@ export async function resolveProject(rt: Runtime, sel: { project_root?: string |
     if (!hit) throw new ChironError("PROJECT_NOT_FOUND", `no registered project: ${sel.project}`, "Register it with chiron_project_register, or pass project_root.");
     return loadProject(hit.root);
   }
+  const env = rt.env["CHIRON_PROJECT_ROOT"];
+  if (env) return loadProject(path.resolve(rt.cwd, env));
+  const reg = await readRegistry(rt);
+  if (reg.default) {
+    const hit = reg.projects.find((p) => p.alias === reg.default);
+    if (hit) return loadProject(hit.root);
+  }
   if (opts.discover) {
     const p = await findProjectUp(rt.cwd);
     if (p) return p;
-    throw new ChironError("PROJECT_NOT_FOUND", `no ${CHIRON_DIR}/project.yaml found above ${rt.cwd}`, "Pass --project <dir>, run inside an initialized project, or initialize one explicitly.");
   }
-  throw new ChironError("PROJECT_REQUIRED", "this operation needs project_root (absolute path) or a registered project id/alias", "Chiron never guesses the workspace from the server's working directory. Ask the user which folder to use.");
+  throw new ChironError(
+    "NO_PROJECT",
+    opts.discover ? `no project selected and no ${CHIRON_DIR}/project.yaml found above ${rt.cwd}` : "no project selected: pass project_root (absolute path) or a registered project id/alias",
+    "Chiron never guesses the workspace from the server's working directory. Ask the user which folder to use, or set a default with chiron_project_register (default: true) or CHIRON_PROJECT_ROOT.",
+  );
 }
 
-export async function initProject(rt: Runtime, input: { project_root: string; name: string; objective: string }): Promise<{ project: Project; created: true }> {
+/**
+ * Interpret a CLI `--project` value. It is a path when it contains a separator, starts with `.` or `~`, or
+ * names an existing directory; otherwise a registered id or alias. A bare name that is both an existing
+ * directory and a registered alias is ambiguous and rejected rather than guessed.
+ */
+export async function projectSelector(rt: Runtime, sel: string): Promise<{ project_root: string } | { project: string }> {
+  const expanded = sel === "~" || sel.startsWith("~/") ? path.join(os.homedir(), sel.slice(1)) : sel;
+  if (/[\\/]/.test(sel) || sel.startsWith(".") || sel.startsWith("~")) return { project_root: expanded };
+  const isDir = await fsp.stat(path.resolve(rt.cwd, sel)).then((s) => s.isDirectory(), () => false);
+  const reg = await readRegistry(rt);
+  const registered = reg.projects.some((p) => p.id === sel || p.alias === sel);
+  if (isDir && registered) {
+    throw new ChironError("AMBIGUOUS_PROJECT", `--project ${sel} is both a directory and a registered project`, `Use ./${sel} for the directory, or the project id for the registered one.`);
+  }
+  return isDir ? { project_root: sel } : { project: sel };
+}
+
+/** Create the files a project needs that are missing. Never overwrites anything. */
+async function ensureLayout(root: string): Promise<void> {
+  await ensureDir(root, CHIRON_DIR);
+  for (const d of SUBDIRS) await ensureDir(root, `${CHIRON_DIR}/${d}`);
+  const keep = (rel: string, text: string) => createTextExclusive(path.join(root, CHIRON_DIR, rel), text).catch(() => undefined);
+  await keep(".gitignore", "# rebuildable or transient\ncache/\n*.lock\n");
+  await keep(".gitattributes", GITATTRIBUTES);
+  await keep("competencies.yaml", `# Competencies this project tracks. Edit freely; comments are preserved.\nschema: ${SCHEMAS.competencies}\ncompetencies: {}\n`);
+}
+
+export type InitResult = { project: Project; created: boolean; differs?: string[] };
+
+/**
+ * Initialize `.chiron/` in an existing directory. Idempotent: on an initialized project it changes nothing
+ * except adding missing directories and support files, and reports which requested fields differ.
+ */
+export async function initProject(rt: Runtime, input: { project_root: string; name: string; objective: string }): Promise<InitResult> {
   const target = path.resolve(rt.cwd, input.project_root);
   if (!(await isDir(target))) throw new ChironError("PROJECT_NOT_FOUND", `init target is not an existing directory: ${target}`, "Chiron does not create the working folder; create it first.");
   const root = await fsp.realpath(target);
   try { await fsp.access(root, (await import("node:fs")).constants.W_OK); } catch { throw new ChironError("IO_ERROR", `directory is not writable: ${root}`); }
   const marker = path.join(root, CHIRON_DIR, "project.yaml");
-  try {
-    await fsp.lstat(marker);
-    throw new ChironError("PROJECT_EXISTS", `already initialized: ${root}`, "Nothing was changed.");
-  } catch (e) {
-    if (e instanceof ChironError) throw e;
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  const exists = await fsp.lstat(marker).then(() => true, (e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return false; throw e; });
+  if (exists) {
+    const project = await loadProject(root);
+    await ensureLayout(root);
+    const differs = (["name", "objective"] as const).filter((k) => project.meta[k] !== input[k]);
+    return { project, created: false, ...(differs.length ? { differs } : {}) };
   }
-  await ensureDir(root, CHIRON_DIR);
-  for (const d of SUBDIRS) await ensureDir(root, `${CHIRON_DIR}/${d}`);
+  await ensureLayout(root);
   const meta: ProjectMeta = { schema: SCHEMAS.project, id: newId(PREFIX.project, rt.clock), name: input.name, objective: input.objective, created_at: iso(rt.clock.now()) };
-  const gi = path.join(root, CHIRON_DIR, ".gitignore");
-  await createTextExclusive(gi, "# rebuildable or transient\ncache/\n*.lock\n").catch(() => undefined);
-  const comp = path.join(root, CHIRON_DIR, "competencies.yaml");
-  await createTextExclusive(comp, `# Competencies this project tracks. Edit freely; comments are preserved.\nschema: ${SCHEMAS.competencies}\ncompetencies: {}\n`).catch(() => undefined);
   await createTextExclusive(marker, stringifyYaml(meta)); // written last: its presence marks a complete init
-  await createTextExclusive(path.join(root, CHIRON_DIR, "audit.jsonl"), "").catch(() => undefined);
   return { project: { root, meta }, created: true };
 }
 
@@ -124,7 +167,7 @@ async function writeRegistry(rt: Runtime, reg: Registry): Promise<void> {
   await atomicWriteText(registryPath(rt), stringifyYaml(reg));
 }
 
-export async function registerProject(rt: Runtime, root: string, alias?: string): Promise<{ id: string; alias: string; root: string; registry_path: string }> {
+export async function registerProject(rt: Runtime, root: string, alias?: string, makeDefault = false): Promise<{ id: string; alias: string; root: string; registry_path: string; default: boolean }> {
   const p = await loadProject(path.resolve(rt.cwd, root));
   const al = alias ?? (p.meta.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "project");
   await fsp.mkdir(configDirOf(rt), { recursive: true });
@@ -134,8 +177,9 @@ export async function registerProject(rt: Runtime, root: string, alias?: string)
     if (clash) throw new ChironError("DUPLICATE_ID", `alias already used by another project: ${al}`, "Pass a different alias.");
     const rest = reg.projects.filter((x) => x.id !== p.meta.id);
     rest.push({ id: p.meta.id, alias: al, root: p.root });
-    await writeRegistry(rt, { ...reg, projects: rest });
-    return { id: p.meta.id, alias: al, root: p.root, registry_path: registryPath(rt) };
+    const def = makeDefault ? al : reg.default;
+    await writeRegistry(rt, { ...reg, projects: rest, ...(def ? { default: def } : {}) });
+    return { id: p.meta.id, alias: al, root: p.root, registry_path: registryPath(rt), default: def === al };
   });
 }
 
@@ -145,7 +189,8 @@ export async function unregisterProject(rt: Runtime, project: string): Promise<{
     const reg = await readRegistry(rt);
     const rest = reg.projects.filter((x) => x.id !== project && x.alias !== project);
     if (rest.length === reg.projects.length) return { removed: false };
-    await writeRegistry(rt, { ...reg, projects: rest });
+    const { default: def, ...others } = reg;
+    await writeRegistry(rt, { ...others, projects: rest, ...(def && rest.some((x) => x.alias === def) ? { default: def } : {}) });
     return { removed: true };
   });
 }

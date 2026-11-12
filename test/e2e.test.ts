@@ -82,7 +82,7 @@ describe("safety and failure modes", () => {
     await data("chiron_project_init", { name: "P", objective: "o" });
     const sub = path.join(dir, "deep"); await fs.mkdir(sub);
     const mcp = await invoke({ ...rt, cwd: dir }, "chiron_project_status", {}, { discover: false });
-    expect(mcp.ok === false && mcp.error.code).toBe("PROJECT_REQUIRED");
+    expect(mcp.ok === false && mcp.error.code).toBe("NO_PROJECT");
     const cli = await invoke({ ...rt, cwd: sub }, "chiron_project_status", {}, { discover: true });
     expect(cli.ok).toBe(true);
   });
@@ -90,7 +90,9 @@ describe("safety and failure modes", () => {
     const miss = await invoke(rt, "chiron_project_init", { project_root: path.join(dir, "nope"), name: "P", objective: "o" }, { discover: false });
     expect(miss.ok).toBe(false);
     await data("chiron_project_init", { name: "P", objective: "o" });
-    expect((await call("chiron_project_init", { name: "P", objective: "o" })).ok).toBe(false);
+    const again = await data("chiron_project_init", { name: "P", objective: "other" });
+    expect(again).toMatchObject({ created: false, differs: ["objective"] });
+    expect(await fs.readFile(path.join(dir, ".chiron/.gitattributes"), "utf8")).toContain("*.jsonl merge=union");
     const act = (await data("chiron_activity_create", { title: "t", kind: "other", goal: "g", success_condition: "s", competencies: ["c"] })).activity;
     const base = { activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "none", assistance_evidence: "observed" };
     const outside = await fs.mkdtemp(path.join(os.tmpdir(), "chiron-out-"));

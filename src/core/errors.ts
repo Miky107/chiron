@@ -1,8 +1,6 @@
 /** Stable, machine-readable error codes returned by every Chiron tool. */
 export type ErrorCode =
-  | "PROJECT_REQUIRED"
   | "PROJECT_NOT_FOUND"
-  | "PROJECT_EXISTS"
   | "NO_PROJECT"
   | "AMBIGUOUS_PROJECT"
   | "INVALID_CONFIG"

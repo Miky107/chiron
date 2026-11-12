@@ -2,14 +2,27 @@ import * as fs from "node:fs";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { VERSION } from "./core/version.js";
+import { ChironError } from "./core/errors.js";
 import { defaultRuntime } from "./runtime.js";
+import { projectSelector } from "./storage/project.js";
 import { TOOLS, findTool, invoke } from "./tools/registry.js";
 
 // The CLI is meant to be driven by an AI agent: it never prompts or waits on a terminal, every result
 // (including usage errors) is one JSON object on stdout, and input schemas are discoverable.
 
 const short = (n: string) => n.replace(/^chiron_/, "").replace(/_/g, "-");
-const toolName = (cmd: string) => (cmd === "doctor" ? "chiron_project_status" : cmd.startsWith("chiron_") ? cmd : `chiron_${cmd.replace(/-/g, "_")}`);
+/** Short verbs for the daily loop. Each maps to a tool plus fixed input that the caller's input may extend. */
+const ALIASES: Record<string, { tool: string; input?: Record<string, unknown> }> = {
+  doctor: { tool: "chiron_project_status" },
+  next: { tool: "chiron_plan", input: { horizon: "next" } },
+  today: { tool: "chiron_plan", input: { horizon: "today" } },
+  week: { tool: "chiron_plan", input: { horizon: "week" } },
+  start: { tool: "chiron_session_start" },
+  stop: { tool: "chiron_session_end" },
+  quiz: { tool: "chiron_practice_set" },
+  events: { tool: "chiron_export", input: { format: "ndjson" } },
+};
+const toolName = (cmd: string) => ALIASES[cmd]?.tool ?? (cmd.startsWith("chiron_") ? cmd : `chiron_${cmd.replace(/-/g, "_")}`);
 
 const HELP = `chiron ${VERSION} — evidence-based learning, practice and assessment records
 
@@ -24,7 +37,8 @@ current directory. Chiron never creates a project implicitly and never runs subm
 Input: --json '<object>', --input <file>, or --input - to read stdin (stdin is never read otherwise).
 Output: one JSON object, {"ok":true,"data":…} or {"ok":false,"error":{code,message,hint?}};
 exit code 1 on error. Compact unless --pretty.
-Commands: ${TOOLS.map((t) => short(t.name)).join(", ")}, doctor`;
+Commands: ${TOOLS.map((t) => short(t.name)).join(", ")}
+Shortcuts: ${Object.entries(ALIASES).map(([k, v]) => `${k} (${short(v.tool)})`).join(", ")}`;
 
 /** Edit distance, to suggest the intended command for a typo. O(|a|·|b|) on short names. */
 function distance(a: string, b: string): number {
@@ -37,7 +51,7 @@ function distance(a: string, b: string): number {
   return prev[b.length]!;
 }
 function unknownCommand(cmd: string): never {
-  const names = [...TOOLS.map((t) => short(t.name)), "doctor", "init", "tools", "schema"];
+  const names = [...TOOLS.map((t) => short(t.name)), ...Object.keys(ALIASES), "init", "tools", "schema"];
   const best = names.map((n) => [n, distance(short(cmd), n)] as const).sort((x, y) => x[1] - y[1])[0];
   return fail("NOT_FOUND", `unknown command ${cmd}`, best && best[1] <= 3 ? `did you mean ${best[0]}? (chiron tools lists all)` : "chiron tools");
 }
@@ -105,7 +119,7 @@ async function main(argv: string[]) {
   const { flags, pos } = parse(rest, cmd === "init" ? 1 : 0);
   pretty = flags.has("--pretty");
   const rt = defaultRuntime("cli");
-  let input = readInput(flags);
+  let input = { ...ALIASES[cmd]?.input, ...readInput(flags) };
   const name = cmd === "init" ? "chiron_project_init" : toolName(cmd);
   if (!findTool(name)) unknownCommand(cmd);
   const sel = flags.get("--project");
@@ -113,8 +127,12 @@ async function main(argv: string[]) {
     const opt = (f: string, k: string) => (flags.has(f) ? { [k]: flags.get(f) } : {});
     input = { ...input, project_root: sel ?? pos[0] ?? input["project_root"] ?? rt.cwd, ...opt("--name", "name"), ...opt("--objective", "objective") };
   } else if (sel) {
-    const asPath = sel.includes("/") || sel === "." || sel === "..";
-    input = asPath ? { ...input, project_root: sel } : { ...input, project: sel };
+    try {
+      input = { ...input, ...(await projectSelector(rt, sel)) };
+    } catch (e) {
+      if (e instanceof ChironError) fail(e.code, e.message, e.hint);
+      throw e;
+    }
   }
   const res = await invoke(rt, name, input, { discover: true });
   if (!res.ok && res.error.code === "INVALID_INPUT" && !res.error.hint) out({ ...res, error: { ...res.error, hint: `chiron schema ${short(name)}` } }, 1);

@@ -50,9 +50,9 @@ const withSel = <S extends z.ZodRawShape>(s: S) => ({ ...selector, ...s });
 export const TOOLS: Tool[] = [
   tool({
     name: "chiron_project_init", title: "Initialize a Chiron project", annotations: idem,
-    description: "Create .chiron/ inside an existing directory the user chose. Creates only Chiron metadata; never touches other files. Fails if already initialized.",
+    description: "Create .chiron/ inside an existing directory the user chose. Creates only Chiron metadata; never touches other files. Idempotent: on an initialized project it returns created: false (and which requested fields differ) and changes nothing.",
     shape: { project_root: z.string().min(1), name: z.string().min(1).max(200), objective: z.string().min(1).max(2000) },
-    run: async (rt, a) => { const r = await initProject(rt, a); return { created: true, project_id: r.project.meta.id, root: r.project.root }; },
+    run: async (rt, a) => { const r = await initProject(rt, a); return { created: r.created, project_id: r.project.meta.id, root: r.project.root, ...(r.differs ? { differs: r.differs } : {}) }; },
   }),
   tool({
     name: "chiron_project_status", title: "Project status", annotations: read,
@@ -62,8 +62,8 @@ export const TOOLS: Tool[] = [
   tool({
     name: "chiron_project_register", title: "Register project in the user registry", annotations: idem,
     description: "Add a project to the optional user-level registry so it can be selected by alias. Reversible with chiron_project_unregister.",
-    shape: { project_root: z.string().min(1), alias: slug.optional() },
-    run: async (rt, a) => registerProject(rt, a.project_root, a.alias),
+    shape: { project_root: z.string().min(1), alias: slug.optional(), default: z.boolean().default(false).describe("Use this project when a call names none.") },
+    run: async (rt, a) => registerProject(rt, a.project_root, a.alias, a.default),
   }),
   tool({
     name: "chiron_project_unregister", title: "Remove project from the registry", annotations: { ...idem, destructiveHint: false },
