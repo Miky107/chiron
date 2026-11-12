@@ -45,7 +45,7 @@ export async function loadProject(root: string): Promise<Project> {
   const marker = path.join(real, CHIRON_DIR, "project.yaml");
   let raw: unknown;
   try { raw = await readYamlFile(marker, marker); } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new ChironError("PROJECT_NOT_FOUND", `not a Chiron project (no ${CHIRON_DIR}/project.yaml): ${real}`, "Initialize it explicitly with chiron_project_init (CLI: chiron init --project <dir>).");
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new ChironError("PROJECT_NOT_FOUND", `not a Chiron project (no ${CHIRON_DIR}/project.yaml): ${real}`, "Ask the learner which existing folder should hold the project (never default to the current directory), then initialize it with chiron_project_init (CLI: chiron init <dir>).");
     throw e;
   }
   return { root: real, meta: validateRecord(projectSchema, raw, marker, SCHEMAS.project) };

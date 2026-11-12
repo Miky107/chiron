@@ -18,7 +18,7 @@ const competencyFields = {
 export const PROJECT_TOOLS: Tool[] = [
   tool({
     name: "chiron_project_init", title: "Initialize a Chiron project", annotations: idem,
-    description: "Create .chiron/ inside an existing directory the user chose. Creates only Chiron metadata; never touches other files. Pass timezone (the learner's IANA zone) so study days and weekdays follow the learner's clock; without it days are counted in UTC. Idempotent: on an initialized project it returns created: false (and which requested fields differ) and changes nothing.",
+    description: "Create .chiron/ inside an existing directory the user chose: ask the learner which folder, name and timezone to use; never default to the current directory or read the zone from the host clock. Creates only Chiron metadata; never touches other files. Pass timezone (the learner's IANA zone) so study days and weekdays follow the learner's clock; without it days are counted in UTC. Read chiron_project_status back before telling the learner the project is ready. Idempotent: on an initialized project it returns created: false (and which requested fields differ) and changes nothing.",
     shape: { project_root: z.string().min(1), name: z.string().min(1).max(200), objective: z.string().min(1).max(2000), timezone: z.string().min(1).max(60).optional() },
     run: async (rt, a) => {
       const r = await initProject(rt, a);

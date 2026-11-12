@@ -138,3 +138,11 @@ describe("assessment levels", () => {
     expect((await h.call("chiron_assessment_record", { activity_id: b, attempt_ids: [sure], assessment: guess })).ok).toBe(true);
   });
 });
+
+describe("project selection", () => {
+  it("tells the agent to ask the learner for the folder when a path has no project", async () => {
+    const empty = await fs.mkdtemp(path.join(os.tmpdir(), "chiron-empty-"));
+    const e = await h.error("chiron_project_status", { project_root: empty });
+    expect(e).toMatchObject({ code: "PROJECT_NOT_FOUND", hint: expect.stringMatching(/Ask the learner which existing folder.*never default to the current directory/) });
+  });
+});
