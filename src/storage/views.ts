@@ -7,7 +7,15 @@ import { citesSuperseded, loadStudy } from "./study.js";
 
 export type ProgressView = "competencies" | "calibration" | "timeline" | "scheduler";
 
-/** chiron_progress: one read model, four views (§16.3). */
+/** Recent events listed by the timeline view unless `limit` asks for more: enough for a weekly review, small enough for context. */
+const TIMELINE_EVENTS = 40;
+/** Above this many competencies, the unfiltered competencies view lists one summary row each instead of the full detail. */
+const FULL_DETAIL_MAX = 6;
+/** Rows listed by the competencies summary and the scheduler view unless `limit` asks for more. */
+const SUMMARY_ROWS = 40;
+const SCHEDULER_ROWS = 20;
+
+/** chiron_progress: one read model, four views (§16.3). Outputs stay compact at any scale; `limit` widens them. */
 export async function progressView(ctx: Ctx, i: { competency?: string | undefined; view: ProgressView; limit?: number | undefined; weeks?: number | undefined }) {
   const { d, problems, raw } = await loadStudy(ctx);
   const now = ctx.rt.clock.now();
@@ -24,7 +32,9 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
       unit: s.unit, competency: s.competency, kind: s.kind, status: s.status, lapsed: s.lapsed, S: s.s ?? null, D: s.d ?? null, R_now: s.r_now ?? null,
       due_at: s.due_at ?? null, desired_retention: s.desired_retention, deadline_capped: s.deadline_capped, first_tries: s.first_tries, lapses: s.lapses, relearn_days: s.relearn_days,
     }));
-    return { ...head, band: band(trials), units: units.sort((a, b) => (a.due_at ?? "~").localeCompare(b.due_at ?? "~") || a.unit.localeCompare(b.unit)) };
+    units.sort((a, b) => (a.due_at ?? "~").localeCompare(b.due_at ?? "~") || a.unit.localeCompare(b.unit));
+    const shown = units.slice(0, i.limit ?? SCHEDULER_ROWS);
+    return { ...head, band: band(trials), units: shown, ...(shown.length < units.length ? { units_total: units.length } : {}) };
   }
   if (i.view === "timeline") {
     const evs = [
@@ -35,11 +45,17 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
       ...(d.sessions ?? []).map((s) => ({ at: s.started_at, kind: "session_start", id: s.id, text: s.host ?? "session" })),
       ...(d.session_ends ?? []).map((e) => ({ at: e.ended_at, kind: "session_end", id: e.session_id, text: `${e.minutes} min, ${e.end_reason}` })),
     ].sort((a, b) => b.at.localeCompare(a.at));
-    return { ...head, ...timeline(d, trials, states, now, i.weeks ?? 1), events: evs.slice(0, i.limit ?? 100) };
+    const shown = evs.slice(0, i.limit ?? TIMELINE_EVENTS);
+    return { ...head, ...timeline(d, trials, states, now, i.weeks ?? 1), events: shown, ...(shown.length < evs.length ? { events_total: evs.length } : {}) };
   }
   const flagged = citesSuperseded(d.assessments, raw.supersededAttempts);
+  const all = progressOf(d, i.competency, { now, trials, states });
+  const summary = !i.competency && all.length > FULL_DETAIL_MAX;
+  const rows = summary ? all.slice(0, i.limit ?? SUMMARY_ROWS).map(summaryRow) : all;
   return {
-    ...head, competencies: progressOf(d, i.competency, { now, trials, states }),
+    ...head,
+    ...(summary ? { detail: "summary" as const, hint: "One row per competency; pass competency for its full detail (mastery conditions, calibration, uncertainty, suggested next step).", competencies_total: all.length } : {}),
+    competencies: rows,
     goals: activeGoals(d.goals).map((g) => ({ id: g.id, title: g.title, competencies: g.competencies, target_date: g.target_date ?? null })),
     rediscoveries: raw.rediscoverys.filter((r) => !i.competency || r.competencies.includes(i.competency)).map((r) => ({ id: r.id, title: r.title, novelty: r.novelty, competencies: r.competencies, reconstructed_at: r.reconstructed_at })),
     ...(flagged.size ? { cites_superseded: [...flagged] } : {}),
@@ -64,4 +80,14 @@ export async function exportEvents(ctx: Ctx, i: { since?: string | undefined; li
   const rows = all.filter((e) => Date.parse(e.at) >= since).sort((a, b) => a.at.localeCompare(b.at) || String(a.r["id"]).localeCompare(String(b.r["id"])));
   const page = rows.slice(0, i.limit);
   return { format: "ndjson" as const, count: page.length, truncated: rows.length > page.length, content: page.map((e) => JSON.stringify({ kind: e.kind, ...e.r })).join("\n"), problems: raw.problems };
+}
+
+/** The overview row for one competency: where it stands and what blocks it, without the explanations. */
+function summaryRow(p: ReturnType<typeof progressOf>[number]) {
+  return {
+    competency: p.competency, status: p.status, level_reached: p.level_reached, level_status: p.level_status, lapsed: p.lapsed,
+    ...(p.memory.due_at ? { due_at: p.memory.due_at } : {}),
+    ...(p.blocked_by.length ? { blocked_by: p.blocked_by } : {}),
+    ...(p.unresolved_misconceptions.length ? { open_misconceptions: p.unresolved_misconceptions.length } : {}),
+  };
 }

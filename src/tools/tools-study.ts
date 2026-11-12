@@ -47,8 +47,8 @@ export const STUDY_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_activity_list", title: "List activities", annotations: read,
-    description: "Activities newest first, with derived status open/attempted/assessed.",
-    shape: withSel({ competency: slug.optional(), status: z.enum(["open", "attempted", "assessed"]).optional(), limit: z.number().int().min(1).max(200).default(50) }),
+    description: "Activities newest first, with derived status open/attempted/assessed. Returns the 25 newest by default (limit up to 200); total counts every match.",
+    shape: withSel({ competency: slug.optional(), status: z.enum(["open", "attempted", "assessed"]).optional(), limit: z.number().int().min(1).max(200).default(25) }),
     run: async (rt, a, o) => store.listActivities(await ctx(rt, a, o), a),
   }),
   tool({

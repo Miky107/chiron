@@ -23,9 +23,20 @@ export async function invoke(rt: Runtime, name: string, raw: unknown, opts: Invo
   try {
     const parsed = z.object(t.shape).strict().safeParse(raw ?? {});
     if (!parsed.success) throw new ChironError("INVALID_INPUT", parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "));
-    return { ok: true, data: await t.run(rt, parsed.data, opts) };
+    return { ok: true, data: boundProblems(await t.run(rt, parsed.data, opts)) };
   } catch (e) {
     if (e instanceof ChironError) return { ok: false, error: { code: e.code, message: e.message, ...(e.hint ? { hint: e.hint } : {}) } };
     return { ok: false, error: { code: "IO_ERROR", message: e instanceof Error ? e.message : String(e) } };
   }
+}
+
+/** Problem files listed in one output; the rest are counted. A folder of corrupt files must not flood the agent's context. */
+export const MAX_PROBLEMS = 20;
+
+/** Keep the first MAX_PROBLEMS entries of a top-level `problems` list and report the full count in `problems_total`. */
+export function boundProblems(data: unknown): unknown {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  const p = (data as { problems?: unknown }).problems;
+  if (!Array.isArray(p) || p.length <= MAX_PROBLEMS) return data;
+  return { ...data, problems: p.slice(0, MAX_PROBLEMS), problems_total: p.length };
 }

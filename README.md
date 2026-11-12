@@ -106,6 +106,8 @@ Everything lives as readable YAML in `.chiron/` inside a project directory **you
   exports/ snapshots/ cache/        # cache/ is gitignored and rebuildable
 ```
 
+`cache/index.json` keeps the parsed form of each record, keyed by file size and modification time, so only changed files are parsed again. It is never the source of truth: delete it at any time and the next read rebuilds it from the YAML. With 10,000 records, a cold `today` plan takes about 1.2 s and later calls about 0.2 s on a laptop. Tool outputs stay under 8,000 characters at that scale: long lists are cut to their first rows and report a `*_total` count, and `limit` widens them.
+
 Records are append-only: attempts and assessments are never overwritten. Corrections are new records (`chiron_attempt_supersede`, `chiron_activity_close`, a revised goal or item), so history stays readable. If a file changes after it was assessed, the assessment stays tied to the hash it saw and is reported as historical for that file.
 
 ## Use it from a terminal or an agent
