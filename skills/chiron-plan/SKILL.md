@@ -28,21 +28,21 @@ Chiron keeps all its data as readable YAML in a `.chiron/` folder inside a direc
 
 1. Ask which existing folder should hold the project. Never pick one yourself and never assume the current directory.
 2. Ask for a short name and the objective in the learner's words: what they want to be able to *do*.
-3. Call `chiron_project_init` with `project_root` (absolute), `name` and `objective`. It is idempotent. Tell the user exactly what was created (`.chiron/` only).
-4. Offer `chiron_project_register` with an alias (and `default: true` if they want sessions to find it from anywhere). It is reversible.
+3. Call `chiron_project_init` with `project_root` (absolute), `name`, `objective` and the learner's IANA `timezone` (ask if unsure; weekdays and due dates use it). It is idempotent. Tell the user exactly what was created (`.chiron/` only).
+4. Offer `chiron_project_register` with an alias. Ask before passing `default: true` (sessions anywhere then open this project); never set it on your own. It is reversible.
 5. Call `chiron_project_status` and confirm it reads back before saying the project is ready.
 
 ## Map the ground
 
-Break the course, syllabus or chapter into small, observable competencies, each a skill you could watch someone do. Register them in one call with `chiron_competency_upsert` (`competencies: [...]`, with `prerequisites` where one builds on another). Use `dry_run: true` first for a large syllabus and show the learner the list.
+Break the course, syllabus or chapter into small, observable competencies, each a skill you could watch someone do. Register them in one call with `chiron_competency_upsert` (`competencies: [...]`, with `prerequisites` only where one truly cannot be learned without the other: a prerequisite blocks new work until it is learned). Confirm with the learner any prerequisite you inferred rather than read in their syllabus. Use `dry_run: true` first for a large syllabus and show the learner the list.
 
 ## Goals
 
-Call `chiron_goal_set` with the title, the competencies, the target date (exam day), a daily budget in minutes, study days, and when and where they will study (an implementation intention). To change a goal, pass `goal_id`; to stop, set `status` to `paused`, `done` or `abandoned`.
+Call `chiron_goal_set` with the title, the competencies, the target date (exam day), a daily budget in minutes, study days, and when they will study (an implementation intention; where is optional, never insist on it). To change a goal, pass `goal_id`; to stop, set `status` to `paused`, `done` or `abandoned`.
 
 ## The plan
 
-Call `chiron_plan` with `horizon: "week"` for a seven-day forecast, `"today"` for a budgeted session, `"next"` for one step. Present each entry with its reason. Deferred work says why; repeat that reason instead of overriding it. Advise against a night-before cram and offer the spaced plan. The plan is a suggestion: the learner chooses.
+Call `chiron_plan` with `horizon: "week"` for a seven-day forecast, `"today"` for a budgeted session, `"next"` for one step. Present each entry with its reason. Deferred work says why; repeat that reason instead of overriding it. Advise against a night-before cram and offer the spaced plan. The plan is a suggestion: the learner chooses. Never promise a time or a reminder: Chiron sends nothing between sessions; the learner opens the next one.
 
 | Tool | CLI |
 | --- | --- |

@@ -152,6 +152,8 @@ Main tools: `chiron_goal_set`, `chiron_session_start` / `chiron_session_end`, `c
 
 Chiron never executes learner code, never runs git, never syncs anywhere, refuses secret-like files, symlinks and paths outside the project (unless explicitly allowed), writes atomically under locks, rejects unsafe YAML (custom tags, duplicate keys) and unsupported schema versions, and checks each write by reading it back. Assessments are rule-checked: levels are capped by the assistance used, test-based claims need a check that really ran, and unverified items must be declared.
 
+Answer keys, hidden tests and lab references are stored in `.chiron/` on the learner's own disk. Tool outputs never show them to the learner, but anyone who opens those files can read them: local-first means the learner is trusted with their own data, and Chiron does not guard against them looking.
+
 ## Development
 
 ```bash

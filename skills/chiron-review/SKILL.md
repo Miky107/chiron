@@ -27,7 +27,7 @@ Run the same tools, with the same rules, through the plugin's CLI: `node <plugin
 3. Ask for confidence (`low | medium | high`) before revealing anything. Give no hints unless asked; record any with `chiron_hint_record`. A given-away answer makes the outcome `forgot`.
 4. Grade stored items with `chiron_item_check`. After every answer, right or wrong, give the correction in the form of the task. Then **relearn to criterion**: if they forgot or were partly right, re-teach briefly and ask again later in the session until they produce it once without help.
 5. Record each unit with `chiron_review_record`. Base `outcome` (`recalled | partial | forgot`) on the first unaided try, not the relearned one.
-6. Report the next due date from the tool's result; never invent dates. A corrected confident error can return: make sure it comes back in a later review.
+6. Report the next due date from the tool's result; never invent dates. A corrected confident error can return: make sure it comes back in a later review, and after a wrong high-confidence answer on assessed work, hand off to `chiron-assess` so the record reflects it.
 
 | Tool | CLI |
 | --- | --- |
