@@ -44,6 +44,12 @@ describe("agent-facing CLI", () => {
     expect((await run(["progress", "--json", "[1]"])).json.error.message).toMatch(/JSON object/);
     expect((await run(["progres"])).json.error.hint).toMatch(/did you mean progress\?/);
   });
+  it("answers a command's --help with its input schema", async () => {
+    const r = await run(["progress", "--help"]);
+    expect(r.code).toBe(0);
+    expect(r.json.data).toMatchObject({ command: "progress", input: expect.any(Object) });
+    expect((await run(["doctor", "-h"])).out).toMatch(/schema/);
+  });
   it("publishes input schemas and points to them on invalid input", async () => {
     const s = await run(["schema", "activity-create"]);
     expect(s.json.data.input.properties.kind.enum).toContain("math");

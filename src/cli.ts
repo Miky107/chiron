@@ -112,6 +112,11 @@ async function main(argv: string[]) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h" || cmd === "help") return void process.stdout.write(HELP + "\n");
   if (cmd === "--version" || cmd === "-v") return void process.stdout.write(VERSION + "\n");
+  if (rest.includes("--help") || rest.includes("-h")) {
+    // Command-local help is the command's input schema; other commands get the top-level help.
+    if (cmd !== "schema" && findTool(toolName(cmd))) return main(["schema", cmd, ...rest.filter((a) => a === "--pretty")]);
+    return void process.stdout.write(HELP + "\n");
+  }
   if (cmd === "tools") { pretty = parse(rest, 0).flags.has("--pretty"); return out({ ok: true, data: TOOLS.map((t) => ({ command: short(t.name), tool: t.name, read_only: t.annotations.readOnlyHint, description: t.description })) }); }
   if (cmd === "schema") {
     const { flags, pos } = parse(rest, 1);
