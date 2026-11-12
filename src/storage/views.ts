@@ -1,7 +1,9 @@
 import { calibrationReport, pendingFollowups } from "../domain/calibration.js";
+import { compsOf, effective } from "../domain/evidence.js";
 import { activeGoals, band } from "../domain/memory.js";
 import { progress as progressOf } from "../domain/progress.js";
 import { timeline } from "../domain/timeline.js";
+import { viewArtifact } from "./artifacts.js";
 import { derivedViews } from "./memo.js";
 import { listKind, type Ctx } from "./records.js";
 import { citesSuperseded, loadStudy } from "./study.js";
@@ -52,7 +54,8 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
   const flagged = citesSuperseded(d.assessments, raw.supersededAttempts);
   const all = i.competency ? progressOf(d, i.competency, { now, trials, states }) : views.progress;
   const summary = !i.competency && all.length > FULL_DETAIL_MAX;
-  const rows = summary ? all.slice(0, i.limit ?? SUMMARY_ROWS).map(summaryRow) : all;
+  const rows = summary ? all.slice(0, i.limit ?? SUMMARY_ROWS).map(summaryRow) : await withCurrency(ctx, d, all);
+  const changed = rows.some((r) => "evidence_changed" in r);
   return {
     ...head,
     ...(summary ? { detail: "summary" as const, hint: "One row per competency; pass competency for its full detail (mastery conditions, calibration, uncertainty, suggested next step).", competencies_total: all.length } : {}),
@@ -60,7 +63,27 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
     goals: activeGoals(d.goals).map((g) => ({ id: g.id, title: g.title, competencies: g.competencies, target_date: g.target_date ?? null })),
     rediscoveries: raw.rediscoverys.filter((r) => !i.competency || r.competencies.includes(i.competency)).map((r) => ({ id: r.id, title: r.title, novelty: r.novelty, competencies: r.competencies, reconstructed_at: r.reconstructed_at })),
     ...(flagged.size ? { cites_superseded: [...flagged] } : {}),
+    ...(changed ? { note: "evidence_changed lists files edited since their latest assessment: that assessment is historical for them; ask for a re-check before reporting the current state" } : {}),
   };
+}
+
+/**
+ * Detailed rows only: the files of each competency's latest assessment, re-hashed as chiron_resume does, so a progress
+ * answer never presents work edited after it was assessed as if it were the assessed version.
+ */
+async function withCurrency(ctx: Ctx, d: Awaited<ReturnType<typeof loadStudy>>["d"], rows: ReturnType<typeof progressOf>) {
+  const acts = new Map(d.activities.map((a) => [a.id, a]));
+  const latest = new Map<string, (typeof d.assessments)[number]>();
+  for (const a of [...effective(d.assessments)].sort((x, y) => x.assessed_at.localeCompare(y.assessed_at))) {
+    for (const c of compsOf(acts.get(a.activity_id))) latest.set(c, a);
+  }
+  return Promise.all(rows.map(async (r) => {
+    const a = latest.get(r.competency);
+    if (!a?.artifacts?.length) return r;
+    const views = await Promise.all(a.artifacts.map((ref) => viewArtifact(ctx.project, ref)));
+    const changed = views.filter((v) => v.currency !== "current").map((v) => ({ path: v.path, currency: v.currency }));
+    return changed.length ? { ...r, evidence_changed: { assessment_id: a.id, files: changed } } : r;
+  }));
 }
 
 /**

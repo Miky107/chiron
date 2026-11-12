@@ -51,7 +51,11 @@ describe("standalone learning loop in an arbitrary directory", () => {
     expect(r.unresolved_misconceptions).toContain("off-by-one");
     expect(r.last_assessment.id).toBe(a1.id);
     expect(r.files.some((f: any) => f.path === "solution.py" && f.currency === "changed")).toBe(true);
-    expect((await data("chiron_progress")).competencies[0].independence_confirmed).toBe(false);
+    const pr = await data("chiron_progress");
+    expect(pr.competencies[0].independence_confirmed).toBe(false);
+    // Progress flags edited evidence just as resume does.
+    expect(pr.competencies[0].evidence_changed).toEqual({ assessment_id: a1.id, files: [{ path: "solution.py", currency: "changed" }] });
+    expect(pr.note).toMatch(/historical/);
   });
 
   it("refuses overclaiming and never overwrites", async () => {
