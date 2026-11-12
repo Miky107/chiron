@@ -352,8 +352,8 @@ There are eight kinds of candidate. Each is produced by a small pure generator:
 | `open_activity` | Activities that are open, touched within `stale_activity_days`, and not closed. |
 | `drill` | Open misconceptions and confusion pairs, as error-log drills (digest §13). |
 | `prerequisite` | Goal competencies blocked by an unmet prerequisite. The candidate targets the prerequisite. |
-| `ladder` | The 0.1.0 `next()` ladder per competency: resubmit, worked example, fade, no hints, transfer, corroborate, next level. Its relearning and delayed-retrieval steps are absorbed by `due_review`. |
-| `new` | The next goal competency in topological order whose prerequisites reach `guided_application`. Ties are broken by importance, then by goal date. |
+| `ladder` | The 0.1.0 `next()` ladder per competency: resubmit, worked example, fade, no hints, transfer, corroborate, next level. Its relearning and delayed-retrieval steps are absorbed by `due_review`. A goal unit with a single retrieval on an earlier day (typically part 1 of a split unit, §7.3) gets `part 2: a completion problem` instead of a drill. |
+| `new` | The next goal competency in topological order whose prerequisites reach `guided_application`. Among the available ones, the order is `w_importance × (1 + 0.5 × dependents)`, so a unit many others build on comes first. |
 
 The session bookends of `today` carry two more rule ids that never compete in triage: `prequestion` (the opening question of the first new unit, which carries its item so the unit's own entry does not ask again) and `free_recall` (the opening recall of the last-studied unit and the closing retrieval). When time is left because units wait for prerequisites introduced today, `today` says so in its notes.
 
@@ -392,8 +392,12 @@ Every candidate that is not taken is still reported, with a `deferred_reason`: `
   5. a closing retrieval.
 
   Each block shows its estimated minutes.
+
+  **Short days.** When the first new unit (or prerequisite) that does not fit leaves 6 to 11 minutes free, it is split instead of deferred: part 1 (`part: 1`, reason `new (part 1)`) is the opening prequestion, a worked example and one retrieval of its key step, 6 minutes. That retrieval makes the unit `learning` with one trial, so the next study day plans `part 2: a completion problem` as a `ladder` step. At most one unit is split per day, and never one held back by the band, backlog or coverage gates.
+
+  **Coverage forecast.** With a target date, `today`, `week` and `chiron_resume` carry a `coverage` object when the week simulation, run to the nearest target date at the current budget, leaves goal competencies never introduced: `{ target_date, budget_min, at_risk: { competency, reason }[], extra_min_per_day, note }`. `extra_min_per_day` is the smallest increase (binary search up to +120) at which the simulation introduces them all, or `null`. The note reads "at risk: projection not reached by 2026-03-26 at 20 min/day; +6 min/day, a later target date, or drop it from the goal". Without a target date, or when everything fits, there is no `coverage`.
 - **`week`:**
-  - Simulate the memory state forward day by day on the learner's `study_days`, read in `settings.timezone`. A unit blocked only by prerequisites becomes available the day after its last prerequisite is introduced, so a prerequisite chain fills the week instead of stopping at its first link. Use the FSRS intervals, and assume first-try success at the desired retention.
+  - Simulate the memory state forward day by day on the learner's `study_days`, read in `settings.timezone`. A unit blocked only by prerequisites becomes available the day after its last prerequisite is introduced (or its part 2 is done), so a prerequisite chain fills the week instead of stopping at its first link. Current units come back on their FSRS due dates; a unit introduced in the forecast comes back 1, 3, 7 and 21 days later. Every review is assumed to succeed. A day with 6 to 11 minutes left starts part 1 of the next unit (`"x (part 1)"`) and does part 2 (6 minutes) on the next study day.
   - Spread the projected review load.
   - Place new material on days that are not the day before the target date.
   - Put the first review of new hard material on the next study day (digest §20).
@@ -444,6 +448,7 @@ Expertise chooses the scaffold of `ladder` and `new` candidates (digest §9).
 4. For interleaved items, prepend a `method_id` step ("which method applies?"). The answer is recorded in `method_chosen`.
 5. Competencies first acquired less than 1 day ago stay blocked (digest §5). They are served together, not mixed.
 6. If only one competency is available, return a blocked set with `reason: "no confusable partner due"`.
+7. Interleaving needs items. A `new` or `prerequisite` entry for a competency with fewer than 2 non-prequestion items asks, in its reason, for the missing variants (same method, different surface) through `chiron_item_upsert` while the unit is being acquired.
 
 ### 7.6 Success band
 
@@ -825,6 +830,7 @@ The `ladder` generator encodes this through `scaffold` and `follows`.
 5. Open misconceptions, scoped per competency.
 6. Files the learner can open, flagged when changed since their assessment (0.1.0 behavior).
 7. Active goals with days to the target.
+8. `coverage`, when goal competencies will not be introduced before the target date at the current budget (§7.3).
 
 **After a long absence** (more than 14 days):
 
@@ -1027,9 +1033,10 @@ chiron_plan: {
   returns: {
     now, horizon, budget_min, est_min,
     blocks: { kind: "opening_retrieval"|"reviews"|"drills"|"open_work"|"new"|"closing_retrieval",
-              entries: { rule, target, item_id?, activity_id?, prompt_preview?, est_min, reason, evidence: string[] }[] }[],
+              entries: { rule, target, item_id?, activity_id?, prompt_preview?, est_min, reason, evidence: string[], part?: 1 }[] }[],
     deferred: { rule, target, deferred_reason, reason }[],
     days?: { date, est_min, entries: {...}[] }[],         // week only
+    coverage?: { target_date, budget_min, at_risk: { competency, reason }[], extra_min_per_day: number | null, note },  // §7.3
     band: { first_try_success: number | null, n: number, target: number, state: "low"|"in_band"|"high"|"unknown" },
     notes: string[],
   },

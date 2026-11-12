@@ -73,6 +73,7 @@ export async function resume(ctx: Ctx) {
     next: first ? { source: first.rule, text: first.activity_id ? `${first.target} (${first.activity_id})` : first.prompt_preview ?? first.target, reason: first.reason, entry: first } : fallback!,
     alternatives: nextEntries.slice(1, 3),
     ...(elapsed !== null && elapsed > LONG_ABSENCE_DAYS ? { triaged_today: { est_min: today.est_min, reviews: todayReviews.length, deferred: today.deferred.length, notes: today.notes } } : {}),
+    ...(today.coverage ? { coverage: today.coverage } : {}),
     stale_activities: stale,
     misconceptions,
     unresolved_misconceptions: [...new Set(misconceptions.flatMap((m) => m.tags))],

@@ -68,6 +68,10 @@ function simulate(seed: number): Run {
           const { p: pr, capped } = truth(e.target);
           const ok = review(e.target, pr);
           if (first && e.rule === "due_review") atReview.push({ day, unit: e.target, p: pr, recalled: ok, capped });
+        } else if (e.part === 1) {
+          // Part 1 of a split unit: the worked example, then one retrieval of its key step.
+          minute += e.est_min - 2;
+          review(e.target, 1);
         } else if (e.rule === "new" || e.rule === "prerequisite") {
           // Prequestion and worked example, then three spaced correct retrievals in the session (acquisition).
           minute += 6;

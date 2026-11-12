@@ -165,6 +165,52 @@ describe("planner: week (§7.8)", () => {
   });
 });
 
+describe("planner: coverage, short days and ranking (§7.3)", () => {
+  const names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const comps = Object.fromEntries(names.map((n) => [n, comp()]));
+  it("lists goal competencies the forecast does not introduce before the target, with the extra minutes that fix it", () => {
+    const g = goal({ competencies: names, daily_budget_min: 20, target_date: at(6).slice(0, 10) });
+    const d = study({ competencies: comps, goals: [g] });
+    const p = plan(d, { now: now(0), horizon: "today" });
+    expect(p.coverage!.at_risk.length).toBeGreaterThan(0);
+    expect(p.coverage!.at_risk[0]!.reason).toMatch(/no room|cannot retrieve/);
+    expect(p.coverage!.note).toMatch(/^at risk: .* not reached by 2026-01-11 at 20 min\/day; \+\d+ min\/day/);
+    expect(p.notes.join(" ")).toContain(p.coverage!.note);
+    const fixed = plan(d, { now: now(0), horizon: "today", budget_min: 20 + p.coverage!.extra_min_per_day! });
+    expect(fixed.coverage).toBeUndefined();
+    expect(plan(d, { now: now(0), horizon: "week" }).coverage).toEqual(p.coverage);
+    const open = study({ competencies: comps, goals: [{ ...g, target_date: undefined } as typeof g] });
+    expect(plan(open, { now: now(0), horizon: "today" }).coverage).toBeUndefined();
+  });
+  it("starts part 1 of a new unit when only 6 to 11 minutes are free, and continues it next day as a ladder step", () => {
+    const d = study({ competencies: { a: comp() }, goals: [goal({ competencies: ["a"], daily_budget_min: 15 })] });
+    const p = plan(d, { now: now(0), horizon: "today" });
+    const e = p.blocks.find((b) => b.kind === "new")!.entries[0]!;
+    expect(e).toMatchObject({ rule: "new", target: "a", part: 1, est_min: 6 });
+    expect(e.reason).toMatch(/^new \(part 1\)/);
+    expect(p.est_min).toBe(11);
+    expect(plan(d, { now: now(0), horizon: "today", budget_min: 10 }).deferred).toContainEqual(expect.objectContaining({ target: "a", deferred_reason: "budget" }));
+    const next = plan({ ...d, reviews: [rev(at(0), "recalled", { competency: "a" })] }, { now: now(1), horizon: "today" });
+    expect(allEntries(next)).toContainEqual(expect.objectContaining({ rule: "ladder", target: "a", reason: expect.stringMatching(/^part 2: a completion problem/) }));
+    const w = plan(d, { now: now(0), horizon: "week" });
+    expect(w.days![0]!.new).toEqual(["a (part 1)"]);
+    expect(w.days![1]!.reason).toMatch(/part 2 of a/);
+  });
+  it("asks for 2 item variants at acquisition when the unit has no item bank, so reviews can interleave (§7.5)", () => {
+    const g = goal({ competencies: ["a"], daily_budget_min: 30 });
+    const bare = plan(study({ competencies: { a: comp() }, goals: [g] }), { now: now(0), horizon: "today" });
+    expect(allEntries(bare).find((e) => e.rule === "new")!.reason).toMatch(/write 2 variants with chiron_item_upsert/);
+    const items = [item({ competency: "a" }), item({ competency: "a", kind: "short_answer" })];
+    const banked = plan(study({ competencies: { a: comp() }, goals: [g], items }), { now: now(0), horizon: "today" });
+    expect(allEntries(banked).find((e) => e.rule === "new")!.reason).not.toMatch(/variants/);
+  });
+  it("ranks unstarted goal competencies by importance and how much builds on them", () => {
+    const cs = { x: comp(), y: comp({ importance: "supporting" }), z1: comp({ prerequisites: ["y"] }), z2: comp({ prerequisites: ["y"] }), z3: comp({ prerequisites: ["y"] }) };
+    const p = plan(study({ competencies: cs, goals: [goal({ competencies: Object.keys(cs), daily_budget_min: 20 })] }), { now: now(0), horizon: "today" });
+    expect(p.blocks.find((b) => b.kind === "new")!.entries[0]!.target).toBe("y");
+  });
+});
+
 describe("interleaving (§7.5)", () => {
   const comps = { a: comp({ confusable_with: ["b"] }), b: comp(), c: comp() };
   it("groups confusables symmetrically and from method mix-ups", () => {

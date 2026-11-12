@@ -53,6 +53,14 @@ describe("resume", () => {
     expect(JSON.stringify(r)).not.toMatch(NO_GUILT);
   });
 
+  it("says which goal competencies are at risk before the target date", async () => {
+    await h.data("chiron_competency_upsert", { competencies: ["e", "f", "g", "h"].map((id) => ({ id, name: id })) });
+    await h.data("chiron_goal_set", { title: "exam", competencies: ["c", "d", "e", "f", "g", "h"], target_date: "2026-03-06", daily_budget_min: 20 });
+    const r = await h.data("chiron_resume");
+    expect(r.coverage.at_risk.length).toBeGreaterThan(0);
+    expect(r.coverage.note).toMatch(/not reached by 2026-03-06 at 20 min\/day/);
+  });
+
   it("lists misconceptions per competency and goals with days left", async () => {
     await h.data("chiron_goal_set", { title: "exam", competencies: ["c"], target_date: "2026-03-12" });
     h.at(1);
