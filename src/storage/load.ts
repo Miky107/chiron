@@ -10,7 +10,7 @@ export type Loaded = { [K in Kind as `${K}s`]: RecordOf<K>[] } & {
   problems: Problem[];
 };
 
-const ALL: Kind[] = ["activity", "attempt", "assessment", "review", "rediscovery", "goal", "session", "session_end", "item", "hint", "activity_close", "attempt_supersede"];
+const ALL: Kind[] = ["activity", "attempt", "assessment", "review", "rediscovery", "goal", "session", "session_end", "item", "hint", "activity_close", "attempt_supersede", "lab", "evidence"];
 
 /** Read the record kinds an operation needs (all by default). Linear in the number of records, sorted by time. */
 export async function loadState(ctx: Ctx, only: Kind[] = ALL): Promise<Loaded> {

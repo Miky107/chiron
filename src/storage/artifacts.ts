@@ -30,7 +30,7 @@ async function locate(p: Project, ref: Pick<ArtifactRef, "path" | "external">): 
  * Hash a learner file as it is right now and return a pointer to it. The file is only read.
  * Bytes are copied (read-only, content-addressed) only when `preserve` is set.
  */
-export async function captureArtifact(rt: Runtime, p: Project, spec: ArtifactSpec): Promise<ArtifactRef> {
+export async function captureArtifact(rt: Runtime, p: Project, spec: ArtifactSpec, info?: { pages?: number }): Promise<ArtifactRef> {
   let abs: string;
   let external = false;
   let recorded: string;
@@ -62,6 +62,7 @@ export async function captureArtifact(rt: Runtime, p: Project, spec: ArtifactSpe
   if (st.size > HARD_MAX_BYTES) throw new ChironError("FILE_TOO_LARGE", `file exceeds the hard limit: ${recorded}`);
   if (st.size > DEFAULT_MAX_BYTES && !spec.allow_large) throw new ChironError("FILE_TOO_LARGE", `file is ${st.size} bytes (limit ${DEFAULT_MAX_BYTES})`, "Pass allow_large=true if intended.");
   const insp = await inspectFile(abs, spec.mime_type, spec.accept_unverified ?? false, st.size);
+  if (info && insp.pages !== undefined) info.pages = insp.pages;
   let { sha256, bytes } = await sha256File(abs);
   let snapshot: string | undefined;
   if (spec.preserve) {

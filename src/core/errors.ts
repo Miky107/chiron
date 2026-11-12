@@ -22,7 +22,9 @@ export type ErrorCode =
   | "MISCONCEPTION_REQUIRED"
   | "ATTRIBUTION_REQUIRED"
   | "GOAL_NOT_FOUND"
-  | "SESSION_NOT_OPEN";
+  | "SESSION_NOT_OPEN"
+  | "TOOLCHAIN_MISSING"
+  | "FILE_EXISTS";
 
 export class ChironError extends Error {
   constructor(

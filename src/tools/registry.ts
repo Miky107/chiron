@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ChironError } from "../core/errors.js";
 import type { Tool } from "./common.js";
 import { ITEM_TOOLS } from "./tools-items.js";
+import { LAB_TOOLS } from "./tools-labs.js";
 import { PROGRESS_TOOLS } from "./tools-progress.js";
 import { PROJECT_TOOLS } from "./tools-project.js";
 import { STUDY_TOOLS } from "./tools-study.js";
@@ -10,7 +11,7 @@ export type { Annotations, InvokeOpts, Tool } from "./common.js";
 import type { InvokeOpts } from "./common.js";
 import type { Runtime } from "../storage/project.js";
 
-export const TOOLS: Tool[] = [...PROJECT_TOOLS, ...STUDY_TOOLS, ...ITEM_TOOLS, ...PROGRESS_TOOLS];
+export const TOOLS: Tool[] = [...PROJECT_TOOLS, ...STUDY_TOOLS, ...ITEM_TOOLS, ...LAB_TOOLS, ...PROGRESS_TOOLS];
 
 export type Outcome = { ok: true; data: unknown } | { ok: false; error: { code: string; message: string; hint?: string } };
 

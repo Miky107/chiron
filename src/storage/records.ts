@@ -6,7 +6,7 @@ import { ChironError } from "../core/errors.js";
 import { CHIRON_DIR, LEGACY_SCHEMAS, SCHEMAS, VERSION } from "../core/version.js";
 import {
   activityCloseSchema, activityFromV1, activitySchema, activityV1Schema, assessmentFromV1, assessmentSchema, assessmentV1Schema,
-  attemptFromV1, attemptSchema, attemptSupersedeSchema, attemptV1Schema, goalSchema, hintSchema, itemSchema, rediscoverySchema,
+  attemptFromV1, attemptSchema, attemptSupersedeSchema, attemptV1Schema, evidenceSchema, goalSchema, labSchema, hintSchema, itemSchema, rediscoverySchema,
   reviewFromV1, reviewSchema, reviewV1Schema, sessionEndSchema, sessionSchema,
 } from "../domain/schema.js";
 import { createTextExclusive, ensureDir, resolveInside } from "./fsafe.js";
@@ -38,6 +38,8 @@ export const KINDS = {
   hint: { dir: "hints", schema: hintSchema, tag: SCHEMAS.hint },
   activity_close: { dir: "activities", schema: activityCloseSchema, tag: SCHEMAS.activity_close },
   attempt_supersede: { dir: "attempts", schema: attemptSupersedeSchema, tag: SCHEMAS.attempt_supersede },
+  lab: { dir: "labs", schema: labSchema, tag: SCHEMAS.lab },
+  evidence: { dir: "evidence", schema: evidenceSchema, tag: SCHEMAS.evidence },
 } satisfies Record<string, KindSpec>;
 export type Kind = keyof typeof KINDS;
 export type RecordOf<K extends Kind> = z.infer<(typeof KINDS)[K]["schema"]>;

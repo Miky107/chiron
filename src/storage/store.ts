@@ -157,7 +157,7 @@ export async function getAttempt(ctx: Ctx, id: string) {
 // ───────── assessments (append-only) ─────────
 export interface AssessmentInput { activity_id: string; attempt_ids: string[]; supersedes?: string | undefined; artifacts?: ArtifactSpec[] | undefined; preserve?: boolean | undefined; body: AssessmentBody }
 export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
-  const d = await loadAll(ctx, ["activity", "attempt", "assessment", "review"]);
+  const d = await loadAll(ctx, ["activity", "attempt", "assessment", "review", "evidence"]);
   const activity = need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
   if (new Set(i.attempt_ids).size !== i.attempt_ids.length) throw new ChironError("INVALID_INPUT", "attempt_ids contains duplicates");
   const attempts = i.attempt_ids.map((id) => {
@@ -175,6 +175,8 @@ export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
   }
   checkResolved(i.body.resolved_misconceptions, activity, d.assessments, d.activities, d.reviews);
   const warnings = attributionWarnings(i.body, activity);
+  const unread = d.evidences.filter((e) => e.attempt_id && i.attempt_ids.includes(e.attempt_id) && e.transcription?.unreadable_regions.length);
+  if (i.body.readability === "full" && unread.length) warnings.push(`readability is full, but evidence ${unread.map((e) => e.id).join(", ")} lists unreadable regions: say what could not be read`);
   const assistance = worstAssistance(attempts.map((a) => a.assistance.level));
   validateAssessment(i.body, { assistance, activity });
 

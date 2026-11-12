@@ -7,7 +7,7 @@ import { confusableGroups, interleave } from "../domain/interleave.js";
 import { variantGap } from "../domain/mastery.js";
 import { activeGoals, memoryStates, trialsOf, type StudyData } from "../domain/memory.js";
 import { plan, type Horizon } from "../domain/planner.js";
-import { ITEM_MINUTES, type ActivityClose, type AttemptSupersede, type Goal, type Hint, type Item, type Session, type SessionEnd } from "../domain/schema.js";
+import { ITEM_MINUTES, type ActivityClose, type AttemptSupersede, type Goal, type Hint, type Item, type Lab, type Session, type SessionEnd } from "../domain/schema.js";
 import { newId, PREFIX } from "./ids.js";
 import { loadState } from "./load.js";
 import { persist, type Ctx, type Kind, type Problem } from "./records.js";
@@ -169,9 +169,15 @@ export async function upsertItem(ctx: Ctx, i: { item_id?: string | undefined; it
   return { item_id: item.id, created: !prev, vetted: item.vetted, ...(prev ? { supersedes: prev.id } : {}), warnings };
 }
 
+/** What the agent runs to check a lab item. Chiron never runs it. */
+function labCommands(lab: Lab | undefined, id: string): Record<string, unknown> {
+  if (!lab) return { note: `lab ${id} not found: judge by the competency, or recreate the lab with chiron_lab_create` };
+  return { lab_id: lab.id, run_from: lab.dir, test_command: lab.test_command, ...(lab.hidden_test_command ? { hidden_test_command: lab.hidden_test_command } : {}), toolchain: lab.toolchain };
+}
+
 /** Grade a response without revealing the key (§8.4). Reveal only after an attempt, and log it as a bottom-out hint. */
 export async function checkItemResponse(ctx: Ctx, i: { item_id: string; response?: string | undefined; order?: number[] | undefined; reveal: boolean; session_id?: string | undefined }) {
-  const { d } = await loadStudy(ctx, ["item", "attempt", "review"]);
+  const { d, raw } = await loadStudy(ctx, ["item", "attempt", "review", "lab"]);
   const item = need(d.items!.find((x) => x.id === i.item_id), `item ${i.item_id}`);
   const answered = i.response !== undefined || i.order !== undefined;
   const tried = answered || d.reviews.some((r) => r.item_id === item.id && (!i.session_id || r.session_id === i.session_id)) || d.attempts.some((a) => a.item_id === item.id);
@@ -180,7 +186,7 @@ export async function checkItemResponse(ctx: Ctx, i: { item_id: string; response
   const out: Record<string, unknown> = { ...(r.verdict ? { verdict: r.verdict } : {}), ...(r.wrong_positions?.length ? { wrong_positions: r.wrong_positions } : {}) };
   if (r.agent_only) {
     const c = item.check;
-    out["agent_only"] = c?.mode === "rubric" ? { key_ideas: c.key_ideas, ...(c.reference ? { reference: c.reference } : {}) } : c?.mode === "tests" ? { command: `lab ${c.lab_id}` } : { note: "no key stored: judge against the competency" };
+    out["agent_only"] = c?.mode === "rubric" ? { key_ideas: c.key_ideas, ...(c.reference ? { reference: c.reference } : {}) } : c?.mode === "tests" ? labCommands(raw.labs.find((l) => l.id === c.lab_id), c.lab_id) : { note: "no key stored: judge against the competency" };
     out["note"] = "agent only: grade against these, and do not show them before the learner has answered";
   }
   if (i.reveal) {

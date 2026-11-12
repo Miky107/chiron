@@ -18,6 +18,8 @@ export const SCHEMAS = {
   session_end: "chiron.session_end/v1",
   item: "chiron.item/v1",
   hint: "chiron.hint/v1",
+  lab: "chiron.lab/v1",
+  evidence: "chiron.evidence/v1",
 } as const;
 
 /** Older tags that are still read (through adapters) but never written. */

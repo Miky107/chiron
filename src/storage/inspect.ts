@@ -65,6 +65,16 @@ export function sniffMime(head: Buffer): string | undefined {
 export interface Inspection {
   mime_type: string;
   warnings: string[];
+  /** Page count of a PDF, when it could be read from uncompressed page objects or the page tree. */
+  pages?: number;
+}
+
+/** Count PDF pages: `/Type /Page` objects, else the largest `/Count` of a page tree. Undefined when unknown. */
+export function pdfPageCount(body: string): number | undefined {
+  const leaves = body.match(/\/Type\s*\/Page\b/g)?.length ?? 0;
+  if (leaves > 0) return leaves;
+  const counts = [...body.matchAll(/\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)|\/Count\s+(\d+)[^>]*?\/Type\s*\/Pages\b/g)].map((m) => Number(m[1] ?? m[2]));
+  return counts.length ? Math.max(...counts) : undefined;
 }
 
 /** Inspect a source file's type. Throws INVALID_PDF for PDFs that fail structural checks unless `acceptUnverified`. */
@@ -87,6 +97,7 @@ export async function inspectFile(abs: string, declaredMime: string | undefined,
   const byExt = EXT_MIME[ext];
   const sniffed = sniffMime(head);
   const warnings: string[] = [];
+  let pages: number | undefined;
   let mime = declaredMime ?? sniffed ?? byExt ?? "application/octet-stream";
   if (declaredMime && sniffed && declaredMime !== sniffed) warnings.push(`declared mime ${declaredMime} differs from detected ${sniffed}`);
   if (!declaredMime && sniffed && byExt && sniffed !== byExt) {
@@ -114,11 +125,12 @@ export async function inspectFile(abs: string, declaredMime: string | undefined,
       if (size <= 64 * 1024 * 1024) {
         const body = (await fsp.readFile(abs)).toString("latin1");
         if (body.includes("/Encrypt")) warnings.push("PDF is encrypted; content may be unreadable without the password");
+        pages = pdfPageCount(body);
         if (!/\/Type\s*\/Page\b|\/Type\s*\/Pages\b|\/ObjStm/.test(body)) warnings.push("no page objects found: PDF may be empty or image-only; text and handwriting extraction is not guaranteed");
       }
     }
   } else if (mime.startsWith("image/") && !sniffed && byExt?.startsWith("image/") && mime !== "image/svg+xml" && mime !== "image/heic") {
     warnings.push("image extension but content signature not recognized");
   }
-  return { mime_type: mime, warnings };
+  return { mime_type: mime, warnings, ...(pages !== undefined ? { pages } : {}) };
 }
