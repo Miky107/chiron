@@ -53,7 +53,7 @@ export const STUDY_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_activity_get", title: "Get an activity", annotations: read,
-    description: "One activity with its attempts, assessments and the current state (current/changed/missing) of each referenced file.",
+    description: "One activity with its attempts, assessments, attached evidence (scans and PDFs with their full transcriptions) and the current state (current/changed/missing) of each referenced file.",
     shape: withSel({ id: recordId }), run: async (rt, a, o) => store.getActivity(await ctx(rt, a, o), a.id),
   }),
   tool({

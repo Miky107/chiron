@@ -93,7 +93,9 @@ export async function getActivity(ctx: Ctx, id: string) {
   const activity = need(d.activities.find((a) => a.id === id), `activity ${id}`);
   const attempts = await Promise.all(d.attempts.filter((a) => a.activity_id === id).map(async (a) => ({ ...a, artifacts: await viewAll(ctx, a.artifacts) })));
   const assessments = await Promise.all(d.assessments.filter((a) => a.activity_id === id).map(async (a) => ({ ...a, artifacts: await viewAll(ctx, a.artifacts) })));
-  return { activity, status: statusIndex(d)(id), attempts, assessments, problems: d.problems };
+  const mine = new Set(attempts.map((a) => a.id));
+  const evidence = await Promise.all(d.evidences.filter((e) => e.activity_id === id || (e.attempt_id && mine.has(e.attempt_id))).map(async (e) => ({ ...e, artifact: (await viewAll(ctx, [e.artifact]))[0]! })));
+  return { activity, status: statusIndex(d)(id), attempts, assessments, evidence, problems: d.problems };
 }
 
 // ───────── attempts ─────────

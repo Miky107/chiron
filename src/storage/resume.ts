@@ -21,7 +21,7 @@ const entry = (e: Entry) => ({ rule: e.rule, target: e.target, ...(e.activity_id
  * plan is triaged (LEARNING_SCIENCE.md §3 and §15): no guilt, no "missed", just what fits.
  */
 export async function resume(ctx: Ctx) {
-  const { d, problems } = await loadStudy(ctx);
+  const { d, problems, raw } = await loadStudy(ctx);
   const now = ctx.rt.clock.now();
   const nowMs = now.getTime();
   const views = derivedViews(d, now);
@@ -55,7 +55,12 @@ export async function resume(ctx: Ctx) {
   const lastAttempt = d.attempts[d.attempts.length - 1];
   const lastAssessment = d.assessments[d.assessments.length - 1];
   const files = new Map<string, Awaited<ReturnType<typeof viewArtifact>>>();
-  for (const r of [...(lastAttempt?.artifacts ?? []), ...(lastAssessment?.artifacts ?? [])]) files.set(r.path + r.sha256, await viewArtifact(ctx.project, r));
+  // Evidence (scans, PDFs, transcriptions) attached to the latest work, so a tutor resuming can read it back.
+  const lastEvidence = raw.evidences[raw.evidences.length - 1];
+  const recent = new Set([lastAttempt?.activity_id, lastAssessment?.activity_id, lastEvidence?.activity_id].filter((x): x is string => !!x));
+  const recentAttempts = new Set(d.attempts.filter((a) => recent.has(a.activity_id)).map((a) => a.id));
+  const evidence = raw.evidences.filter((e) => (e.activity_id && recent.has(e.activity_id)) || (e.attempt_id && recentAttempts.has(e.attempt_id)));
+  for (const r of [...(lastAttempt?.artifacts ?? []), ...(lastAssessment?.artifacts ?? []), ...evidence.map((e) => e.artifact)]) files.set(r.path + r.sha256, await viewArtifact(ctx.project, r));
   const fallback = nextEntries.length ? undefined
     : lastAssessment?.next_steps[0] ? { source: "last_assessment", text: lastAssessment.next_steps[0].description }
     : { source: "none", text: "no activity yet: run a short diagnostic" };
@@ -75,6 +80,7 @@ export async function resume(ctx: Ctx) {
     goals: activeGoals(d.goals).map((g) => ({ id: g.id, title: g.title, target_date: g.target_date ?? null, days_left: g.target_date ? Math.ceil((Date.parse(`${g.target_date}T00:00:00Z`) - nowMs) / DAY) : null })),
     last_attempt: lastAttempt ? { id: lastAttempt.id, activity_id: lastAttempt.activity_id, submitted_at: lastAttempt.submitted_at, assistance: lastAttempt.assistance, summary: lastAttempt.summary.slice(0, 500) } : null,
     last_assessment: lastAssessment ? { id: lastAssessment.id, activity_id: lastAssessment.activity_id, assessed_at: lastAssessment.assessed_at, outcome: lastAssessment.outcome, assistance: lastAssessment.assistance, summary: lastAssessment.summary, verified: lastAssessment.verified, unverified: lastAssessment.unverified, limitations: lastAssessment.limitations, changed_since_attempt: lastAssessment.changed_since_attempt } : null,
+    evidence: evidence.map((e) => ({ id: e.id, kind: e.kind, path: e.artifact.path, ...(e.activity_id ? { activity_id: e.activity_id } : {}), ...(e.attempt_id ? { attempt_id: e.attempt_id } : {}), ...(e.transcription ? { transcription: { fidelity: e.transcription.fidelity, excerpt: e.transcription.text.slice(0, 300) } } : {}) })),
     files: [...files.values()].map((f) => ({ path: f.path, open_path: f.open_path, currency: f.currency, sha256: f.sha256, recoverable: f.recoverable })),
     note: "files with currency 'changed' differ from the version that was assessed; the assessment is historical for them",
     problems,

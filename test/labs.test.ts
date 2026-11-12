@@ -162,6 +162,14 @@ describe("evidence", () => {
     expect(e.warnings.join(" ")).toMatch(/no transcription/);
     const e2 = await h.data("chiron_evidence_add", { path: "work.pdf", attempt_id: at.attempt.id, transcription_text: "x = 2", transcription_fidelity: "partial", unreadable_regions: ["page 2, line 3"] });
     expect(e2.warnings).toEqual([]);
+    expect(e2.transcription).toMatchObject({ text: "x = 2", fidelity: "partial" });
+    const got = await h.data("chiron_activity_get", { id: act });
+    expect(got.evidence.map((x: { id: string }) => x.id)).toEqual([e.evidence_id, e2.evidence_id]);
+    expect(got.evidence[1].transcription.text).toBe("x = 2");
+    const back = await h.data("chiron_resume", {});
+    expect(back.evidence).toHaveLength(2);
+    expect(back.evidence[1]).toMatchObject({ kind: "pdf", path: "work.pdf", transcription: { fidelity: "partial", excerpt: "x = 2" } });
+    expect(back.files.map((f: { path: string }) => f.path)).toContain("work.pdf");
     const r = await h.data("chiron_assessment_record", { activity_id: act, attempt_ids: [at.attempt.id], assessment: assessment({ level_demonstrated: "guided_application" }) });
     expect(r.warnings.join(" ")).toMatch(/unreadable regions/);
   });

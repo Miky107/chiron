@@ -77,5 +77,5 @@ export async function addEvidence(ctx: Ctx, i: EvidenceInput) {
     ...(i.note ? { note: i.note } : {}), created_at: iso(ctx.rt.clock.now()),
   };
   const saved = await persist(ctx, "evidence", rec);
-  return { evidence_id: saved.id, kind: saved.kind, artifact: saved.artifact, ...(saved.pages !== undefined ? { pages: saved.pages } : {}), ...(saved.activity_id ? { activity_id: saved.activity_id } : {}), warnings };
+  return { evidence_id: saved.id, kind: saved.kind, artifact: saved.artifact, ...(saved.pages !== undefined ? { pages: saved.pages } : {}), ...(saved.activity_id ? { activity_id: saved.activity_id } : {}), ...(saved.transcription ? { transcription: saved.transcription } : {}), warnings };
 }

@@ -22,7 +22,7 @@ export const PROGRESS_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_resume", title: "Resume where you left off", annotations: read,
-    description: "Use at the start of a conversation about studying: a neutral opening line, any open or interrupted session, days since last study and reviews due (with minutes), the planner's next step plus two alternatives, stale activities listed apart, open misconceptions per competency, goals with days left, and files (flagged if changed since assessed).",
+    description: "Use at the start of a conversation about studying: a neutral opening line, any open or interrupted session, days since last study and reviews due (with minutes), the planner's next step plus two alternatives, stale activities listed apart, open misconceptions per competency, goals with days left, evidence attached to the latest work (transcription excerpts; chiron_activity_get returns them in full), and files (flagged if changed since assessed).",
     shape: withSel({}), run: async (rt, a, o) => resume(await ctx(rt, a, o)),
   }),
   tool({
