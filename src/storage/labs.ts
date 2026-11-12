@@ -56,10 +56,21 @@ const PRIMM: { step: string; scaffold: "worked_example" | "completion" | "full_p
   { step: "Make", scaffold: "full_problem", goal: "Write a new program that solves a related problem from scratch.", success: "The new program passes its tests without hints." },
 ];
 
+const TEST_FILE = /(^|\/)(test_[^/]*|[^/]*_test\.[^/]+|[^/]*\.(test|spec)\.[^/]+|tests?\/.+)$/i;
+
+/**
+ * Run a toolchain's tests over the lab plus its hidden tests without touching the learner's folder: copy both into a
+ * fresh folder under .chiron/cache/checks (ignored by git), run there, delete the copy and keep the exit status. POSIX shell only.
+ */
+function overlayCommand(cmd: string, hiddenRel: string, tmpRel: string): string {
+  const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+  return `mkdir -p ${q(tmpRel)} && d=$(mktemp -d ${q(tmpRel)}/check-XXXXXX) && cp -R . "$d"/ && cp -R ${q(hiddenRel)}/. "$d"/ && (cd "$d" && ${cmd}); s=$?; rm -rf "$d"; exit $s`;
+}
+
 /** Format-specific advice, so a lab is usable for what it claims to practise (LEARNING_SCIENCE.md §17). */
 function formatWarnings(format: LabFormat, files: LabFile[]): string[] {
   const w: string[] = [];
-  const tests = files.filter((f) => /(^|\/)(test_[^/]*|[^/]*_test\.[^/]+|[^/]*\.(test|spec)\.[^/]+|tests?\/.+)$/i.test(f.path));
+  const tests = files.filter((f) => TEST_FILE.test(f.path));
   const refs = files.filter((f) => f.visibility === "reference");
   const needsTests: LabFormat[] = ["fill_gap", "modify", "write_to_tests", "kata", "debug", "primm"];
   if (needsTests.includes(format) && tests.length === 0) w.push(`a ${format} lab has no test files: the work can only be judged by rubric`);
@@ -84,7 +95,17 @@ export async function createLab(ctx: Ctx, i: LabInput) {
   }
   const total = i.files.reduce((n, f) => n + Buffer.byteLength(f.content), 0);
   if (total > MAX_TOTAL) throw new ChironError("FILE_TOO_LARGE", `lab files total ${total} bytes (limit ${MAX_TOTAL})`);
-  const files = i.files.map((f) => ({ ...f, path: cleanRel(f.path) }));
+  // Agents often repeat the visibility as a folder ("hidden/test_x.py"); the state folder already says it.
+  const files = i.files.map((f) => {
+    const rel = cleanRel(f.path);
+    return { ...f, path: f.visibility !== "learner" && rel.startsWith(`${f.visibility}/`) && rel.length > f.visibility.length + 1 ? rel.slice(f.visibility.length + 1) : rel };
+  });
+  // Learner-facing text must not point at the answer key: the learner reads these files before any attempt.
+  for (const f of files) {
+    if (f.visibility === "learner" && /(\.(md|txt|rst)$|(^|\/)readme[^/]*$)/i.test(f.path) && /\.chiron\/|(^|[\s`'"(/])(hidden|reference)\//i.test(f.content)) {
+      throw new ChironError("INVALID_INPUT", `learner file ${f.path} names hidden or reference paths`, "Describe the task only; say 'I will run extra checks' without naming where they live.");
+    }
+  }
   const seen = new Set<string>();
   for (const f of files) {
     const key = `${f.visibility}:${f.path}`;
@@ -111,6 +132,10 @@ export async function createLab(ctx: Ctx, i: LabInput) {
   }
   const hiddenRel = path.relative(dirAbs, path.join(await fs.realpath(root), CHIRON_DIR, "labs", id, "hidden")).split(path.sep).join("/");
   const hasHidden = files.some((f) => f.visibility === "hidden");
+  const learnerTests = learner.some((f) => TEST_FILE.test(f.path));
+  const tmpRel = path.relative(dirAbs, path.join(await fs.realpath(root), CHIRON_DIR, "cache", "checks")).split(path.sep).join("/");
+  const hiddenCmd = !hasHidden ? undefined
+    : tc.hidden_test_command?.(hiddenRel) ?? (ctx.rt.platform !== "win32" && dirRel !== "." ? overlayCommand(tc.test_command, hiddenRel, tmpRel) : undefined);
 
   await ensureDir(root, dirRel);
   const created: string[] = [];
@@ -137,17 +162,21 @@ export async function createLab(ctx: Ctx, i: LabInput) {
   const rec: Lab = {
     schema: SCHEMAS.lab, id, project_id: ctx.project.meta.id, competency: i.competency, ...(i.item_id ? { item_id: i.item_id } : {}),
     format: i.format, title, dir: dirRel, toolchain: tc.toolchain, test_command: tc.test_command,
-    ...(hasHidden && tc.hidden_test_command?.(hiddenRel) ? { hidden_test_command: tc.hidden_test_command(hiddenRel)! } : {}),
+    ...(hiddenCmd ? { hidden_test_command: hiddenCmd } : {}),
     learner_files: learner.map((f) => f.path), hidden_files: files.filter((f) => f.visibility === "hidden").map((f) => f.path),
     reference_files: files.filter((f) => f.visibility === "reference").map((f) => f.path), activities, created_at: iso(ctx.rt.clock.now()),
   };
-  if (hasHidden && !rec.hidden_test_command) warnings.push(`hidden tests for ${tc.toolchain.language} cannot be pointed at from the lab: copy them from ${stateRel}/hidden into a temporary folder to run them, then delete the copy`);
+  if (hasHidden && !rec.hidden_test_command) warnings.push(`hidden tests cannot be run in place here: copy the lab and ${stateRel}/hidden into a folder under ${CHIRON_DIR}/cache/checks, run ${tc.test_command} there, then delete the copy`);
+  if (!learnerTests) warnings.push(hasHidden
+    ? "the learner folder has no tests, so test_command checks nothing (pytest collects 0 items, cargo test passes vacuously): judge the work with hidden_test_command and tell the learner only pass or fail per case"
+    : "the learner folder has no tests, so test_command checks nothing: give the learner another way to check the work");
   const saved = await persist(ctx, "lab", rec);
   return {
     lab_id: saved.id, dir: saved.dir, language: saved.toolchain.language, toolchain: saved.toolchain, test_command: saved.test_command,
     ...(saved.hidden_test_command ? { hidden_test_command: saved.hidden_test_command } : {}),
     run_from: saved.dir, hidden_dir: `${stateRel}/hidden`, ...(saved.reference_files.length ? { reference_dir: `${stateRel}/reference` } : {}),
-    created_files: created, ...(activities.length ? { activities } : {}), warnings,
+    created_files: created, ...(activities.length ? { activities } : {}), warnings, learner_can_run_tests: learnerTests,
+    learner_brief: `Your files are in ${dirRel}/ (${rec.learner_files.join(", ")}).` + (learnerTests ? ` Run \`${saved.test_command}\` there to check your work.` : " Tell me when you want your work checked."),
     note: "Chiron does not run these commands. Run them from run_from, then record the real result as a test_run check (executed_by, command, output_sha256). Never show hidden or reference files to the learner before an attempt.",
   };
 }

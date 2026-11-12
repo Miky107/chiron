@@ -727,7 +727,7 @@ The skill then offers either a language that is available, or non-executable for
 
 ### 12.4 Running and recording tests
 
-1. The agent runs `test_command`, and `hidden_test_command` if there is one, in its own shell.
+1. The agent runs `test_command`, and `hidden_test_command` if there is one, in its own shell. Where a toolchain cannot point at a test folder (Rust, Go, C++), `hidden_test_command` copies the lab and the hidden tests into `.chiron/cache/checks/`, runs there and deletes the copy (POSIX shells). A lab whose learner files hold no tests says so (`learner_can_run_tests: false`), since its `test_command` checks nothing. Hidden and reference paths may repeat their folder name (`hidden/tests/x.rs`); the prefix is dropped. Learner text files that name `.chiron/`, `hidden/` or `reference/` paths are refused.
 2. It names the failing test before giving any hint (digest §18).
 3. It records a `test_run` check with:
    - `executed_by: agent`;
@@ -1065,7 +1065,7 @@ chiron_lab_create: {
   shape: withSel({ competency: slug, item_id: recordId.optional(), format: z.enum(["predict_output","trace","parsons","fill_gap","modify","write_to_tests","kata","debug","primm"]),
                    language: z.string().max(40).optional(), dir: z.string().max(512).optional(), allow_external: z.boolean().optional(),
                    files: z.array(z.object({ path: z.string(), content: z.string().max(200000), visibility: z.enum(["learner","hidden","reference"]) })).max(50) }),
-  returns: { lab_id, dir, language, toolchain, test_command, hidden_test_command?, created_files: string[] },
+  returns: { lab_id, dir, language, toolchain, test_command, hidden_test_command?, created_files: string[], learner_can_run_tests, learner_brief },
 }
 
 chiron_attempt_record: {        // additions only

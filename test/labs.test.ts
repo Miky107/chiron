@@ -84,6 +84,39 @@ describe("labs", () => {
     expect(JSON.stringify(got)).not.toContain("return sum");
   });
 
+  it("checks a lab without visible tests through the hidden ones, and never leaves a copy behind", async () => {
+    const files = [
+      { path: "src/lib.rs", content: "pub fn total(xs: &[i32]) -> i32 { 0 }\n", visibility: "learner" },
+      { path: "hidden/tests/hidden.rs", content: "#[test] fn neg() {}\n", visibility: "hidden" },
+      { path: "reference/src/lib.rs", content: "pub fn total(xs: &[i32]) -> i32 { xs.iter().sum() }\n", visibility: "reference" },
+    ];
+    const bin = await fakePath();
+    // A fake cargo that lists what it would test: proves the hidden tests sit next to the learner's code.
+    await fs.writeFile(path.join(bin, "cargo"), "#!/bin/sh\nls src tests\n", { mode: 0o755 });
+    h.rt.env = { PATH: bin };
+    const a = await h.data("chiron_lab_create", { competency: "loops", format: "kata", language: "rust", files });
+    expect(a.learner_can_run_tests).toBe(false);
+    expect(a.warnings.join(" ")).toMatch(/no tests, so test_command checks nothing/);
+    expect(a.learner_brief).toBe(`Your files are in ${a.dir}/ (src/lib.rs). Tell me when you want your work checked.`);
+    expect(JSON.stringify(a.learner_brief)).not.toMatch(/hidden|chiron/);
+    const got = (await h.data("chiron_lab_get", { lab_id: a.lab_id })).lab;
+    expect(got).toMatchObject({ hidden_files: ["tests/hidden.rs"], reference_files: ["src/lib.rs"] });
+    const { execFileSync } = await import("node:child_process");
+    const out = execFileSync("/bin/sh", ["-c", a.hidden_test_command], { cwd: path.join(h.dir, a.dir), env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: "utf8" });
+    expect(out.split("\n")).toEqual(expect.arrayContaining(["lib.rs", "hidden.rs"]));
+    expect(await fs.readdir(path.join(h.dir, ".chiron/cache/checks"))).toEqual([]);
+    expect((await fs.readdir(path.join(h.dir, a.dir))).sort()).toEqual(["src"]);
+  });
+
+  it("refuses learner text that points at the answer key", async () => {
+    const readme = { path: "README.md", content: "Extra checks live in .chiron/labs/x/hidden/test_x.py", visibility: "learner" };
+    expect((await h.error("chiron_lab_create", { competency: "loops", format: "kata", files: [pyFiles[0], readme] })).code).toBe("INVALID_INPUT");
+    const ok = { path: "README.md", content: "Make total() pass. I will run extra checks you cannot see.", visibility: "learner" };
+    const a = await h.data("chiron_lab_create", { competency: "loops", format: "kata", files: [pyFiles[0], pyFiles[1], ok] });
+    expect(a.learner_can_run_tests).toBe(true);
+    expect(a.learner_brief).toMatch(/Run `python3 -m pytest` there/);
+  });
+
   it("never overwrites, rejects escaping paths, and is all-or-nothing", async () => {
     await fs.mkdir(path.join(h.dir, "labs/x"), { recursive: true });
     await fs.writeFile(path.join(h.dir, "labs/x/b.py"), "mine");
