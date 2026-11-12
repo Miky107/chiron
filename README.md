@@ -95,10 +95,11 @@ Everything lives as readable YAML in `.chiron/` inside a project directory **you
 .chiron/
   project.yaml  competencies.yaml  audit.jsonl
   activities/ attempts/ assessments/ reviews/ rediscoveries/
+  goals/ sessions/ items/ hints/
   exports/ snapshots/ cache/        # cache/ is gitignored and rebuildable
 ```
 
-Records are append-only: attempts and assessments are never overwritten. If a file changes after it was assessed, the assessment stays tied to the hash it saw and is reported as historical for that file.
+Records are append-only: attempts and assessments are never overwritten. Corrections are new records (`chiron_attempt_supersede`, `chiron_activity_close`, a revised goal or item), so history stays readable. If a file changes after it was assessed, the assessment stays tied to the hash it saw and is reported as historical for that file.
 
 ## Use it from a terminal or an agent
 
@@ -125,9 +126,14 @@ Chiron's rules follow the learning-science evidence summarised in [`docs/LEARNIN
 - **One task is provisional.** A level is *corroborated* only when two different tasks support it.
 - **Retention** needs an unassisted success at least a day after the first one. **Independence** needs an unassisted, successful transfer task.
 - **Mastery** is claimed only with independence, retention, corroboration and no open misconception. Misconceptions close only when an assessment records them as resolved.
-- **Calibration**: the learner's confidence, given before feedback, is compared with results, so confident errors can be targeted.
-- **Spaced review** follows successive relearning: unassisted recall lengthens the interval, partial recall steps it back, and forgetting restarts it.
+- **Help is recorded by the server.** Hints go through `chiron_hint_record` on a ladder (L0 nudge to L4 bottom-out), and an attempt's assistance label is derived from them; a declared label can only raise it. A revealed answer makes a review "forgot".
+- **Calibration**: the learner's confidence, given before feedback, is compared with results (Brier score, calibration curve). A confident error must name the misconception, and a follow-up on it is scheduled.
+- **Spaced review** uses FSRS-6 memory states with successive relearning: a new or lapsed unit needs three correct retrievals spaced within a session before it is scheduled across days. Only first tries update the schedule.
+- **Mastery** also requires success on an unseen variant of a vetted item; agent-written items start unvetted.
+- **The planner** (`chiron_plan`, horizon `next`, `today` or `week`) orders due reviews, drills, open work and new material within a time budget, interleaves look-alike competencies once each is known, defers new material when the success rate is low or the backlog is high, and gives the rule and reason behind every entry.
 - Every suggested next step comes with its rationale: diagnose, fix misconceptions, prerequisites, worked example, fade the scaffold, drop hints, delayed retrieval, transfer, corroborate.
+
+Main tools: `chiron_goal_set`, `chiron_session_start` / `chiron_session_end`, `chiron_plan`, `chiron_hint_record`, `chiron_attempt_record` / `chiron_attempt_supersede`, `chiron_assessment_record`, `chiron_review_record`, `chiron_item_upsert` / `chiron_item_check` / `chiron_practice_set`, `chiron_activity_close`, `chiron_progress` (views `competencies`, `calibration`, `scheduler`, `timeline`), `chiron_resume` and `chiron_export` (markdown or ndjson). `chiron_review_queue` and `chiron_export_summary` remain for older clients and are deprecated. CLI shortcuts: `next`, `today`, `week`, `start`, `stop`, `quiz`, `events`. Existing `.chiron/` projects are read as they are; older records are migrated on read.
 
 ## Safety
 
