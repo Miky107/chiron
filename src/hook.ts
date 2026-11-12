@@ -1,4 +1,4 @@
-import { resolveProject, type Runtime } from "./storage/project.js";
+import { findProjectUp, resolveProject, type Runtime } from "./storage/project.js";
 import { resume } from "./storage/resume.js";
 
 // SessionStart hook (design §17.5): at most two factual lines about the default project, nothing when no
@@ -7,7 +7,10 @@ import { resume } from "./storage/resume.js";
 const BUDGET_MS = 1500;
 
 export async function sessionStartLines(rt: Runtime): Promise<string[]> {
-  const project = await resolveProject(rt, {}, { discover: true });
+  // The project of the folder the session opened in comes before the registry default: a learner in their calculus
+  // folder must not be told about the default project (QA round 1). CHIRON_PROJECT_ROOT still wins when set.
+  const local = rt.env["CHIRON_PROJECT_ROOT"] ? undefined : await findProjectUp(rt.cwd);
+  const project = local ?? (await resolveProject(rt, {}, { discover: true }));
   const r = await resume({ rt, project });
   const s = r.since_last;
   const parts: string[] = [];

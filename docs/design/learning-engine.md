@@ -1174,7 +1174,8 @@ Each description is 200–400 characters. It leads with the trigger, quotes lite
 
 There is one `SessionStart` hook: `node ${CLAUDE_PLUGIN_ROOT}/cli/chiron.js hook session-start`.
 
-- If a default project resolves, it prints at most two factual lines, for example:
+- The project is `CHIRON_PROJECT_ROOT` when set, else the one containing the session's folder (searched upward), else the registry default.
+- If a project resolves, it prints at most two factual lines, for example:
 
   > Study: 7 reviews due (≈12 min). Goal 'linear-algebra-exam' in 9 days. Last session 3 days ago.
 

@@ -86,6 +86,22 @@ describe("doctor and hook", () => {
     expect(ctx).not.toMatch(/streak|missed|!/i);
     expect(fs.readdirSync(path.join(dir, ".chiron"), { recursive: true }).length).toBe(before);
   });
+  it("the hook reports the project of the current folder before the registry default", async () => {
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hook-default-"));
+    const cfg2 = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hook-cfg-"));
+    const env = { PATH: process.env.PATH, CHIRON_CONFIG_DIR: cfg2 };
+    const sh = (args: string[], cwd: string) => new Promise<string>((res) => {
+      const p = spawn(process.execPath, [cli, ...args], { cwd, env });
+      let o = "";
+      p.stdout.on("data", (c) => (o += c));
+      p.on("close", () => res(o));
+    });
+    await sh(["init", ".", "--name", "Default", "--objective", "o"], other);
+    await sh(["project-register", "--json", JSON.stringify({ project_root: other, alias: "dflt", default: true })], other);
+    expect(JSON.parse(await sh(["hook", "session-start"], dir)).hookSpecificOutput.additionalContext).toMatch(/^Study \(P\): /);
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hook-none-"));
+    expect(JSON.parse(await sh(["hook", "session-start"], empty)).hookSpecificOutput.additionalContext).toMatch(/^Study \(Default\): /);
+  });
   it("the hook says nothing outside a project and still exits 0", async () => {
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-nohook-"));
     const p = spawn(process.execPath, [cli, "hook", "session-start"], { cwd: empty, env: { PATH: process.env.PATH, CHIRON_CONFIG_DIR: cfg } });
