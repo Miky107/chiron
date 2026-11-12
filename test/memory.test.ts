@@ -158,4 +158,26 @@ describe("success band", () => {
     expect(band(trials.slice(0, 4)).state).toBe("unknown");
     expect(band(trials)).toMatchObject({ state: "low", n: 6, first_try_success: 0.5 });
   });
+  // G3: a calibrated scheduler at retention r produces about r success, which must read as in band, not too easy.
+  const firsts = (n: number, correct: number) => {
+    const reviews = Array.from({ length: n }, (_, i) => rev(at(i), i < correct ? "recalled" : "forgot"));
+    const d = study({ reviews });
+    const trials = trialsOf(d);
+    memoryStates(d, { now: now(n) }, trials);
+    return trials;
+  };
+  it("centres on the retention target: 90% success at r 0.9 is in band", () => {
+    expect(band(firsts(20, 18), 0.9)).toMatchObject({ state: "in_band", target: 0.9 });
+    expect(band(firsts(20, 19), 0.9).state).toBe("in_band");
+  });
+  it("calls work too easy only when the lower confidence bound clears the target, over at least 20 first tries", () => {
+    expect(band(firsts(20, 20), 0.9).state).toBe("high");
+    expect(band(firsts(19, 19), 0.9).state).toBe("in_band");
+    expect(band(firsts(20, 19), 0.8).state).toBe("high");
+  });
+  it("is low below the target minus 0.15", () => {
+    expect(band(firsts(20, 15), 0.9).state).toBe("in_band");
+    expect(band(firsts(20, 14), 0.9).state).toBe("low");
+    expect(band(firsts(20, 14), 0.8).state).toBe("in_band");
+  });
 });

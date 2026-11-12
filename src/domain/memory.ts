@@ -311,13 +311,28 @@ export function statesAt(states: ReadonlyMap<string, MemoryState>, now: Date, mo
   return out;
 }
 
-/** First-try success rate over the last `n` counted trials (the success band, §7.6). */
-export function band(trials: Trial[], n = 20): { first_try_success: number | null; n: number; state: "low" | "in_band" | "high" | "unknown" } {
+export type BandState = "low" | "in_band" | "high" | "unknown";
+export interface Band { first_try_success: number | null; n: number; target: number; state: BandState }
+/** Lower bound of the Wilson score interval (z = 1, about 84% one-sided) for `k` successes in `n`. */
+const wilsonLow = (k: number, n: number, z = 1): number => {
+  const p = k / n, z2 = z * z;
+  return (p + z2 / (2 * n) - z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / (1 + z2 / n);
+};
+/**
+ * First-try success rate over the last `n` counted trials (the success band, §7.6), centred on the retention target:
+ * a scheduler aiming at retention r produces about r success, so that is in band. `high` needs at least 20 first tries,
+ * a rate above r + 0.05 and a Wilson lower bound above r; `low` is below r − 0.15 (from 5 first tries).
+ */
+export function band(trials: Trial[], target = DEFAULT_RETENTION, n = 20): Band {
   const firsts = trials.filter((t) => t.counted && t.unit === t.competency).slice(-n);
-  if (firsts.length < 5) return { first_try_success: firsts.length ? firsts.filter((t) => t.correct).length / firsts.length : null, n: firsts.length, state: "unknown" };
-  const rate = firsts.filter((t) => t.correct).length / firsts.length;
-  return { first_try_success: Math.round(rate * 100) / 100, n: firsts.length, state: rate < 0.7 ? "low" : rate > 0.85 ? "high" : "in_band" };
+  const k = firsts.filter((t) => t.correct).length;
+  if (firsts.length < 5) return { first_try_success: firsts.length ? k / firsts.length : null, n: firsts.length, target, state: "unknown" };
+  const rate = k / firsts.length;
+  const high = firsts.length >= 20 && rate > target + 0.05 && wilsonLow(k, firsts.length) > target;
+  return { first_try_success: Math.round(rate * 100) / 100, n: firsts.length, target, state: rate < target - 0.15 ? "low" : high ? "high" : "in_band" };
 }
+/** The retention target the band is centred on: the highest among the given goals (default 0.9). */
+export const bandTarget = (goals: Goal[]): number => (goals.length ? Math.max(...goals.map((g) => g.desired_retention)) : DEFAULT_RETENTION);
 
 /** The due units at `now`, most urgent first. */
 export function dueUnits(states: Map<string, MemoryState>, now: Date): MemoryState[] {

@@ -1,7 +1,7 @@
 import { pendingFollowups } from "./calibration.js";
 import { compsOf, DAY, effective } from "./evidence.js";
 import { confusableGroups, interleave } from "./interleave.js";
-import { activeGoals, band, memoryStates, studyDay, trialsOf, type MemoryState, type StudyData, type Trial } from "./memory.js";
+import { activeGoals, band, bandTarget, memoryStates, studyDay, trialsOf, type MemoryState, type StudyData, type Trial } from "./memory.js";
 import { progress, type CompetencyProgress } from "./progress.js";
 import { ITEM_MINUTES, type Competency, type Goal, type Item } from "./schema.js";
 
@@ -162,7 +162,7 @@ function context(d: StudyData, o: PlanOpts, pre?: Precomputed): Ctx {
 /** Plan the next step, today's session, or a week forecast (§7). Pure: same data and `now`, same plan. */
 export function plan(d: StudyData, o: PlanOpts, pre?: Precomputed): Plan {
   const c = context(d, o, pre);
-  const b = band(c.trials);
+  const b = band(c.trials, bandTarget(c.goals));
   const budget = o.budget_min ?? (c.goals.length ? Math.min(...c.goals.map((g) => g.daily_budget_min)) : DEFAULT_BUDGET);
   const { list, deferred } = candidates(c, o.session_id);
   const notes: string[] = [];
@@ -173,7 +173,7 @@ export function plan(d: StudyData, o: PlanOpts, pre?: Precomputed): Plan {
     if (!pick.length) notes.push("nothing is due and no goal names new material; set a goal with goal_set or add competencies");
     return { ...base, est_min: pick[0]?.est_min ?? 0, blocks: pick.length ? [{ kind: "next", entries: pick.slice(0, 1) }, ...(pick.length > 1 ? [{ kind: "alternatives", entries: pick.slice(1) }] : [])] : [], deferred, notes };
   }
-  if (o.horizon === "week") return { ...week(c, list, deferred, budget, b.state), deferred };
+  if (o.horizon === "week") return { ...week(c, list, deferred, budget, b), deferred };
   return today(c, list, deferred, budget, b, notes);
 }
 
@@ -187,8 +187,9 @@ const coverageNote = (started: number, budget: number, cap: number): string =>
 function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferred[], budget: number, b: ReturnType<typeof band>, notes: string[]): Plan {
   const low = b.state === "low";
   const cap = low ? Math.round(budget * 0.7) : budget;
-  if (low) notes.push(`first-try success is ${Math.round((b.first_try_success ?? 0) * 100)}% over the last ${b.n}: below the 70-85% band, so new material pauses, problems get more scaffolding and the plan uses 70% of the budget`);
-  if (b.state === "high") notes.push("first-try success is above 85%: items may be too easy; prefer far-transfer variants or longer gaps");
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  if (low) notes.push(`first-try success is ${pct(b.first_try_success ?? 0)} over the last ${b.n}: below ${pct(b.target - 0.15)} (the ${pct(b.target)} retention target minus 15 points), so new material pauses, problems get more scaffolding and the plan uses 70% of the budget`);
+  if (b.state === "high") notes.push(`first-try success is ${pct(b.first_try_success ?? 0)} over the last ${b.n}, clearly above the ${pct(b.target)} retention target: items may be too easy; prefer harder variants, far-transfer items or a full problem before the worked example`);
   const reviews = list.filter((e) => e.rule === "requeue" || e.rule === "hypercorrect" || e.rule === "due_review");
   const backlog = reviews.reduce((s, e) => s + e.est_min, 0);
   const firsts = c.trials.filter((t) => t.counted).slice(-20);
@@ -210,7 +211,7 @@ function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferre
   const groups = confusableGroups(c.comps, c.d.reviews);
   const over = `does not fit today's ${cap} min${low ? ` (70% of ${budget})` : ""} budget`;
   const cause = (why: DeferReason, e: Entry): string => {
-    if (why === "band") return low ? "first-try success is below the 70-85% band, so new material pauses" : "first-try success over the last 20 first tries is below 65%, so new material pauses";
+    if (why === "band") return low ? `first-try success is below ${pct(b.target - 0.15)} (the retention target minus 15 points), so new material pauses` : "first-try success over the last 20 first tries is below 65%, so new material pauses";
     if (why === "backlog" && e.rule === "new") return `due reviews (${round1(backlog)} min) exceed today's ${budget} min budget, so new material waits`;
     if (why === "budget" && e.rule === "new" && full) return "the two days before the target date cannot retrieve another started unit";
     const look = [...(groups.get(e.target) ?? [])].filter((x) => x !== e.target);
@@ -265,7 +266,7 @@ function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferre
 
 const WEEKDAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 /** A forecast, not a commitment (§7.8): due reviews land on study days; new material fills what is left, never in the last 2 days before the target. */
-function week(c: Ctx, list: Entry[], deferred: Deferred[], budget: number, bandState: string): Omit<Plan, "deferred"> {
+function week(c: Ctx, list: Entry[], deferred: Deferred[], budget: number, b: ReturnType<typeof band>): Omit<Plan, "deferred"> {
   const studyDays = new Set<string>(c.goals.flatMap((g) => g.study_days ?? []));
   // Weekdays of the learner's study day (settings.timezone), not of UTC.
   const isStudy = (t: number) => !studyDays.size || studyDays.has(WEEKDAY[new Date(`${studyDay(t, c.d.settings)}T00:00:00Z`).getUTCDay()]!);
@@ -303,7 +304,7 @@ function week(c: Ctx, list: Entry[], deferred: Deferred[], budget: number, bandS
       why.push(day.reviews ? `${day.reviews} review(s) due by then${carry ? `, ${carry} more carried over the budget` : ""}` : "no reviews due");
       const nearTarget = c.target !== undefined && c.target - t <= 2 * DAY && c.target > t;
       if (nearTarget) { day.note = "retrieval only: the target date is close"; why.push("no new material: the target date is within two days"); }
-      else if (bandState === "low") why.push("no new material: first-try success is below the 70-85% band");
+      else if (b.state === "low") why.push("no new material: first-try success is below the band (the retention target minus 15 points)");
       else {
         const beforeTarget = c.target !== undefined && t < c.target;
         while (queue.length && day.est_min + NEW_MIN + OPENING_MIN <= budget) {
@@ -327,5 +328,5 @@ function week(c: Ctx, list: Entry[], deferred: Deferred[], budget: number, bandS
   const notes = ["forecast: assumes every review succeeds and each new unit is learned the day it is introduced; the real plan is recomputed each day"];
   if (blocked.length) notes.push(`${blocked.length} unit(s) still wait for prerequisites at the end of the week: ${blocked.slice(0, 5).join(", ")}`);
   if (gated) notes.push(coverageNote(started, budget, windowCap));
-  return { now: c.now.toISOString(), horizon: "week", budget_min: budget, est_min: est, blocks: [], days, band: band(c.trials), notes };
+  return { now: c.now.toISOString(), horizon: "week", budget_min: budget, est_min: est, blocks: [], days, band: b, notes };
 }

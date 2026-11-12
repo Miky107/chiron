@@ -1,6 +1,6 @@
 import { calibrationReport, pendingFollowups } from "../domain/calibration.js";
 import { compsOf, effective } from "../domain/evidence.js";
-import { activeGoals, band } from "../domain/memory.js";
+import { activeGoals, band, bandTarget } from "../domain/memory.js";
 import { progress as progressOf } from "../domain/progress.js";
 import { timeline } from "../domain/timeline.js";
 import { viewArtifact } from "./artifacts.js";
@@ -37,7 +37,7 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
     }));
     units.sort((a, b) => (a.due_at ?? "~").localeCompare(b.due_at ?? "~") || a.unit.localeCompare(b.unit));
     const shown = units.slice(0, i.limit ?? SCHEDULER_ROWS);
-    return { ...head, band: band(trials), units: shown, ...(shown.length < units.length ? { units_total: units.length } : {}) };
+    return { ...head, band: band(trials, bandTarget(activeGoals(d.goals))), units: shown, ...(shown.length < units.length ? { units_total: units.length } : {}) };
   }
   if (i.view === "timeline") {
     const evs = [

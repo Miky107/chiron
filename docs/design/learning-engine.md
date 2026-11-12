@@ -447,10 +447,10 @@ Expertise chooses the scaffold of `ladder` and `new` candidates (digest §9).
 
 ### 7.6 Success band
 
-The planner tracks the first-try success rate over the last 20 review trials, per goal.
+The planner tracks the first-try success rate over the last 20 review trials, per goal. The band is centred on the goal's `desired_retention` r (the highest among the goals in scope; 0.9 without a goal): a calibrated FSRS aiming at r produces about r first-try success, so that rate is in band, not "too easy".
 
-- **Above 0.85:** prefer `far` and `near` variants, drop one scaffold level, and suggest a harder transfer item. Desired retention is not changed silently.
-- **Below 0.70:**
+- **Too easy (`high`):** at least 20 first tries, a rate above r + 0.05, and the lower bound of the Wilson interval (z = 1) above r. At r = 0.9 only 20 of 20 qualifies; at r = 0.8, 19 of 20 does. Prefer harder `far` and `near` variants, drop one scaffold level, and suggest a harder transfer item. The note never advises longer gaps: intervals belong to the scheduler and are often capped by the target date. Desired retention is not changed silently.
+- **Too hard (`low`):** below r − 0.15 (0.75 at r = 0.9), from 5 first tries.
   - Add scaffolding: completion items, or a worked example for the failing competency.
   - Pause `new`.
   - Shrink the next day's plan to 70% of the budget.
@@ -1028,7 +1028,7 @@ chiron_plan: {
               entries: { rule, target, item_id?, activity_id?, prompt_preview?, est_min, reason, evidence: string[] }[] }[],
     deferred: { rule, target, deferred_reason, reason }[],
     days?: { date, est_min, entries: {...}[] }[],         // week only
-    band: { first_try_success: number | null, n: number, state: "low"|"in_band"|"high"|"unknown" },
+    band: { first_try_success: number | null, n: number, target: number, state: "low"|"in_band"|"high"|"unknown" },
     notes: string[],
   },
 }
