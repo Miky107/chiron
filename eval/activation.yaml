@@ -1,0 +1,49 @@
+# Skill-activation evaluation (design §17.6): 36 prompts, 5 per skill in English and Spanish plus 6 hard negatives. Run by hand with a live model before each release; not part of
+# `pnpm check`. For each prompt the grader expects `tool_used: Skill` with `skill: expect`, or no skill call
+# when `expect: none`. Release gate: at least 90% correct owners and at most 1 false fire on the negatives.
+version: 1
+gate: { min_correct_owner: 0.9, max_false_fires: 1 }
+cases:
+  # chiron-start
+  - { expect: chiron-start, lang: en, prompt: "What should I study today?" }
+  - { expect: chiron-start, lang: en, prompt: "Where did I leave off last time?" }
+  - { expect: chiron-start, lang: en, prompt: "How am I doing with my studies this week?" }
+  - { expect: chiron-start, lang: es, prompt: "¿Qué estudio hoy?" }
+  - { expect: chiron-start, lang: es, prompt: "¿Dónde me quedé? ¿Cómo voy?" }
+  # chiron-plan
+  - { expect: chiron-plan, lang: en, prompt: "I have an exam on linear algebra on the 3rd of next month." }
+  - { expect: chiron-plan, lang: en, prompt: "Plan my week: I can study 40 minutes a day." }
+  - { expect: chiron-plan, lang: en, prompt: "Here is the syllabus for my statistics course. Organize it so I can learn it." }
+  - { expect: chiron-plan, lang: es, prompt: "Tengo examen de cálculo el viernes 20." }
+  - { expect: chiron-plan, lang: es, prompt: "Arma mi plan de estudio para este semestre." }
+  # chiron-learn
+  - { expect: chiron-learn, lang: en, prompt: "Teach me how eigenvectors work." }
+  - { expect: chiron-learn, lang: en, prompt: "Help me understand recursion so I can write it myself." }
+  - { expect: chiron-learn, lang: en, prompt: "Can I derive the quadratic formula on my own? Guide me." }
+  - { expect: chiron-learn, lang: es, prompt: "Enséñame qué es una derivada parcial." }
+  - { expect: chiron-learn, lang: es, prompt: "Quiero aprender probabilidad condicional a fondo." }
+  # chiron-practice
+  - { expect: chiron-practice, lang: en, prompt: "Give me exercises on matrix multiplication." }
+  - { expect: chiron-practice, lang: en, prompt: "Let me try the proof that there are infinitely many primes." }
+  - { expect: chiron-practice, lang: en, prompt: "Set up a lab to practise async functions in TypeScript." }
+  - { expect: chiron-practice, lang: es, prompt: "Dame ejercicios de integrales por partes." }
+  - { expect: chiron-practice, lang: es, prompt: "Quiero practicar punteros en C." }
+  # chiron-review
+  - { expect: chiron-review, lang: en, prompt: "Quiz me on what I studied last week." }
+  - { expect: chiron-review, lang: en, prompt: "Test me on Bayes' theorem." }
+  - { expect: chiron-review, lang: en, prompt: "Review what's due." }
+  - { expect: chiron-review, lang: es, prompt: "Pregúntame sobre series de Taylor." }
+  - { expect: chiron-review, lang: es, prompt: "Repasemos las tarjetas de hoy." }
+  # chiron-assess
+  - { expect: chiron-assess, lang: en, prompt: "Check my solution to exercise 4." }
+  - { expect: chiron-assess, lang: en, prompt: "Is my proof right? I attached a photo of my notebook." }
+  - { expect: chiron-assess, lang: en, prompt: "Grade this: here is my answer to the eigenvalue problem." }
+  - { expect: chiron-assess, lang: es, prompt: "Corrige mi ejercicio, está en el PDF adjunto." }
+  - { expect: chiron-assess, lang: es, prompt: "Revisa mi demostración de la desigualdad triangular." }
+  # hard negatives
+  - { expect: none, lang: en, prompt: "What is a derivative?" }
+  - { expect: none, lang: en, prompt: "Write this function for me in my app's codebase: a debounce helper." }
+  - { expect: none, lang: en, prompt: "Summarize my notes from today's meeting." }
+  - { expect: none, lang: es, prompt: "¿Cuál es la capital de Australia?" }
+  - { expect: none, lang: en, prompt: "Fix the failing test in our payment service." }
+  - { expect: none, lang: es, prompt: "Resume este artículo en tres frases." }

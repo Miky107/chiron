@@ -7,6 +7,7 @@ import AjvMod from "ajv/dist/2020.js";
 type AjvCtor = new (o: object) => { compile(s: object): ((d: unknown) => boolean) & { errors?: unknown } };
 const Ajv = ((AjvMod as unknown as { default?: AjvCtor }).default ?? AjvMod) as unknown as AjvCtor;
 import { describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
 
 const rd = (p: string) => JSON.parse(fs.readFileSync(p, "utf8"));
 const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
@@ -87,6 +88,12 @@ describe("packaging", () => {
     const h = rd("hooks/hooks.json").hooks;
     expect(Object.keys(h)).toEqual(["SessionStart"]);
     expect(h.SessionStart[0].hooks[0].command).toBe("node ${CLAUDE_PLUGIN_ROOT}/cli/chiron.js hook session-start");
+  });
+  it("activation eval covers every skill and the hard negatives", () => {
+    const cases = (parseYaml(fs.readFileSync("eval/activation.yaml", "utf8")) as { cases: { expect: string; prompt: string }[] }).cases;
+    expect(cases).toHaveLength(36);
+    for (const d of [...SKILLS, "none"]) expect(cases.filter((c) => c.expect === d).length, d).toBeGreaterThanOrEqual(5);
+    expect(cases.filter((c) => c.expect === "none")).toHaveLength(6);
   });
   it("onboarding points at the plan skill", () => {
     expect(rd("plugin.json").extensions["com.openai"].onboardingSkill).toBe("./skills/chiron-plan/SKILL.md");

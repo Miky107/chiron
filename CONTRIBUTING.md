@@ -38,7 +38,7 @@ Bump the version in `package.json`, `plugin.json` and `.claude-plugin/plugin.jso
 ## Layout
 
 - `src/`: domain rules, storage, tools registry, MCP server, CLI.
-- `skills/`, `agents/`: plugin content. `assets/`: icon.
+- `skills/`, `agents/`, `hooks/`: plugin content. The tutor contract and CLI fallback live once in `skills/_shared/`; edit them there and run `pnpm skills` to copy them into every `SKILL.md` (the release refuses stale copies). `eval/activation.yaml`: skill-activation prompts, run by hand with a live model. `assets/`: icon.
 - `marketplace/`: catalog templates copied into the build.
 - `scripts/`: build, release assembly, smoke, release and size checks.
 - `docs/`: the evidence behind the rules.

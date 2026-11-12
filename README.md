@@ -51,6 +51,12 @@ Chiron records what you actually did, with what help, and what the evidence supp
 
 > What is due for review, and what should I rediscover?
 
+> Set up a lab to practise list comprehensions in Python.
+
+> Help me learn the proof that √2 is irrational.
+
+> Check my handwritten solution (attached PDF).
+
 ## Getting started
 
 ### Claude Code
@@ -83,8 +89,9 @@ Build with `pnpm install && pnpm build`, then run `node server/main.js` as a std
 | --- | --- |
 | MCP server (`server/`) | The tools that read and write `.chiron/`. |
 | CLI (`cli/chiron.js`) | The same tools for agents without MCP. |
-| Skills | `chiron-tutor` (shared principles), `chiron-setup`, `chiron-start`, `chiron-study`, `chiron-practice`, `chiron-assess`, `chiron-review`, `chiron-rediscover`. |
-| Agent | A read-only `assessor` for Claude Code. |
+| Skills | `chiron-start` (resume and route), `chiron-plan` (setup, goals, weekly plan), `chiron-learn` (new concepts), `chiron-practice` (exercises, code labs, proofs), `chiron-review` (quizzes and due reviews), `chiron-assess` (checking work, including PDFs and photos). Each embeds the same tutor contract (`skills/_shared/tutor-contract.md`) and a CLI fallback. |
+| Agents | A read-only `assessor` (fresh-pass assessment) and an optional `item-author` (writes and verifies practice items). Hosts without subagents follow the same steps inline. |
+| Hook | `SessionStart` prints at most two factual lines (reviews due, nearest goal, days since last study) when a default project resolves, and nothing otherwise. |
 | Docs | [`docs/LEARNING_SCIENCE.md`](docs/LEARNING_SCIENCE.md), the evidence behind each rule. |
 
 ## How it stores data
@@ -116,7 +123,7 @@ The CLI is built for AI agents, not people at a terminal. It never prompts. It r
 
 Project selection: CLI `--project <path|alias>`, otherwise nearest `.chiron/project.yaml` upward. The MCP server never uses its own working directory: every call needs `project_root` or a registered alias (`chiron project-register`, reversible).
 
-Skills: `chiron-tutor` (shared tutoring principles), `chiron-setup`, `chiron-start`, `chiron-study`, `chiron-practice`, `chiron-assess`, `chiron-review`, `chiron-rediscover`. Claude Code also gets a read-only `assessor` agent.
+`chiron doctor` checks the install (Node version, plugin bundle, registry, project permissions, `.gitattributes`, snapshot size) and exits 1 on a failure. `chiron hook session-start` is what the session hook runs. Both bundles refuse to start on Node older than 22.
 
 ## How it decides what you have learned
 
@@ -131,9 +138,13 @@ Chiron's rules follow the learning-science evidence summarised in [`docs/LEARNIN
 - **Spaced review** uses FSRS-6 memory states with successive relearning: a new or lapsed unit needs three correct retrievals spaced within a session before it is scheduled across days. Only first tries update the schedule.
 - **Mastery** also requires success on an unseen variant of a vetted item; agent-written items start unvetted.
 - **The planner** (`chiron_plan`, horizon `next`, `today` or `week`) orders due reviews, drills, open work and new material within a time budget, interleaves look-alike competencies once each is known, defers new material when the success rate is low or the backlog is high, and gives the rule and reason behind every entry.
+- **Code labs** (`chiron_lab_create`) put the learner files in their own folder, keep hidden tests and the reference under `.chiron/labs`, detect the toolchain and return the test command. Chiron never runs it; the learner does, and the real result is recorded as a check.
+- **Proofs** (`chiron_proof_ladder`) become a chain of sessions: explain a worked proof line by line, rebuild it from a faded skeleton, produce it whole, then find the flaw in a broken variant.
+- **PDF and handwritten work** (`chiron_evidence_add`) is pinned by hash with a transcription, its fidelity and the regions that could not be read; unreadable work is inconclusive, never a wrong answer.
+- **Honest progress.** `chiron_progress` with `view: "timeline"` shows week-by-week windows with deltas against the previous week, and `chiron_resume` reports time since the last study, due reviews and interrupted sessions. No scores and no streaks.
 - Every suggested next step comes with its rationale: diagnose, fix misconceptions, prerequisites, worked example, fade the scaffold, drop hints, delayed retrieval, transfer, corroborate.
 
-Main tools: `chiron_goal_set`, `chiron_session_start` / `chiron_session_end`, `chiron_plan`, `chiron_hint_record`, `chiron_attempt_record` / `chiron_attempt_supersede`, `chiron_assessment_record`, `chiron_review_record`, `chiron_item_upsert` / `chiron_item_check` / `chiron_practice_set`, `chiron_activity_close`, `chiron_progress` (views `competencies`, `calibration`, `scheduler`, `timeline`), `chiron_resume` and `chiron_export` (markdown or ndjson). `chiron_review_queue` and `chiron_export_summary` remain for older clients and are deprecated. CLI shortcuts: `next`, `today`, `week`, `start`, `stop`, `quiz`, `events`. Existing `.chiron/` projects are read as they are; older records are migrated on read.
+Main tools: `chiron_goal_set`, `chiron_session_start` / `chiron_session_end`, `chiron_plan`, `chiron_hint_record`, `chiron_attempt_record` / `chiron_attempt_supersede`, `chiron_assessment_record`, `chiron_review_record`, `chiron_item_upsert` / `chiron_item_check` / `chiron_practice_set`, `chiron_lab_create` / `chiron_lab_get`, `chiron_proof_ladder`, `chiron_evidence_add`, `chiron_competency_upsert` (one or a batch, with `dry_run`), `chiron_activity_close`, `chiron_progress` (views `competencies`, `calibration`, `scheduler`, `timeline`), `chiron_resume` and `chiron_export` (markdown or ndjson). `chiron_review_queue` and `chiron_export_summary` remain for older clients and are deprecated. CLI shortcuts: `next`, `today`, `week`, `start`, `stop`, `quiz`, `timeline`, `events`. Existing `.chiron/` projects are read as they are; older records are migrated on read.
 
 ## Safety
 
@@ -151,7 +162,9 @@ Source landmarks: `src/domain/` (rules), `src/storage/` (YAML store), `src/tools
 
 ## Limitations
 
-- `${PLUGIN_ROOT}` expansion in `mcp.json` follows the Agent Plugins spec; Codex's handling of it is not documented and was not exercised here.
+- `${PLUGIN_ROOT}` expansion in `mcp.json` follows the Agent Plugins spec; Codex's handling of it is not documented and was not exercised here. Codex also has no session hook, so it gets no start-of-session lines.
+- `chiron doctor` does not start the MCP server; the stdio handshake is covered by `pnpm smoke`.
+- Skill activation is measured with `eval/activation.yaml`, which needs a live model and is run by hand before a release.
 - YAML comments are preserved only in `competencies.yaml`; other records are machine-written.
 - Locks are advisory files; they protect cooperating Chiron processes, not other editors.
 - Chiron judges nothing by itself: assessments are written by the host model or a human, and Chiron only enforces that they are honest and consistent.
