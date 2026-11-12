@@ -10,6 +10,7 @@ import {
   reviewFromV1, reviewSchema, reviewV1Schema, sessionEndSchema, sessionSchema,
 } from "../domain/schema.js";
 import { createTextExclusive, ensureDir, resolveInside } from "./fsafe.js";
+import { indexFor, type RecordIndex } from "./index-cache.js";
 import type { Project, Runtime } from "./project.js";
 import { readYamlFile, stringifyYaml } from "./yaml.js";
 
@@ -99,26 +100,38 @@ export async function persist<K extends Kind>(ctx: Ctx, kind: K, rec: RecordOf<K
   return back;
 }
 
-/** Read every record of a kind. Bad files become problems, never exceptions: one corrupt file must not hide the rest. */
-export async function listKind<K extends Kind>(ctx: Ctx, kind: K): Promise<{ records: RecordOf<K>[]; problems: Problem[] }> {
+/**
+ * Read every record of a kind. Bad files become problems, never exceptions: one corrupt file must not hide the rest.
+ * Parsed YAML comes from the record index (§15.2) when a file is unchanged; validation always runs. Pass `idx` to
+ * share one index across several kinds and flush it once; without it the index is flushed here.
+ */
+export async function listKind<K extends Kind>(ctx: Ctx, kind: K, idx?: RecordIndex): Promise<{ records: RecordOf<K>[]; problems: Problem[] }> {
   const k = KINDS[kind];
-  const dir = await resolveInside(ctx.project.root, `${CHIRON_DIR}/${k.dir}`);
+  const dirRel = `${CHIRON_DIR}/${k.dir}`;
+  const dir = await resolveInside(ctx.project.root, dirRel);
   const records: RecordOf<K>[] = [];
   const problems: Problem[] = [];
   let names: string[] = [];
   try { names = (await fs.readdir(dir)).filter((n) => n.endsWith(".yaml")).sort(); } catch { return { records, problems }; }
-  for (const n of names) {
-    const expect = fileId(kind, n);
-    if (expect === undefined) continue;
-    const rel = `${CHIRON_DIR}/${k.dir}/${n}`;
+  const index = idx ?? (await indexFor(ctx.project.root));
+  index.prune(dirRel, names);
+  const files = names.flatMap((n) => { const expect = fileId(kind, n); return expect === undefined ? [] : [{ n, expect }]; });
+  const results = await Promise.all(files.map(async ({ n, expect }) => {
+    const rel = `${dirRel}/${n}`;
     try {
-      const rec = decode(kind, await readYamlFile(path.join(dir, n), rel), rel) as Record<string, unknown>;
+      const rec = decode(kind, await index.read(path.join(dir, n), rel), rel) as Record<string, unknown>;
       if (ownerId(kind, rec) !== expect) throw new ChironError("CORRUPT_RECORD", `${rel}: id ${ownerId(kind, rec)} does not match the file name`);
       if (rec["project_id"] !== ctx.project.meta.id) throw new ChironError("CORRUPT_RECORD", `${rel}: belongs to another project (${String(rec["project_id"])})`);
-      records.push(rec as RecordOf<K>);
+      return { rec: rec as RecordOf<K> };
     } catch (e) {
-      problems.push({ file: rel, code: e instanceof ChironError ? e.code : "IO_ERROR", message: e instanceof Error ? e.message : String(e) });
+      return { problem: { file: rel, code: e instanceof ChironError ? e.code : "IO_ERROR", message: e instanceof Error ? e.message : String(e) } };
     }
+  }));
+  for (const r of results) {
+    if (r.rec) records.push(r.rec);
+    else if (r.problem) problems.push(r.problem);
   }
+  if (!idx) await index.flush();
   return { records, problems };
 }
+

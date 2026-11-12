@@ -2,6 +2,7 @@ import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { ChironError } from "./core/errors.js";
 import { CHIRON_DIR, VERSION } from "./core/version.js";
+import { INDEX_REL, inspectIndex } from "./storage/index-cache.js";
 import { configDirOf, readRegistry, resolveProject, type Project, type Runtime } from "./storage/project.js";
 import { TOOLS } from "./tools/registry.js";
 
@@ -78,14 +79,22 @@ async function projectChecks(p: Project): Promise<Check[]> {
   out.push(/^\*\.jsonl\s+merge=union\s*$/m.test(attrs)
     ? { name: "gitattributes", status: "pass", detail: "*.jsonl merge=union" }
     : { name: "gitattributes", status: "warn", detail: ".chiron/.gitattributes lacks '*.jsonl merge=union'", hint: "add that line so append-only logs merge cleanly when the project syncs through git" });
-  const cache = path.join(dir, "cache");
-  out.push({ name: "index_cache", status: "pass", detail: (await exists(cache)) ? `cache/ present (${Math.round((await dirBytes(cache)) / 1024)} KB, rebuildable)` : "no cache/ folder; records are read directly" });
+  out.push(await indexCheck(p.root));
   const max = p.meta.settings?.snapshot_max_total_mb ?? 200;
   const mb = (await dirBytes(path.join(dir, "snapshots"))) / 1_048_576;
   out.push(mb > max
     ? { name: "snapshots", status: "warn", detail: `snapshots use ${mb.toFixed(1)} MB, over the ${max} MB cap`, hint: "new snapshots return SNAPSHOT_LIMIT; raise snapshot_max_total_mb or archive old snapshots" }
     : { name: "snapshots", status: "pass", detail: `${mb.toFixed(1)} MB of ${max} MB` });
   return out;
+}
+
+async function indexCheck(root: string): Promise<Check> {
+  const ix = await inspectIndex(root);
+  const kb = Math.round(ix.bytes / 1024);
+  if (!ix.present) return { name: "index_cache", status: "pass", detail: "no record index yet; the next read builds it" };
+  if (!ix.valid) return { name: "index_cache", status: "warn", detail: `${INDEX_REL} is unreadable (${kb} KB)`, hint: "harmless: the next read rebuilds it from the YAML records; deleting it is also safe" };
+  if (ix.stale_version) return { name: "index_cache", status: "pass", detail: `index written by Chiron ${ix.stale_version}; the next read rebuilds it for ${VERSION}` };
+  return { name: "index_cache", status: "pass", detail: `${ix.entries} records indexed (${kb} KB, rebuildable)` };
 }
 
 /** Run every check. `pluginRoot` is the folder holding server/ and cli/. */

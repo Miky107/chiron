@@ -1,3 +1,4 @@
+import { indexFor } from "./index-cache.js";
 import { listKind, type Ctx, type Kind, type Problem, type RecordOf } from "./records.js";
 
 const at = (x: Record<string, unknown>): number =>
@@ -12,11 +13,16 @@ export type Loaded = { [K in Kind as `${K}s`]: RecordOf<K>[] } & {
 
 const ALL: Kind[] = ["activity", "attempt", "assessment", "review", "rediscovery", "goal", "session", "session_end", "item", "hint", "activity_close", "attempt_supersede", "lab", "evidence"];
 
-/** Read the record kinds an operation needs (all by default). Linear in the number of records, sorted by time. */
+/**
+ * Read the record kinds an operation needs (all by default), sorted by time. Linear in the number of records;
+ * unchanged files are served from the record index, which is flushed once per load.
+ */
 export async function loadState(ctx: Ctx, only: Kind[] = ALL): Promise<Loaded> {
   const kinds = new Set<Kind>(only);
   if (kinds.has("attempt")) kinds.add("attempt_supersede");
-  const lists = await Promise.all(ALL.map(async (k) => [k, kinds.has(k) ? await listKind(ctx, k) : { records: [], problems: [] }] as const));
+  const idx = await indexFor(ctx.project.root);
+  const lists = await Promise.all(ALL.map(async (k) => [k, kinds.has(k) ? await listKind(ctx, k, idx) : { records: [], problems: [] }] as const));
+  await idx.flush();
   const out = { problems: [] as Problem[] } as unknown as Record<string, unknown> & { problems: Problem[] };
   for (const [k, l] of lists) {
     out[`${k}s`] = byTime([...l.records]);
