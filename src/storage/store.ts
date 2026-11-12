@@ -18,6 +18,9 @@ import { createTextExclusive, atomicWriteText, resolveInside, withLock } from ".
 import { newId, PREFIX } from "./ids.js";
 import { audit, persist, type Ctx, type Kind, type Problem } from "./records.js";
 import { loadState } from "./load.js";
+import { attributionWarnings, checkResolved, deriveAttempt, deriveReview, reviewResult } from "./derive.js";
+import { loadStudy } from "./study.js";
+import { planNext, progressView, type ProgressView } from "./views.js";
 import type { Project, Runtime } from "./project.js";
 import { readYamlFile, stringifyYaml, validateRecord } from "./yaml.js";
 
@@ -113,23 +116,36 @@ export async function getActivity(ctx: Ctx, id: string) {
 }
 
 // ───────── attempts ─────────
-export interface AttemptInput extends Omit<Attempt, "schema" | "id" | "project_id" | "created_at" | "artifacts" | "status"> { artifacts: ArtifactSpec[] }
+export interface AttemptInput extends Omit<Attempt, "schema" | "id" | "project_id" | "created_at" | "artifacts" | "status" | "hint_max_rung" | "first_try"> {
+  artifacts: ArtifactSpec[]; hint_max_rung?: number | undefined; bottom_out?: boolean | undefined;
+}
 export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
   validateAttempt(i);
   notFuture(ctx, i.submitted_at, "submitted_at");
   notFuture(ctx, i.started_at, "started_at");
-  const d = await loadAll(ctx, ["activity", "attempt"]);
+  const d = await loadAll(ctx, ["activity", "attempt", "hint", "session", "item"]);
   need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
+  if (i.session_id) need(d.sessions.find((s) => s.id === i.session_id), `session ${i.session_id}`);
+  if (i.item_id) need(d.items.find((x) => x.id === i.item_id), `item ${i.item_id}`);
   if (i.client_ref) {
     const dup = d.attempts.find((a) => a.activity_id === i.activity_id && a.client_ref === i.client_ref);
-    if (dup) return { created: false, attempt: dup };
+    if (dup) return { created: false, attempt: dup, attempt_id: dup.id, assistance: { level: dup.assistance.level, derived_from_hints: dup.assistance.derived_from_hints }, hint_max_rung: dup.hint_max_rung, warnings: [] };
   }
+  const der = deriveAttempt(i, d.attempts, d.hints, ctx.project.meta.settings);
   const artifacts: ArtifactRef[] = [];
   for (const s of i.artifacts) artifacts.push(await captureArtifact(ctx.rt, ctx.project, s));
-  const { artifacts: _specs, ...rest } = i;
-  const rec: Attempt = { schema: SCHEMAS.attempt, id: newId(PREFIX.attempt, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), status: "submitted", artifacts, ...rest };
+  const { artifacts: _specs, bottom_out: _b, hint_max_rung: _r, ...rest } = i;
+  const rec: Attempt = {
+    schema: SCHEMAS.attempt, id: newId(PREFIX.attempt, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), status: "submitted", artifacts, ...rest,
+    assistance: { ...i.assistance, level: der.level, derived_from_hints: der.derived_from_hints }, hint_max_rung: der.rung, first_try: der.first_try,
+  };
   const saved = await persist(ctx, "attempt", rec);
-  return { created: true, attempt: saved, not_recoverable: artifacts.filter((a) => !a.snapshot && !a.git_commit).map((a) => a.path) };
+  const warnings = [...der.warnings];
+  if (!i.self_assessment?.confidence_pct && der.first_try) warnings.push("no confidence recorded: ask the learner how sure they are (0-100) before giving feedback");
+  return {
+    created: true, attempt: saved, attempt_id: saved.id, assistance: { level: der.level, derived_from_hints: der.derived_from_hints }, hint_max_rung: der.rung, first_try: der.first_try,
+    warnings, not_recoverable: artifacts.filter((a) => !a.snapshot && !a.git_commit).map((a) => a.path),
+  };
 }
 
 export async function getAttempt(ctx: Ctx, id: string) {
@@ -141,7 +157,7 @@ export async function getAttempt(ctx: Ctx, id: string) {
 // ───────── assessments (append-only) ─────────
 export interface AssessmentInput { activity_id: string; attempt_ids: string[]; supersedes?: string | undefined; artifacts?: ArtifactSpec[] | undefined; preserve?: boolean | undefined; body: AssessmentBody }
 export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
-  const d = await loadAll(ctx, ["activity", "attempt", "assessment"]);
+  const d = await loadAll(ctx, ["activity", "attempt", "assessment", "review"]);
   const activity = need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
   if (new Set(i.attempt_ids).size !== i.attempt_ids.length) throw new ChironError("INVALID_INPUT", "attempt_ids contains duplicates");
   const attempts = i.attempt_ids.map((id) => {
@@ -157,11 +173,8 @@ export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
     const missing = s.attempt_ids.filter((id) => !i.attempt_ids.includes(id));
     if (missing.length) throw new ChironError("INVALID_INPUT", `a revision must cover the attempts it replaces; missing ${missing.join(", ")}`);
   }
-  if (i.body.resolved_misconceptions.length) {
-    const known = new Set(effective(d.assessments).flatMap((a) => a.misconceptions.map((m) => m.tag)));
-    const unknown = i.body.resolved_misconceptions.filter((t) => !known.has(t));
-    if (unknown.length) throw new ChironError("RULE_VIOLATION", `resolved_misconceptions names tags never recorded: ${unknown.join(", ")}`, "Only a misconception recorded in an earlier assessment can be resolved; reuse its exact tag.");
-  }
+  checkResolved(i.body.resolved_misconceptions, activity, d.assessments, d.activities, d.reviews);
+  const warnings = attributionWarnings(i.body, activity);
   const assistance = worstAssistance(attempts.map((a) => a.assistance.level));
   validateAssessment(i.body, { assistance, activity });
 
@@ -186,32 +199,44 @@ export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
   };
   const saved = await persist(ctx, "assessment", rec);
   return {
-    created: true, assessment: saved, assistance_applied: assistance,
+    created: true, assessment: saved, assistance_applied: assistance, warnings,
     not_recoverable: artifacts.filter((a) => !a.snapshot && !a.git_commit).map((a) => a.path),
     ...(changed.length ? { note: "files differ from what the attempt recorded; this assessment is tied to the hashes listed in artifacts" } : {}),
   };
 }
 
 // ───────── reviews / rediscoveries ─────────
-export interface ReviewInput extends Omit<Review, "schema" | "id" | "project_id" | "created_at" | "artifacts"> { artifacts: ArtifactSpec[] }
+export interface ReviewInput extends Omit<Review, "schema" | "id" | "project_id" | "created_at" | "artifacts" | "hint_rung" | "easy_accepted"> {
+  artifacts: ArtifactSpec[]; hint_rung?: number | undefined; accept_easy?: boolean | undefined;
+}
 export async function recordReview(ctx: Ctx, i: ReviewInput) {
-  validateReview(i);
   notFuture(ctx, i.performed_at, "performed_at");
-  const [d, comps] = await Promise.all([loadAll(ctx, ["activity"]), readCompetencies(ctx)]);
+  const [d, comps] = await Promise.all([loadAll(ctx, ["activity", "review", "hint", "session", "item"]), readCompetencies(ctx)]);
   if (i.activity_id) {
     const a = need(d.activities.find((x) => x.id === i.activity_id), `activity ${i.activity_id}`);
     if (!compsOf(a).includes(i.competency)) throw new ChironError("INVALID_INPUT", `activity ${a.id} does not cover competency ${i.competency}`);
   }
   if (!comps[i.competency] && !d.activities.some((a) => compsOf(a).includes(i.competency))) {
-    throw new ChironError("NOT_FOUND", `unknown competency ${i.competency}`, "Review a competency that has been defined or practised; check chiron_review_queue for exact names.");
+    throw new ChironError("NOT_FOUND", `unknown competency ${i.competency}`, "Review a competency that has been defined or practised; check chiron_plan for exact names.");
   }
+  if (i.session_id) need(d.sessions.find((s) => s.id === i.session_id), `session ${i.session_id}`);
+  if (i.item_id) {
+    const it = need(d.items.find((x) => x.id === i.item_id), `item ${i.item_id}`);
+    if (it.competency !== i.competency) throw new ChironError("INVALID_INPUT", `item ${it.id} belongs to competency ${it.competency}`);
+  }
+  if (i.assistance === "generated" && i.outcome !== "forgot") validateReview(i);
+  const der = deriveReview(i, d.reviews, d.hints);
   const artifacts: ArtifactRef[] = [];
   for (const s of i.artifacts) artifacts.push(await captureArtifact(ctx.rt, ctx.project, s));
-  const { artifacts: _s, ...rest } = i;
-  const review = await persist(ctx, "review", { schema: SCHEMAS.review, id: newId(PREFIX.review, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), artifacts, ...rest } as Review);
-  const after = await loadAll(ctx, ["activity", "assessment", "review"]);
-  const next = reviewQueue(after, ctx.rt.clock.now(), true).find((q) => q.competency === review.competency);
-  return { created: true, review, next_review: next ? { due_at: next.due_at, review_step: next.review_step } : null };
+  const { artifacts: _s, accept_easy: _e, ...rest } = i;
+  const rec = { schema: SCHEMAS.review, id: newId(PREFIX.review, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), artifacts, ...rest, outcome: der.outcome, assistance: der.assistance, hint_rung: der.hint_rung, easy_accepted: der.easy_accepted } as Review;
+  const review = await persist(ctx, "review", rec);
+  const after = await loadStudy(ctx);
+  const next = reviewQueue(after.d, ctx.rt.clock.now(), true).find((q) => q.competency === review.competency);
+  return {
+    created: true, review, ...reviewResult(after.d, review, ctx.rt.clock.now()), warnings: der.warnings,
+    next_review: next ? { due_at: next.due_at, review_step: next.review_step } : null,
+  };
 }
 
 export interface RediscoveryInput { body: RediscoveryBody; artifacts: ArtifactSpec[] }
@@ -226,9 +251,8 @@ export async function recordRediscovery(ctx: Ctx, i: RediscoveryInput) {
 }
 
 // ───────── read models ─────────
-export async function getProgress(ctx: Ctx, competency?: string) {
-  const [d, competencies] = await Promise.all([loadAll(ctx, ["activity", "attempt", "assessment", "review"]), readCompetencies(ctx)]);
-  return { project_id: ctx.project.meta.id, competencies: progressOf({ ...d, competencies }, competency), problems: d.problems };
+export async function getProgress(ctx: Ctx, competency?: string, view: ProgressView = "competencies", limit?: number) {
+  return progressView(ctx, { competency, view, limit });
 }
 export async function getReviewQueue(ctx: Ctx, includeNotDue: boolean): Promise<{ due: DueItem[]; problems: Problem[] }> {
   const d = await loadAll(ctx, ["activity", "assessment", "review"]);
@@ -246,10 +270,12 @@ export async function resume(ctx: Ctx) {
   const files = new Map<string, Awaited<ReturnType<typeof viewArtifact>>>();
   for (const r of [...(lastAttempt?.artifacts ?? []), ...(lastAssessment?.artifacts ?? [])]) files.set(r.path + r.sha256, await viewArtifact(ctx.project, r));
   const unresolved = [...new Set(prog.flatMap((p) => p.unresolved_misconceptions))];
-  let next: { source: string; text: string };
-  if (open.length) next = { source: "open_activity", text: `${open[open.length - 1]!.title} (${open[open.length - 1]!.id})` };
+  // Bug 4: the next step comes from the planner, so a due review outranks an open activity.
+  const { plan: p, first } = await planNext(ctx);
+  let next: { source: string; text: string; reason?: string };
+  if (first) next = { source: first.rule, text: first.activity_id ? `${first.target} (${first.activity_id})` : first.prompt_preview ?? first.target, reason: first.reason };
   else if (lastAssessment?.next_steps[0]) next = { source: "last_assessment", text: lastAssessment.next_steps[0].description };
-  else if (prog.length) { const p = prog.find((x) => !x.mastery_claim_supported) ?? prog[0]!; next = { source: "progress", text: `${p.competency}: ${p.suggested_next} (${p.rationale})` }; }
+  else if (prog.length) { const q = prog.find((x) => !x.mastery_claim_supported) ?? prog[0]!; next = { source: "progress", text: `${q.competency}: ${q.suggested_next} (${q.rationale})` }; }
   else next = { source: "none", text: "no activity yet: run a short diagnostic" };
   return {
     project: { id: ctx.project.meta.id, name: ctx.project.meta.name, objective: ctx.project.meta.objective, root: ctx.project.root },
@@ -260,6 +286,7 @@ export async function resume(ctx: Ctx) {
     competencies: prog.map((p) => ({ competency: p.competency, level_reached: p.level_reached, level_status: p.level_status, mastery_claim_supported: p.mastery_claim_supported, blocked_by: p.blocked_by, suggested_next: p.suggested_next })),
     reviews_due: due,
     next: next,
+    plan: { blocks: p.blocks, deferred: p.deferred, notes: p.notes },
     files: [...files.values()].map((f) => ({ path: f.path, open_path: f.open_path, currency: f.currency, sha256: f.sha256, recoverable: f.recoverable })),
     note: "files with currency 'changed' differ from the version that was assessed; the assessment is historical for them",
     problems: d.problems,

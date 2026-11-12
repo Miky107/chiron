@@ -1,0 +1,75 @@
+import { ChironError } from "../core/errors.js";
+import { pendingFollowups, requireMisconception } from "../domain/calibration.js";
+import { compsOf, effective } from "../domain/evidence.js";
+import { deriveAssistance, hintsFor } from "../domain/hints.js";
+import { misconceptionState, resolvedKeys } from "../domain/mastery.js";
+import { memoryStates, studyDay, trialsOf, type StudyData } from "../domain/memory.js";
+import type { Activity, Assessment, AssessmentBody, Assistance, Attempt, Hint, Review } from "../domain/schema.js";
+
+/** Attempt-side derivation (§8.3): rung and label from the hints the server saw; same-day retries are not first tries. */
+export function deriveAttempt(
+  i: { activity_id: string; session_id?: string | undefined; item_id?: string | undefined; submitted_at: string; assistance: { level: Assistance }; hint_max_rung?: number | undefined; bottom_out?: boolean | undefined },
+  prior: Attempt[], hints: Hint[], settings?: StudyData["settings"],
+) {
+  const mine = prior.filter((a) => a.activity_id === i.activity_id && Date.parse(a.submitted_at) <= Date.parse(i.submitted_at));
+  const prev = mine.at(-1);
+  const seen = hintsFor(hints, { session_id: i.session_id, activity_id: i.activity_id, item_id: i.item_id, since: prev?.submitted_at, until: i.submitted_at });
+  const der = deriveAssistance(i.assistance.level, i.hint_max_rung ?? 0, seen, i.bottom_out);
+  const day = studyDay(Date.parse(i.submitted_at), settings);
+  const first_try = !mine.some((a) => studyDay(Date.parse(a.submitted_at), settings) === day);
+  const warnings = [...der.warnings];
+  if (!first_try) warnings.push("a retry on the same study day: it does not count as a first try for memory or calibration");
+  return { level: der.level, rung: der.rung, derived_from_hints: der.derived_from_hints, first_try, hints_seen: seen.length, warnings };
+}
+
+/** Review-side derivation: confident failures need a misconception, hints raise the rung, Easy only on clean recall. */
+export function deriveReview(
+  i: Pick<Review, "competency" | "outcome" | "assistance" | "performed_at"> & { session_id?: string | undefined; item_id?: string | undefined; activity_id?: string | undefined; hint_rung?: number | undefined; confidence_pct?: number | undefined; misconception_tag?: string | undefined; no_misconception_reason?: string | undefined; accept_easy?: boolean | undefined },
+  prior: Review[], hints: Hint[],
+) {
+  requireMisconception(i.confidence_pct, i.outcome !== "recalled", !!i.misconception_tag, i.no_misconception_reason);
+  const prev = prior.filter((r) => r.competency === i.competency && Date.parse(r.performed_at) <= Date.parse(i.performed_at)).at(-1);
+  const seen = hints.length ? hintsFor(hints, { session_id: i.session_id, activity_id: i.activity_id, item_id: i.item_id, since: prev?.performed_at, until: i.performed_at }) : [];
+  const der = deriveAssistance(i.assistance, i.hint_rung ?? 0, seen);
+  const warnings = [...der.warnings];
+  let outcome = i.outcome;
+  if (der.level === "generated" && outcome !== "forgot") { warnings.push(`the answer was given (rung 4), so "${outcome}" is recorded as "forgot"`); outcome = "forgot"; }
+  const easy = !!i.accept_easy && outcome === "recalled" && der.rung === 0 && der.level === "none";
+  if (i.accept_easy && !easy) warnings.push("Easy is only accepted for unaided recall; graded as Good");
+  return { outcome, assistance: der.level, hint_rung: der.rung, easy_accepted: easy, derived_from_hints: der.derived_from_hints, warnings };
+}
+
+/** What the scheduler now believes about the reviewed unit. */
+export function reviewResult(d: StudyData, review: Review, now: Date) {
+  const trials = trialsOf(d);
+  const states = memoryStates(d, { now }, trials);
+  const t = trials.find((x) => x.id === review.id);
+  const unit = t?.unit ?? review.competency;
+  const s = states.get(unit);
+  const follow = pendingFollowups(trials, states).find((f) => f.error_id === review.id);
+  return {
+    grade: t?.grade ?? null, counted_as_first_try: t?.counted ?? false,
+    state: { S: s?.s ?? null, D: s?.d ?? null, R_now: s?.r_now ?? null, status: s?.status ?? "not_started" },
+    due_at: s?.due_at ?? null, requeue: review.outcome !== "recalled",
+    ...(follow ? { hypercorrect_due_at: follow.due_at } : {}),
+  };
+}
+
+/** Bug 9: a resolved tag must name a misconception recorded on one of this activity's competencies (or as `comp:tag`). */
+export function checkResolved(refs: string[], activity: Activity, assessments: Assessment[], activities: Activity[], reviews: Review[]): void {
+  if (!refs.length) return;
+  const { known } = misconceptionState(effective(assessments), activities, reviews);
+  const comps = compsOf(activity);
+  const unknown = refs.filter((r) => !resolvedKeys([r], comps).some((k) => known.has(k)));
+  if (unknown.length) throw new ChironError("RULE_VIOLATION", `resolved_misconceptions names tags never recorded: ${unknown.join(", ")}`, "Only a misconception recorded in an earlier assessment or review of this activity's competencies can be resolved; reuse its exact tag, or write competency:tag.");
+}
+
+/** Bug 2: attribute a multi-competency failure, or none of its competencies lapses. */
+export function attributionWarnings(body: AssessmentBody, activity: Activity): string[] {
+  const comps = compsOf(activity);
+  const bad = (body.failed_competencies ?? []).filter((c) => !comps.includes(c));
+  if (bad.length) throw new ChironError("INVALID_INPUT", `failed_competencies names competencies outside the activity: ${bad.join(", ")}`);
+  const failed = body.outcome === "does_not_meet" || body.outcome === "partially_meets";
+  if (!failed || comps.length < 2 || body.failed_competencies?.length || body.misconceptions.some((m) => m.competency)) return [];
+  return [`this activity covers ${comps.join(", ")}; without failed_competencies the failure lapses none of them. Record a revision naming which competencies failed.`];
+}

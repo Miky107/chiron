@@ -1,0 +1,32 @@
+import { z } from "zod";
+import { itemSchema, recordId, slug } from "../domain/schema.js";
+import { checkItemResponse, practiceSet, upsertItem } from "../storage/study.js";
+import { append, ctx, read, tool, withSel, type Tool } from "./common.js";
+
+const itemBody = itemSchema.innerType().omit({ schema: true, id: true, project_id: true, created_at: true, supersedes: true, vetted: true })
+  .extend({ vetted: z.boolean().optional().describe("Agent-written items start unvetted; set true only once the learner or a check confirmed the key.") });
+
+/** Practice items: authored prompts with keys the server checks, and short interleaved sets. */
+export const ITEM_TOOLS: Tool[] = [
+  tool({
+    name: "chiron_item_upsert", title: "Add or revise a practice item", annotations: append,
+    description: "Store a retrieval or practice item for a competency: prompt, kind, a check key (exact, numeric, choice, order, tests or rubric) and its variant family and surface features. Revising (item_id) appends a new version that replaces the old. Agent-written items are unvetted and never support a mastery claim until vetted. Returns warnings when the competency lacks variants, surface variety or a compare_cases item.",
+    shape: withSel({ item_id: recordId.optional().describe("Revise this item."), item: itemBody }),
+    run: async (rt, a, o) => upsertItem(await ctx(rt, a, o), { item_id: a.item_id, item: a.item as never }),
+  }),
+  tool({
+    name: "chiron_item_check", title: "Check a response against an item's key", annotations: append,
+    description: "Grade the learner's response without showing the key: returns correct/partial/incorrect (and wrong positions for ordering). Rubric and test items return the key ideas for you only. reveal=true shows the answer, but only after an attempt, and is logged as a bottom-out hint. An incorrect result asks for a requeue later in the session.",
+    shape: withSel({
+      item_id: recordId, response: z.string().max(8000).optional(), order: z.array(z.number().int().min(0)).max(80).optional().describe("For order items: the line indexes in the learner's order."),
+      reveal: z.boolean().default(false), session_id: recordId.optional(),
+    }),
+    run: async (rt, a, o) => checkItemResponse(await ctx(rt, a, o), a),
+  }),
+  tool({
+    name: "chiron_practice_set", title: "Build a practice set", annotations: read,
+    description: "A short set of stored items: due units first, capped per competency, interleaved across look-alike competencies once each is known (each entry says whether to name the method first). Lists gaps where more variants should be authored.",
+    shape: withSel({ competencies: z.array(slug).optional(), goal_id: recordId.optional(), size: z.number().int().min(1).max(30).default(6), mode: z.enum(["auto", "interleaved", "blocked"]).default("auto") }),
+    run: async (rt, a, o) => practiceSet(await ctx(rt, a, o), a),
+  }),
+];

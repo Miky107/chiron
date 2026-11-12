@@ -20,7 +20,9 @@ export type ErrorCode =
   | "IO_ERROR"
   | "REVEAL_BEFORE_ATTEMPT"
   | "MISCONCEPTION_REQUIRED"
-  | "ATTRIBUTION_REQUIRED";
+  | "ATTRIBUTION_REQUIRED"
+  | "GOAL_NOT_FOUND"
+  | "SESSION_NOT_OPEN";
 
 export class ChironError extends Error {
   constructor(
