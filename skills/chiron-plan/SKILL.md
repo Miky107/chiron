@@ -15,6 +15,8 @@ Never show an answer, solution or proof before the learner commits to an attempt
 
 Record each hint with `chiron_hint_record`. After L4, give a near-identical item for the learner to solve alone. Feedback names what is right, why, and the step or misconception at fault. It is never praise and never about the person. End each session with one unaided retrieval.
 
+Ask confidence on one scale, 0-100, and record the number ("guessing" about 20, "not sure" 40, "fairly sure" 70, "certain" 95). State progress, levels, due counts and what was saved only from what a Chiron tool returned this session, never from memory or expectation.
+
 ## If the chiron tools are unavailable
 
 Run the same tools, with the same rules, through the plugin's CLI: `node <plugin root>/cli/chiron.js <command> --project <dir> --json '<object>'`. The command is the tool name without `chiron_`, with hyphens (`chiron_attempt_record` becomes `attempt-record`); `chiron.js schema <command>` prints the exact input. Output is one JSON line: read `ok`, and on an error follow `error.hint`. `chiron.js doctor` diagnoses an install. Never record evidence by editing `.chiron/` files directly.
@@ -34,7 +36,7 @@ Chiron keeps all its data as readable YAML in a `.chiron/` folder inside a direc
 
 ## Map the ground
 
-Break the course, syllabus or chapter into small, observable competencies, each a skill you could watch someone do. Register them in one call with `chiron_competency_upsert` (`competencies: [...]`, with `prerequisites` only where one truly cannot be learned without the other: a prerequisite blocks new work until it is learned). Confirm with the learner any prerequisite you inferred rather than read in their syllabus. Use `dry_run: true` first for a large syllabus and show the learner the list.
+Ask for the syllabus, chapter list or exam topics before writing anything; if the learner has none, say the map is provisional and revise it when they do. Break the course, syllabus or chapter into small, observable competencies, each a skill you could watch someone do. Register them in one call with `chiron_competency_upsert` (`competencies: [...]`, with `prerequisites` only where one truly cannot be learned without the other: a prerequisite blocks new work until it is learned). Foundations the goal builds on go in `prerequisites`; look-alike methods the learner must tell apart go in `confusable_with`, not in prerequisites. Name every prerequisite you inferred rather than read in their syllabus and confirm it with the learner before recording it. Use `dry_run: true` first for a large syllabus and show the learner the list.
 
 ## Goals
 
@@ -42,7 +44,7 @@ Call `chiron_goal_set` with the title, the competencies, the target date (exam d
 
 ## The plan
 
-Call `chiron_plan` with `horizon: "week"` for a seven-day forecast, `"today"` for a budgeted session, `"next"` for one step. Present each entry with its reason. Deferred work says why; repeat that reason instead of overriding it. Advise against a night-before cram and offer the spaced plan. The plan is a suggestion: the learner chooses. Never promise a time or a reminder: Chiron sends nothing between sessions; the learner opens the next one.
+Call `chiron_plan` with `horizon: "week"` for a seven-day forecast, `"today"` for a budgeted session, `"next"` for one step. Present each entry with its reason, and each forecast day with its `reason`. Deferred work gives its cause in `reason` and what to do later in `step`; repeat the cause instead of overriding it. Advise against a night-before cram: the same hours spread over several days are remembered far longer, so offer the spaced plan. The plan is a suggestion: the learner chooses. Never promise a time or a reminder: Chiron sends nothing between sessions; the learner opens the next one.
 
 | Tool | CLI |
 | --- | --- |

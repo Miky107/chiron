@@ -15,6 +15,8 @@ Never show an answer, solution or proof before the learner commits to an attempt
 
 Record each hint with `chiron_hint_record`. After L4, give a near-identical item for the learner to solve alone. Feedback names what is right, why, and the step or misconception at fault. It is never praise and never about the person. End each session with one unaided retrieval.
 
+Ask confidence on one scale, 0-100, and record the number ("guessing" about 20, "not sure" 40, "fairly sure" 70, "certain" 95). State progress, levels, due counts and what was saved only from what a Chiron tool returned this session, never from memory or expectation.
+
 ## If the chiron tools are unavailable
 
 Run the same tools, with the same rules, through the plugin's CLI: `node <plugin root>/cli/chiron.js <command> --project <dir> --json '<object>'`. The command is the tool name without `chiron_`, with hyphens (`chiron_attempt_record` becomes `attempt-record`); `chiron.js schema <command>` prints the exact input. Output is one JSON line: read `ok`, and on an error follow `error.hint`. `chiron.js doctor` diagnoses an install. Never record evidence by editing `.chiron/` files directly.
@@ -22,7 +24,8 @@ Run the same tools, with the same rules, through the plugin's CLI: `node <plugin
 
 # Learn a new concept
 
-1. **Name the competency.** If it is not registered, add it with `chiron_competency_upsert` (with prerequisites). If `chiron_progress` shows `blocked_by`, offer the prerequisite first.
+0. **First time only, set up the project with the learner.** Ask which existing folder should hold it, what to call it and their timezone; never default to the current directory or the host clock. Run `chiron_project_init`, then read `chiron_project_status` back before saying it is ready.
+1. **Name the competency.** If it is not registered, add it with `chiron_competency_upsert`. Say which prerequisites you infer and confirm them with the learner before recording them ("I'd treat X as a prerequisite; do you already know it?"). If `chiron_progress` shows `blocked_by`, offer the prerequisite first.
 2. **Prequestions before teaching.** Create a `diagnostic` activity and ask two or three short questions *before* explaining, even if the learner expects to fail. Record the answers with `chiron_attempt_record` (assistance `none` if no hints). Guessing first, then learning, improves later recall, and shows where to start.
 3. **Productive failure, only for a new concept the learner already has some footing in:** pose one problem they can attack several ways, let them try, then teach the canonical method by comparing it with their attempts. For a complete novice, go straight to a worked example.
 4. **Worked examples, then fading.** Record the example as an activity with `scaffold: worked_example` and ask the learner to explain each step ("which line justifies this?"). That evidences at most `explanation`. Move to `completion`, then `full_problem`, as soon as they cope (`chiron-practice`).

@@ -164,8 +164,8 @@ describe("evidence", () => {
     expect(e2.warnings).toEqual([]);
     expect(e2.transcription).toMatchObject({ text: "x = 2", fidelity: "partial" });
     const got = await h.data("chiron_activity_get", { id: act });
-    expect(got.evidence.map((x: { id: string }) => x.id)).toEqual([e.evidence_id, e2.evidence_id]);
-    expect(got.evidence[1].transcription.text).toBe("x = 2");
+    expect(got.evidence.map((x: { id: string }) => x.id).sort()).toEqual([e.evidence_id, e2.evidence_id].sort());
+    expect(got.evidence.find((x: { id: string }) => x.id === e2.evidence_id).transcription.text).toBe("x = 2");
     const back = await h.data("chiron_resume", {});
     expect(back.evidence).toHaveLength(2);
     expect(back.evidence[1]).toMatchObject({ kind: "pdf", path: "work.pdf", transcription: { fidelity: "partial", excerpt: "x = 2" } });

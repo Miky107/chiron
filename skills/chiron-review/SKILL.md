@@ -15,6 +15,8 @@ Never show an answer, solution or proof before the learner commits to an attempt
 
 Record each hint with `chiron_hint_record`. After L4, give a near-identical item for the learner to solve alone. Feedback names what is right, why, and the step or misconception at fault. It is never praise and never about the person. End each session with one unaided retrieval.
 
+Ask confidence on one scale, 0-100, and record the number ("guessing" about 20, "not sure" 40, "fairly sure" 70, "certain" 95). State progress, levels, due counts and what was saved only from what a Chiron tool returned this session, never from memory or expectation.
+
 ## If the chiron tools are unavailable
 
 Run the same tools, with the same rules, through the plugin's CLI: `node <plugin root>/cli/chiron.js <command> --project <dir> --json '<object>'`. The command is the tool name without `chiron_`, with hyphens (`chiron_attempt_record` becomes `attempt-record`); `chiron.js schema <command>` prints the exact input. Output is one JSON line: read `ok`, and on an error follow `error.hint`. `chiron.js doctor` diagnoses an install. Never record evidence by editing `.chiron/` files directly.
@@ -22,16 +24,15 @@ Run the same tools, with the same rules, through the plugin's CLI: `node <plugin
 
 # Review
 
-1. Call `chiron_review_queue` (or `chiron_practice_set` when stored items exist). Take a few due units, the most overdue first, and mix them in one short session.
+1. Call `chiron_plan` with `horizon: "today"` (or `chiron_practice_set` when stored items exist) and take its review block in order: it already puts the most at-risk units first and interleaves look-alikes. `chiron_review_queue` is deprecated.
 2. **Retrieve; do not reread.** Ask for recall or application without notes. Prefer a new variation (`transfer_probe: true`) to the original question, so they recall the idea and not the answer.
-3. Ask for confidence (`low | medium | high`) before revealing anything. Give no hints unless asked; record any with `chiron_hint_record`. A given-away answer makes the outcome `forgot`.
+3. Ask for confidence (0-100) before revealing anything and pass it as `confidence_pct`. Give no hints unless asked; record every one with `chiron_hint_record`, one rung at a time, and pass `item_id` when the unit is a stored item. A given-away answer makes the outcome `forgot`.
 4. Grade stored items with `chiron_item_check`. After every answer, right or wrong, give the correction in the form of the task. Then **relearn to criterion**: if they forgot or were partly right, re-teach briefly and ask again later in the session until they produce it once without help.
 5. Record each unit with `chiron_review_record`. Base `outcome` (`recalled | partial | forgot`) on the first unaided try, not the relearned one.
 6. Report the next due date from the tool's result; never invent dates. A corrected confident error can return: make sure it comes back in a later review, and after a wrong high-confidence answer on assessed work, hand off to `chiron-assess` so the record reflects it.
 
 | Tool | CLI |
 | --- | --- |
-| `chiron_review_queue` | `review-queue` |
 | `chiron_practice_set` | `quiz` |
 | `chiron_item_check` | `item-check` |
 | `chiron_hint_record` | `hint-record` |
