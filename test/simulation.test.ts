@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_MODEL, retrievability } from "../src/domain/fsrs.js";
+import { memoryStates, type StudyData } from "../src/domain/memory.js";
+import { plan, type Entry, type Plan } from "../src/domain/planner.js";
+import type { Competency } from "../src/domain/schema.js";
+import { act, asm, at, attempt, goal, rev, study } from "./helpers/fixtures.js";
+
+// §20.2 "Simulation": a learner with a known forgetting curve, 60 units, 90 days and 20 minutes a day, who does
+// exactly what `plan today` says. Each unit's true stability is the model's estimate times a hidden per-unit factor
+// in [0.8, 1.25], so the scheduler is right on average but wrong for every single unit, as with a real learner.
+
+const UNITS = 60;
+const DAYS = 90;
+const BUDGET = 20;
+const EXAM = 45;
+const TARGET = 0.9;
+const REVIEWS = new Set<Entry["rule"]>(["due_review", "requeue", "hypercorrect"]);
+
+/** Deterministic PRNG (mulberry32) so the run is reproducible. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+interface DayLog { day: number; plan: Plan; spent: number; triage: boolean; retrieved: Set<string> }
+interface Run { logs: DayLog[]; atReview: { day: number; unit: string; p: number; recalled: boolean; capped: boolean }[]; d: StudyData; examDay: number }
+
+function simulate(seed: number): Run {
+  const rand = rng(seed);
+  const names = Array.from({ length: UNITS }, (_, i) => `u${String(i).padStart(2, "0")}`);
+  const comps: Record<string, Competency> = Object.fromEntries(names.map((id) => [id, { id, name: id, prerequisites: [], importance: "core" } as unknown as Competency]));
+  const factor = new Map(names.map((u) => [u, 0.8 + 0.45 * rand()]));
+  const d = study({ competencies: comps, goals: [goal({ competencies: names, target_date: at(EXAM).slice(0, 10), daily_budget_min: BUDGET, desired_retention: TARGET })] });
+  const logs: DayLog[] = [];
+  const atReview: Run["atReview"] = [];
+
+  for (let day = 0; day < DAYS; day++) {
+    const session = `ses_${String(day).padStart(8, "0")}`;
+    let minute = 0;
+    const retrieved = new Set<string>();
+    /** The true probability of recall for `unit` right now: the known curve, at the unit's hidden stability. */
+    const truth = (unit: string): { p: number; capped: boolean } => {
+      const s = memoryStates(d, { now: new Date(at(day, minute)) }).get(unit);
+      if (!s?.s || !s.last_first_try_at) return { p: 0.5, capped: false };
+      const elapsed = (Date.parse(at(day, minute)) - Date.parse(s.last_first_try_at)) / 86_400_000;
+      return { p: retrievability(DEFAULT_MODEL, elapsed, s.s * factor.get(unit)!), capped: s.deadline_capped };
+    };
+    const pRecall = (unit: string): number => truth(unit).p;
+    const review = (unit: string, p: number): boolean => {
+      const recalled = rand() < p;
+      d.reviews.push(rev(at(day, minute), recalled ? "recalled" : "forgot", { competency: unit, session_id: session }));
+      retrieved.add(unit);
+      minute += 2;
+      return recalled;
+    };
+    const p = plan(d, { now: new Date(at(day)), horizon: "today", session_id: session });
+    for (const b of p.blocks) {
+      for (const e of b.entries) {
+        if (b.kind === "opening_retrieval" || b.kind === "closing_retrieval") { minute += e.est_min; continue; } // free recall: not scheduled
+        if (REVIEWS.has(e.rule)) {
+          const first = !retrieved.has(e.target);
+          const { p: pr, capped } = truth(e.target);
+          const ok = review(e.target, pr);
+          if (first && e.rule === "due_review") atReview.push({ day, unit: e.target, p: pr, recalled: ok, capped });
+        } else if (e.rule === "new" || e.rule === "prerequisite") {
+          // Prequestion and worked example, then three spaced correct retrievals in the session (acquisition).
+          minute += 6;
+          for (let k = 0; k < 3; k++) { review(e.target, 1); minute += 1; }
+        } else if (e.rule === "drill") {
+          for (let k = 0; k < 3; k++) review(e.target, 0.85);
+        } else if (e.rule === "ladder" || e.rule === "open_activity") {
+          // A full problem on the unit: an assessed retrieval.
+          const ok = rand() < pRecall(e.target);
+          const a = act({ competencies: [e.target], created_at: at(day, minute) });
+          const t = attempt(a, at(day, minute + 10), { session_id: session, self_assessment: { confidence_pct: 70 } } as never);
+          d.activities.push(a);
+          d.attempts.push(t);
+          d.assessments.push(asm(a, at(day, minute + 12), { attempt_ids: [t.id], ...(ok ? {} : { outcome: "does_not_meet", misconceptions: [] }) }));
+          retrieved.add(e.target);
+          minute += e.est_min;
+        }
+      }
+    }
+    // Successive relearning: re-plan within the session until nothing is left failed (a few rounds at most).
+    for (let round = 0; round < 5; round++) {
+      const again = plan(d, { now: new Date(at(day, minute)), horizon: "next", session_id: session });
+      const e = again.blocks[0]?.entries[0];
+      if (!e || e.rule !== "requeue") break;
+      review(e.target, 0.9);
+    }
+    const triage = p.deferred.some((x) => x.rule === "due_review" && x.deferred_reason === "backlog");
+    logs.push({ day, plan: p, spent: minute, triage, retrieved });
+  }
+  return { logs, atReview, d, examDay: EXAM };
+}
+
+describe("simulation (§20.2)", () => {
+  const runs = [1, 2, 3].map(simulate);
+
+  it("keeps measured retention at review between 0.85 and 0.93 at the 0.9 target", () => {
+    // Reviews pulled early by a target date (§7.3 deadline cap) are excluded: they are meant to land above the target.
+    const free = runs.flatMap((r) => r.atReview.filter((x) => !x.capped));
+    const capped = runs.flatMap((r) => r.atReview.filter((x) => x.capped));
+    const rate = (xs: typeof free) => xs.filter((x) => x.recalled).length / xs.length;
+    const expected = free.reduce((s, x) => s + x.p, 0) / free.length;
+    console.log(`retention at review: ${rate(free).toFixed(3)} measured, ${expected.toFixed(3)} expected over ${free.length} scheduled reviews; ${rate(capped).toFixed(3)} over ${capped.length} deadline-capped ones`);
+    expect(free.length).toBeGreaterThan(150);
+    expect(rate(free)).toBeGreaterThanOrEqual(0.85);
+    expect(rate(free)).toBeLessThanOrEqual(0.93);
+    expect(rate(capped)).toBeGreaterThanOrEqual(0.85); // capping only ever raises recall
+  });
+
+  it("never plans more than 10% over the 20-minute budget outside triage days", () => {
+    for (const r of runs) {
+      for (const l of r.logs) if (!l.triage) expect(l.plan.est_min, `day ${l.day}`).toBeLessThanOrEqual(BUDGET * 1.1);
+      const over = r.logs.filter((l) => !l.triage && l.spent > BUDGET * 1.1 + 2 * 3); // a few requeue retries
+      expect(over.map((l) => l.day)).toEqual([]);
+    }
+  });
+
+  it("introduces new material steadily and retrieves every learned unit in the two days before the exam", () => {
+    for (const r of runs) {
+      const learned = new Set(r.d.reviews.filter((x) => Date.parse(x.performed_at) < Date.parse(at(r.examDay - 2))).map((x) => x.competency));
+      const window = new Set([...r.logs[r.examDay - 2]!.retrieved, ...r.logs[r.examDay - 1]!.retrieved]);
+      console.log(`exam: ${learned.size} units learned by day ${r.examDay - 2}, ${[...learned].filter((u) => window.has(u)).length} retrieved in days ${r.examDay - 2}-${r.examDay - 1}`);
+      expect(learned.size).toBeGreaterThanOrEqual(12);
+      expect([...learned].filter((u) => !window.has(u))).toEqual([]);
+      // The two days before the target are retrieval only.
+      for (const day of [r.examDay - 2, r.examDay - 1]) expect(r.logs[day]!.plan.blocks.some((b) => b.kind === "new")).toBe(false);
+    }
+  });
+});
