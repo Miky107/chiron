@@ -40,9 +40,16 @@ export const CONFIDENCE = ["low", "medium", "high"] as const;
 export const ICAP = ["passive", "active", "constructive", "interactive"] as const;
 /** Verbal confidence a learner can give instead of a number, with the percentage each stands for. */
 export const CONFIDENCE_WORDS = { guessing: 10, unsure: 30, maybe: 50, "fairly sure": 75, certain: 95, low: 30, medium: 60, high: 90 } as const;
-/** Tool input: a percentage 0-100 or one of CONFIDENCE_WORDS; always stored as a percentage. */
+const CONFIDENCE_HELP = `expected a number 0-100 (the learner's own number, as given) or one of: ${Object.keys(CONFIDENCE_WORDS).join(", ")}`;
+/**
+ * Tool input: a percentage 0-100 or one of CONFIDENCE_WORDS; always stored as a percentage. Hosts often send a number as a
+ * string ("90", "90%"); it is read as that number, so the learner's own value is never swapped for a word.
+ */
 export const confidenceInput = z
-  .union([z.number().min(0).max(100), z.enum(Object.keys(CONFIDENCE_WORDS) as [keyof typeof CONFIDENCE_WORDS, ...(keyof typeof CONFIDENCE_WORDS)[]])])
+  .preprocess(
+    (c) => (typeof c === "string" && /^\s*\d+(\.\d+)?\s*%?\s*$/.test(c) ? Number(c.replace("%", "")) : typeof c === "string" ? c.trim().toLowerCase() : c),
+    z.union([z.number().min(0).max(100), z.enum(Object.keys(CONFIDENCE_WORDS) as [keyof typeof CONFIDENCE_WORDS, ...(keyof typeof CONFIDENCE_WORDS)[]])], { errorMap: () => ({ message: CONFIDENCE_HELP }) }),
+  )
   .transform((c) => (typeof c === "number" ? c : CONFIDENCE_WORDS[c]));
 export const IMPORTANCE = ["core", "supporting", "optional"] as const;
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;

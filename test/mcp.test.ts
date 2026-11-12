@@ -51,5 +51,12 @@ describe("MCP server over stdio (real SDK client)", () => {
     const res = (await call("chiron_resume", { project_root: dir })).out.data;
     expect(res.last_attempt.id).toBe(att.id);
     expect(res.files[0].open_path).toBe(path.join(await fs.realpath(dir), "k.py"));
+    // Hosts often serialize the learner's number as a string; it is stored as given, never swapped for a word.
+    const conf = await call("chiron_attempt_record", { project_root: dir, activity_id: act.id, type: "code", summary: "s2", fidelity: "files_only", assistance_level: "none", assistance_evidence: "observed", self_confidence: "90" });
+    expect(conf.isError).toBe(false);
+    expect(await fs.readFile(path.join(dir, ".chiron/attempts", `${conf.out.data.attempt.id}.yaml`), "utf8")).toMatch(/confidence_pct: 90\b/);
+    const bad: any = await client.callTool({ name: "chiron_attempt_record", arguments: { project_root: dir, activity_id: act.id, type: "code", summary: "s3", fidelity: "files_only", assistance_level: "none", assistance_evidence: "observed", self_confidence: "very" } });
+    expect(bad.isError).toBe(true);
+    expect(JSON.stringify(bad.content)).toMatch(/number 0-100.*guessing/);
   });
 });
