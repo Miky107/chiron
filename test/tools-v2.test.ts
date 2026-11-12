@@ -107,7 +107,8 @@ describe("items (§8.4, §10.4)", () => {
     const wrong = await h.data("chiron_item_check", { item_id: it1.item_id, response: "5" });
     expect(wrong).toMatchObject({ verdict: "incorrect", requeue: { item_id: it1.item_id, author_variant: true } });
     expect(JSON.stringify(wrong)).not.toContain('"4"');
-    const shown = await h.data("chiron_item_check", { item_id: it1.item_id, response: "5", reveal: true });
+    const s = (await h.data("chiron_session_start", {})).session.id;
+    const shown = await h.data("chiron_item_check", { item_id: it1.item_id, response: "5", reveal: true, session_id: s });
     expect(shown.revealed).toBe("4");
     expect((await h.data("chiron_export", { format: "ndjson" })).content).toMatch(/"kind":"hint".*"rung":4/);
     const rev = await h.data("chiron_item_upsert", { item_id: it1.item_id, item: { ...exact, vetted: true } });

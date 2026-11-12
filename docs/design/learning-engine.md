@@ -498,6 +498,8 @@ The server cannot stop a model from typing an answer. It enforces everything tha
   - Otherwise it returns `REVEAL_BEFORE_ATTEMPT`, with `hint: "ask for an attempt first (L0)"`.
   - A reveal writes a hint record with `rung: 4`.
   - It also queues a `requeue` candidate for a near-identical item: same `family`, different item. If no such item exists, the requeue candidate is "author a variant" (§10.3).
+- **A check in a session is the review of record.** With `session_id`, every verdict and every reveal of `chiron_item_check` appends a review of the item: `correct` is `recalled`, `incorrect` is `forgot`, and a reveal is `forgot` at rung 4 with assistance `generated`. The learner's `confidence_pct` passes through, and a confident wrong answer needs a misconception tag, as in `chiron_review_record`. The planner's `requeue` rule reads trials, so a reveal or an error stays in the session's plan after context compaction. Without `session_id` nothing is recorded, and the response says so; rubric and tests items give no verdict and are recorded by the agent with `chiron_review_record` or an assessment.
+- **Hints are not tries.** `after_attempt` on a hint is kept only when a try on its activity or item is on record (an attempt, or a review, which a session check writes); otherwise it is stored as `false` with a warning. Only reviews and attempts on an item (or an earlier version) let an agent-written item be vetted.
 - **A hint log the agent cannot lose.** Hints are records. After context compaction, the agent's attempt label is merged with the stored hints (§8.3).
 
 ### 8.3 Deriving the assistance label
@@ -1051,9 +1053,11 @@ chiron_item_upsert: {
 chiron_item_check: {
   description: "Check a learner response against an item's key without revealing it. Deterministic kinds return a verdict and wrong positions. Rubric/test items return agent-only key ideas or commands. reveal=true returns the answer only after a recorded attempt and logs a bottom-out hint.",
   shape: withSel({ item_id: recordId, response: z.string().max(20000).optional(), order: z.array(z.number().int()).optional(),
-                   reveal: z.boolean().default(false), session_id: recordId.optional() }),
+                   reveal: z.boolean().default(false), session_id: recordId.optional(),
+                   confidence_pct: z.number().int().min(0).max(100).optional(), misconception_tag: tag.optional(), no_misconception_reason: z.string().optional() }),
   returns: { verdict?: "correct"|"incorrect"|"partial", wrong_positions?: number[], agent_only?: { key_ideas?: string[], reference?: string, command?: string },
-             revealed?: string, hint_id?: recordId, requeue?: { item_id?: recordId, author_variant?: true } },
+             revealed?: string, hint_id?: recordId, requeue?: { item_id?: recordId, author_variant?: true },
+             review?: { review_id: recordId, outcome: "recalled"|"forgot", counted_as_first_try: boolean, due_at: string|null }, recorded?: string },
 }
 
 chiron_practice_set: {

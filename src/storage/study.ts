@@ -3,6 +3,7 @@ import { ChironError } from "../core/errors.js";
 import { SCHEMAS } from "../core/version.js";
 import { compsOf, DAY, effective } from "../domain/evidence.js";
 import { assistanceForRung, checkItem, revealKey, PASSIVE_SHARE, RUNG_NAMES } from "../domain/hints.js";
+import { requireMisconception } from "../domain/calibration.js";
 import { confusableGroups, interleave } from "../domain/interleave.js";
 import { variantGap } from "../domain/mastery.js";
 import { activeGoals, type StudyData } from "../domain/memory.js";
@@ -12,7 +13,7 @@ import { newId, PREFIX } from "./ids.js";
 import { loadState } from "./load.js";
 import { derivedViews, tagStudy } from "./memo.js";
 import { persist, type Ctx, type Kind, type Problem } from "./records.js";
-import { readCompetencies } from "./store.js";
+import { readCompetencies, recordReview } from "./store.js";
 
 const nowIso = (ctx: Ctx) => iso(ctx.rt.clock.now());
 const need = <T>(x: T | undefined, what: string, code: "NOT_FOUND" | "GOAL_NOT_FOUND" | "SESSION_NOT_OPEN" = "NOT_FOUND"): T => {
@@ -117,18 +118,23 @@ export async function endSession(ctx: Ctx, i: SessionEndInput) {
 
 // ───────── hints ─────────
 export interface HintInput { session_id?: string | undefined; activity_id?: string | undefined; item_id?: string | undefined; competency?: string | undefined; rung: number; requested_by: Hint["requested_by"]; after_attempt: boolean; summary: string }
-export async function recordHint(ctx: Ctx, i: HintInput) {
+export const recordHint = (ctx: Ctx, i: HintInput) => saveHint(ctx, i, false);
+/** `tried`: the server itself saw the learner's non-blank try (item_check), so after_attempt needs no record. */
+async function saveHint(ctx: Ctx, i: HintInput, tried: boolean) {
   const { d } = await loadStudy(ctx, ["activity", "item", "session", "hint", "attempt", "review"]);
   if (i.activity_id) need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
   const item = i.item_id ? need(d.items!.find((x) => x.id === i.item_id), `item ${i.item_id}`) : undefined;
   if (i.session_id) need(d.sessions!.find((s) => s.id === i.session_id), `session ${i.session_id}`);
   const competency = i.competency ?? item?.competency ?? (i.activity_id ? compsOf(d.activities.find((a) => a.id === i.activity_id))[0] : undefined);
   const warnings: string[] = [];
-  // after_attempt is checked, not trusted: an activity hint counts as after an attempt only when one is on record.
+  // after_attempt is checked, not trusted: a hint counts as after an attempt only when a try on its activity or item
+  // is on record (an attempt, or a review, which item_check with session_id writes).
   let afterAttempt = i.after_attempt;
-  if (afterAttempt && i.activity_id && !i.item_id && !d.attempts.some((a) => a.activity_id === i.activity_id) && !d.reviews.some((r) => r.activity_id === i.activity_id)) {
+  const onRecord = (i.activity_id && (d.attempts.some((a) => a.activity_id === i.activity_id) || d.reviews.some((r) => r.activity_id === i.activity_id)))
+    || (i.item_id && (d.attempts.some((a) => a.item_id === i.item_id) || d.reviews.some((r) => r.item_id === i.item_id)));
+  if (afterAttempt && !tried && (i.activity_id || i.item_id) && !onRecord) {
     afterAttempt = false;
-    warnings.push("after_attempt was claimed but no attempt is recorded on this activity, so the hint is stored as before an attempt; record the learner's try with chiron_attempt_record first");
+    warnings.push(`after_attempt was claimed but no try is recorded on this ${i.item_id ? "item" : "activity"}, so the hint is stored as before an attempt; record the learner's try first (${i.item_id ? "chiron_item_check with session_id, or chiron_review_record with item_id" : "chiron_attempt_record"})`);
   }
   const onTarget = (d.hints ?? []).filter((h) => (i.activity_id && h.activity_id === i.activity_id) || (i.item_id && h.item_id === i.item_id));
   const top = Math.max(0, ...onTarget.map((h) => h.rung));
@@ -187,11 +193,11 @@ export async function upsertItem(ctx: Ctx, i: { item_id?: string | undefined; it
   if (!item.check) warnings.push("no check key: the item can only be graded by judgment");
   return { item_id: item.id, created: !prev, vetted: item.vetted, ...(prev ? { supersedes: prev.id } : {}), warnings };
 }
-/** The learner has answered this item (or an earlier version of it): a review, an attempt or a hint after a try. */
+/** The learner has answered this item (or an earlier version of it): a review or an attempt. Hints are not tries. */
 function learnerTried(d: StudyData, all: Item[], id: string): boolean {
   const chain = new Set([id]);
   for (let x = all.find((it) => it.id === id); x?.supersedes; x = all.find((it) => it.id === x!.supersedes)) chain.add(x.supersedes);
-  return d.reviews.some((r) => r.item_id && chain.has(r.item_id)) || d.attempts.some((a) => a.item_id && chain.has(a.item_id)) || (d.hints ?? []).some((h) => h.item_id && chain.has(h.item_id) && h.after_attempt);
+  return d.reviews.some((r) => r.item_id && chain.has(r.item_id)) || d.attempts.some((a) => a.item_id && chain.has(a.item_id));
 }
 
 /** What the agent runs to check a lab item. Chiron never runs it. */
@@ -200,16 +206,29 @@ function labCommands(lab: Lab | undefined, id: string): Record<string, unknown> 
   return { lab_id: lab.id, run_from: lab.dir, test_command: lab.test_command, ...(lab.hidden_test_command ? { hidden_test_command: lab.hidden_test_command } : {}), toolchain: lab.toolchain };
 }
 
-/** Grade a response without revealing the key (§8.4). Reveal only after an attempt, and log it as a bottom-out hint. */
-export async function checkItemResponse(ctx: Ctx, i: { item_id: string; response?: string | undefined; order?: number[] | undefined; reveal: boolean; session_id?: string | undefined }) {
-  const { d, raw } = await loadStudy(ctx, ["item", "attempt", "review", "lab"]);
+export interface ItemCheckInput {
+  item_id: string; response?: string | undefined; order?: number[] | undefined; reveal: boolean; session_id?: string | undefined;
+  confidence_pct?: number | undefined; misconception_tag?: string | undefined; no_misconception_reason?: string | undefined;
+}
+/**
+ * Grade a response without revealing the key (§8.4). Reveal only after an attempt, and log it as a bottom-out hint.
+ * With a session, a verdict or a reveal is also a review of the item (§9.1), so requeues survive the conversation.
+ */
+export async function checkItemResponse(ctx: Ctx, i: ItemCheckInput) {
+  const { d, raw } = await loadStudy(ctx, ["item", "attempt", "review", "lab", "activity", "session"]);
   const item = need(d.items!.find((x) => x.id === i.item_id), `item ${i.item_id}`);
+  if (i.session_id) need(d.sessions!.find((s) => s.id === i.session_id), `session ${i.session_id}`);
   // A blank response is not a try: it cannot unlock the answer.
   const answered = (i.response !== undefined && i.response.trim() !== "") || (i.order !== undefined && i.order.length > 0);
   const tried = answered || d.reviews.some((r) => r.item_id === item.id && (!i.session_id || r.session_id === i.session_id)) || d.attempts.some((a) => a.item_id === item.id);
   if (i.reveal && !tried) throw new ChironError("REVEAL_BEFORE_ATTEMPT", "the learner has not tried this item yet", "Get a first try (any non-blank answer, even a guess) and check it before revealing; offer a hint from the ladder instead.");
   const r = answered || item.check?.mode === "rubric" || item.check?.mode === "tests" ? checkItem(item, i.response, i.order) : {};
   const out: Record<string, unknown> = { ...(r.verdict ? { verdict: r.verdict } : {}), ...(r.wrong_positions?.length ? { wrong_positions: r.wrong_positions } : {}) };
+  // The review this check writes: a reveal is a forgot at rung 4, otherwise the verdict decides.
+  const outcome = i.reveal || r.verdict === "incorrect" ? "forgot" : r.verdict === "correct" ? "recalled" : undefined;
+  const known = !!(await readCompetencies(ctx))[item.competency] || d.activities.some((a) => compsOf(a).includes(item.competency));
+  const record = !!i.session_id && outcome !== undefined && known;
+  if (record) requireMisconception(i.confidence_pct, outcome !== "recalled", !!i.misconception_tag, i.no_misconception_reason);
   if (r.agent_only) {
     const c = item.check;
     out["agent_only"] = c?.mode === "rubric" ? { key_ideas: c.key_ideas, ...(c.reference ? { reference: c.reference } : {}) } : c?.mode === "tests" ? labCommands(raw.labs.find((l) => l.id === c.lab_id), c.lab_id) : { note: "no key stored: judge against the competency" };
@@ -218,7 +237,7 @@ export async function checkItemResponse(ctx: Ctx, i: { item_id: string; response
   if (i.reveal) {
     const key = revealKey(item);
     out["revealed"] = typeof key === "string" ? key : JSON.stringify(key);
-    const h = await recordHint(ctx, { session_id: i.session_id, item_id: item.id, competency: item.competency, rung: 4, requested_by: "learner", after_attempt: true, summary: "answer revealed via item_check" });
+    const h = await saveHint(ctx, { session_id: i.session_id, item_id: item.id, competency: item.competency, rung: 4, requested_by: "learner", after_attempt: true, summary: "answer revealed via item_check" }, true);
     out["hint_id"] = h.hint_id;
   }
   // A wrong answer or a revealed one (the reveal is generated help, even after a correct guess) comes back later.
@@ -227,6 +246,16 @@ export async function checkItemResponse(ctx: Ctx, i: { item_id: string; response
     const next = variants.find((x) => x.family !== undefined && x.family === item.family) ?? variants[0];
     out["requeue"] = { item_id: i.reveal && next ? next.id : item.id, ...(variants.length < 2 ? { author_variant: true } : {}) };
   }
+  if (record) {
+    const rv = await recordReview(ctx, {
+      competency: item.competency, item_id: item.id, session_id: i.session_id, performed_at: nowIso(ctx), outcome: outcome!, assistance: i.reveal ? "generated" : "none",
+      ...(i.reveal ? { hint_rung: 4 } : {}), transfer_probe: false, artifacts: [],
+      ...(i.confidence_pct !== undefined ? { confidence_pct: i.confidence_pct } : {}), ...(i.misconception_tag ? { misconception_tag: i.misconception_tag } : {}),
+      ...(i.no_misconception_reason ? { no_misconception_reason: i.no_misconception_reason } : {}),
+    });
+    out["review"] = { review_id: rv.review.id, outcome: rv.review.outcome, counted_as_first_try: rv.counted_as_first_try, due_at: rv.due_at };
+  } else if (outcome !== undefined && !i.session_id) out["recorded"] = "nothing: pass session_id to record this check as a review of the item (do not also call chiron_review_record for it)";
+  else if (outcome !== undefined && !known) out["recorded"] = `nothing: competency "${item.competency}" is not defined; add it with chiron_competency_upsert`;
   return out;
 }
 

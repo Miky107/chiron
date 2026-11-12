@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { itemSchema, recordId, slug } from "../domain/schema.js";
+import { itemSchema, recordId, slug, tag } from "../domain/schema.js";
 import { checkItemResponse, practiceSet, upsertItem } from "../storage/study.js";
 import { append, ctx, read, tool, withSel, type Tool } from "./common.js";
 
 const itemBody = itemSchema.innerType().omit({ schema: true, id: true, project_id: true, created_at: true, supersedes: true, vetted: true })
-  .extend({ vetted: z.boolean().optional().describe("Agent-written items are always created unvetted. After the learner's answer is recorded (an attempt or review with item_id, or a reveal after a try), revise it with item_id and vetted true if the key held up.") });
+  .extend({ vetted: z.boolean().optional().describe("Agent-written items are always created unvetted. After the learner's answer is recorded (an attempt or review with item_id; chiron_item_check with session_id writes the review), revise it with item_id and vetted true if the key held up.") });
 
 /** Practice items: authored prompts with keys the server checks, and short interleaved sets. */
 export const ITEM_TOOLS: Tool[] = [
@@ -16,10 +16,13 @@ export const ITEM_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_item_check", title: "Check a response against an item's key", annotations: append,
-    description: "Grade the learner's response without showing the key. exact, numeric, choice and order items return a verdict (and wrong positions for ordering). rubric and tests items return no verdict: you judge the response against the agent_only keys (never show them before the learner answers) and give no requeue. reveal=true shows the answer only after a non-blank try, is logged as a bottom-out hint, and always returns a requeue (a variant when one exists). An incorrect result asks for a requeue later in the session.",
+    description: "Grade the learner's response without showing the key. exact, numeric, choice and order items return a verdict (and wrong positions for ordering). rubric and tests items return no verdict: you judge the response against the agent_only keys (never show them before the learner answers) and give no requeue. reveal=true shows the answer only after a non-blank try, is logged as a bottom-out hint, and always returns a requeue (a variant when one exists). An incorrect result asks for a requeue later in the session. With session_id the check is also the review of record: the item's schedule and the session's requeue come from it.",
     shape: withSel({
       item_id: recordId, response: z.string().max(8000).optional(), order: z.array(z.number().int().min(0)).max(80).optional().describe("For order items: the line indexes in the learner's order."),
-      reveal: z.boolean().default(false), session_id: recordId.optional(),
+      reveal: z.boolean().default(false), session_id: recordId.optional().describe("The open session. With it, a verdict or a reveal is recorded as a review of the item (correct: recalled; incorrect or revealed: forgot), so requeues and the schedule survive; do not also call chiron_review_record for the same answer."),
+      confidence_pct: z.number().int().min(0).max(100).optional().describe("The learner's confidence before checking, stored on the review."),
+      misconception_tag: tag.optional().describe("Required with session_id when a confident (>= 80%) answer is wrong, unless no_misconception_reason is given."),
+      no_misconception_reason: z.string().min(1).max(500).optional(),
     }),
     run: async (rt, a, o) => checkItemResponse(await ctx(rt, a, o), a),
   }),

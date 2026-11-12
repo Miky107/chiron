@@ -125,6 +125,49 @@ describe("items (§8.4)", () => {
   });
 });
 
+describe("item checks are reviews of record (G4)", () => {
+  const exact = { competency: "c", kind: "recall", prompt: "2+2?", check: { mode: "exact", answer: "4" }, author: "agent" };
+  it("records a review per checked answer in a session, so a reveal requeues in the next plan", async () => {
+    const s = (await h.data("chiron_session_start", {})).session.id;
+    const a = await h.data("chiron_item_upsert", { item: exact });
+    const ok = await h.data("chiron_item_check", { item_id: a.item_id, response: "4", session_id: s, confidence_pct: 70 });
+    expect(ok).toMatchObject({ verdict: "correct", review: { outcome: "recalled", counted_as_first_try: true } });
+    h.at(0.01);
+    const shown = await h.data("chiron_item_check", { item_id: a.item_id, reveal: true, session_id: s });
+    expect(shown.review).toMatchObject({ outcome: "forgot" });
+    const p = await h.data("chiron_plan", { horizon: "today", session_id: s });
+    expect(p.blocks.flatMap((b: any) => b.entries).some((e: any) => e.rule === "requeue" && e.target === "c")).toBe(true);
+    const rows = (await h.data("chiron_export", { format: "ndjson" })).content.split("\n").map((l: string) => JSON.parse(l)).filter((r: any) => r.kind === "review");
+    expect(rows.map((r: any) => [r.outcome, r.hint_rung, r.confidence_pct])).toEqual([["recalled", 0, 70], ["forgot", 4, undefined]]);
+  });
+  it("records nothing without a session, and asks for a misconception on a confident wrong answer", async () => {
+    const a = await h.data("chiron_item_upsert", { item: exact });
+    expect((await h.data("chiron_item_check", { item_id: a.item_id, response: "5" })).recorded).toMatch(/pass session_id/);
+    const s = (await h.data("chiron_session_start", {})).session.id;
+    expect((await h.error("chiron_item_check", { item_id: a.item_id, response: "5", session_id: s, confidence_pct: 90 })).code).toBe("MISCONCEPTION_REQUIRED");
+    const r = await h.data("chiron_item_check", { item_id: a.item_id, response: "5", session_id: s, confidence_pct: 90, misconception_tag: "adds-one" });
+    expect(r.review.outcome).toBe("forgot");
+  });
+});
+
+describe("item hints are not tries (G6)", () => {
+  const exact = { competency: "c", kind: "recall", prompt: "2+2?", check: { mode: "exact", answer: "4" }, author: "agent" };
+  it("stores an item hint claimed after an attempt as before one when no try is on record, and never vets from it", async () => {
+    const a = await h.data("chiron_item_upsert", { item: exact });
+    const hint = await h.data("chiron_hint_record", { item_id: a.item_id, rung: 1, requested_by: "learner", after_attempt: true, summary: "think of counting" });
+    expect(hint.after_attempt).toBe(false);
+    expect(hint.warning).toMatch(/no try is recorded on this item/);
+    expect((await h.data("chiron_item_upsert", { item_id: a.item_id, item: { ...exact, vetted: true } })).vetted).toBe(false);
+  });
+  it("accepts the hint after a recorded check, and vets after it", async () => {
+    const s = (await h.data("chiron_session_start", {})).session.id;
+    const a = await h.data("chiron_item_upsert", { item: exact });
+    await h.data("chiron_item_check", { item_id: a.item_id, response: "5", session_id: s });
+    expect((await h.data("chiron_hint_record", { item_id: a.item_id, session_id: s, rung: 1, requested_by: "learner", after_attempt: true, summary: "count" })).after_attempt).toBe(true);
+    expect((await h.data("chiron_item_upsert", { item_id: a.item_id, item: { ...exact, vetted: true } })).vetted).toBe(true);
+  });
+});
+
 describe("assessment levels", () => {
   it("caps a guessed right answer without assessed reasoning below independent_solution", async () => {
     const a = await activity();
