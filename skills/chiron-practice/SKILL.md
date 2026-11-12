@@ -1,6 +1,6 @@
 ---
 name: chiron-practice
-description: "Use when the user wants exercises or hands-on practice: 'give me exercises', 'practice problems', 'a coding kata', 'let me try a proof', 'set up a lab to practise X', 'dame ejercicios', 'quiero practicar'. Hints only; never write the learner's solution. Not for building the user's real project."
+description: "Use when the user wants exercises or hands-on practice: 'give me a coding exercise on X', 'an exercise on…', 'practice problems', 'a coding kata', 'no hints until I try', 'let me try a proof', 'set up a lab to practise X', 'dame un ejercicio', 'quiero practicar'. Tracks the attempt; hints only, never the learner's solution. Not for building the user's real project."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->

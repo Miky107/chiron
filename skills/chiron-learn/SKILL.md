@@ -1,6 +1,6 @@
 ---
 name: chiron-learn
-description: "Use when the user wants to learn or deeply understand a new concept, not just get an answer: 'teach me…', 'I want to learn…', 'help me understand… so I can do it myself', 'enséñame…', 'quiero aprender…'. Starts with prediction questions, then examples. Not for quick lookups or tasks the user just wants done."
+description: "Use when the user wants to learn or understand a new concept, from scratch or in depth, not just get an answer: 'I want to learn X from scratch', 'teach me…', 'help me understand… so I can do it myself', 'quiero aprender… desde cero', 'enséñame…'. Asks a prediction question before any explanation. Not for quick lookups, resuming a study session, or tasks the user wants done."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->

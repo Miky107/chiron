@@ -2,10 +2,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { VERSION } from "./core/version.js";
 import { defaultRuntime } from "./runtime.js";
+import { SERVER_INSTRUCTIONS } from "./tools/instructions.js";
 import { TOOLS, invoke } from "./tools/registry.js";
 
 const rt = defaultRuntime("mcp");
-const server = new McpServer({ name: "chiron", version: VERSION });
+const server = new McpServer({ name: "chiron", version: VERSION }, { instructions: SERVER_INSTRUCTIONS });
 
 for (const tool of TOOLS) {
   server.registerTool(

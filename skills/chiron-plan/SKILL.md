@@ -1,6 +1,6 @@
 ---
 name: chiron-plan
-description: "Use when the user sets a learning goal, has an exam or deadline, shares a syllabus, course outline or textbook to organize, or asks for a study plan: 'I have an exam on…', 'plan my week', 'organize this course', 'tengo examen el…', 'arma mi plan de estudio'. Also when study is requested and no study project exists yet."
+description: "Use when the user has an exam, final, test or deadline, sets a learning goal, asks for a study plan or a study session to be planned, or shares a syllabus to organize: 'I have a final in two weeks', 'plan a 40-minute study session', 'plan my week', 'tengo examen el…', 'arma mi plan de estudio'. Also first-time setup when study is requested and no study project exists."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->

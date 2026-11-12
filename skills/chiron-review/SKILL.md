@@ -1,6 +1,6 @@
 ---
 name: chiron-review
-description: "Use when the user wants to be quizzed or to review: 'quiz me', 'flashcards', 'test me on…', 'review what's due', 'pregúntame', 'repasemos', 'tarjetas'. Retrieval before any answer; record the first try. Not for summarizing notes."
+description: "Use when the user wants to be quizzed or to review: 'quiz me', 'flashcards', 'test me on…', 'review what's due', 'what is due today', 'pregúntame', 'repasemos', 'tarjetas'. Retrieval before any answer; record the first try. Not for summarizing notes."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->

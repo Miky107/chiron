@@ -1,6 +1,6 @@
 ---
 name: chiron-assess
-description: "Use right after the learner submits an attempt, or when they ask to check, grade or correct their work, including photos or PDFs of handwritten work: 'check my solution', 'is my proof right', 'grade this', 'corrige mi ejercicio', 'revisa mi demostración'. Evidence-based; never inflate."
+description: "Use right after the learner submits an attempt or answer, or when they ask to check, grade or correct their work, including photos or PDFs of handwritten work: 'check my solution', 'here is my attempt', 'is my proof right', 'grade this', 'corrige mi ejercicio', 'revisa mi demostración'. Evidence-based; never inflate."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->

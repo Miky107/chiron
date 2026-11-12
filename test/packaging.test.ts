@@ -91,7 +91,7 @@ describe("packaging", () => {
   });
   it("activation eval covers every skill and the hard negatives", () => {
     const cases = (parseYaml(fs.readFileSync("eval/activation.yaml", "utf8")) as { cases: { expect: string; prompt: string }[] }).cases;
-    expect(cases).toHaveLength(36);
+    expect(cases).toHaveLength(41);
     for (const d of [...SKILLS, "none"]) expect(cases.filter((c) => c.expect === d).length, d).toBeGreaterThanOrEqual(5);
     expect(cases.filter((c) => c.expect === "none")).toHaveLength(6);
   });

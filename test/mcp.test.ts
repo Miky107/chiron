@@ -27,6 +27,12 @@ describe("MCP server over stdio (real SDK client)", () => {
     for (const n of ["chiron_attempt_record", "chiron_assessment_record", "chiron_project_init"]) expect(by[n]?.annotations?.readOnlyHint, n).toBe(false);
     expect(tools.every((t) => t.annotations?.openWorldHint === false && t.annotations?.destructiveHint === false)).toBe(true);
   });
+  it("sends instructions that route study intents to the skills and hold the tutor contract", () => {
+    const ins = client.getInstructions() ?? "";
+    for (const s of ["chiron-start", "chiron-plan", "chiron-learn", "chiron-practice", "chiron-review", "chiron-assess"]) expect(ins).toContain(s);
+    for (const p of ["quiero aprender", "what should I study today", "continue my study", "give me a coding exercise", "I have a final in two weeks", "just give me the answer"]) expect(ins).toContain(p);
+    expect(ins.length).toBeLessThan(2000);
+  });
   it("never guesses the project from its own working directory", async () => {
     const r = await call("chiron_project_status", {});
     expect(r.isError).toBe(true);

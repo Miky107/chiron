@@ -1146,14 +1146,16 @@ The set drops from 8 skills to 6. Each user intent has exactly one owner, and th
 
 ### 17.3 Trigger descriptions
 
+The MCP server also sends instructions (`src/tools/instructions.ts`) that route the same intents to these skills, because a host may answer without consulting skill descriptions; QA round 1 saw "quiero aprender…" and "what should I study today" answered with no skill at all.
+
 Each description is 200–400 characters. It leads with the trigger, quotes literal user phrases in English and Spanish, and ends with a boundary clause. None depends on the word "Chiron". The combined description and `when_to_use` stay under 1,024 characters for every host.
 
-- **chiron-start:** "Use when the user starts or resumes studying or asks what to do next or how they are doing: 'what should I study today', 'where did I leave off', 'continue studying', 'how am I doing', 'qué estudio hoy', 'dónde me quedé', 'cómo voy'. Not for one-off factual questions with no wish to learn."
-- **chiron-plan:** "Use when the user sets a learning goal, has an exam or deadline, shares a syllabus, course outline or textbook to organize, or asks for a study plan: 'I have an exam on…', 'plan my week', 'organize this course', 'tengo examen el…', 'arma mi plan de estudio'. Also when study is requested and no study project exists yet."
-- **chiron-learn:** "Use when the user wants to learn or deeply understand a new concept, not just get an answer: 'teach me…', 'I want to learn…', 'help me understand… so I can do it myself', 'enséñame…', 'quiero aprender…'. Starts with prediction questions, then examples. Not for quick lookups or tasks the user just wants done."
-- **chiron-practice:** "Use when the user wants exercises or hands-on practice: 'give me exercises', 'practice problems', 'a coding kata', 'let me try a proof', 'set up a lab to practise X', 'dame ejercicios', 'quiero practicar'. Hints only; never write the learner's solution. Not for building the user's real project."
-- **chiron-review:** "Use when the user wants to be quizzed or to review: 'quiz me', 'flashcards', 'test me on…', 'review what's due', 'pregúntame', 'repasemos', 'tarjetas'. Retrieval before any answer; record the first try. Not for summarizing notes."
-- **chiron-assess:** "Use right after the learner submits an attempt, or when they ask to check, grade or correct their work, including photos or PDFs of handwritten work: 'check my solution', 'is my proof right', 'grade this', 'corrige mi ejercicio', 'revisa mi demostración'. Evidence-based; never inflate."
+- **chiron-start:** "Use when the user starts, continues or resumes studying, or asks what to study today, what is next or how they are doing: 'what should I study today', 'continue my study', 'where did I leave off', 'how am I doing', 'show my progress', 'qué estudio hoy', 'sigamos estudiando', 'cómo voy'. Opens and closes a recorded session. Not for one-off factual questions."
+- **chiron-plan:** "Use when the user has an exam, final, test or deadline, sets a learning goal, asks for a study plan or a study session to be planned, or shares a syllabus to organize: 'I have a final in two weeks', 'plan a 40-minute study session', 'plan my week', 'tengo examen el…', 'arma mi plan de estudio'. Also first-time setup when study is requested and no study project exists."
+- **chiron-learn:** "Use when the user wants to learn or understand a new concept, from scratch or in depth, not just get an answer: 'I want to learn X from scratch', 'teach me…', 'help me understand… so I can do it myself', 'quiero aprender… desde cero', 'enséñame…'. Asks a prediction question before any explanation. Not for quick lookups, resuming a study session, or tasks the user wants done."
+- **chiron-practice:** "Use when the user wants exercises or hands-on practice: 'give me a coding exercise on X', 'an exercise on…', 'practice problems', 'a coding kata', 'no hints until I try', 'let me try a proof', 'set up a lab to practise X', 'dame un ejercicio', 'quiero practicar'. Tracks the attempt; hints only, never the learner's solution. Not for building the user's real project."
+- **chiron-review:** "Use when the user wants to be quizzed or to review: 'quiz me', 'flashcards', 'test me on…', 'review what's due', 'what is due today', 'pregúntame', 'repasemos', 'tarjetas'. Retrieval before any answer; record the first try. Not for summarizing notes."
+- **chiron-assess:** "Use right after the learner submits an attempt or answer, or when they ask to check, grade or correct their work, including photos or PDFs of handwritten work: 'check my solution', 'here is my attempt', 'is my proof right', 'grade this', 'corrige mi ejercicio', 'revisa mi demostración'. Evidence-based; never inflate."
 
 ### 17.4 Agents
 
@@ -1183,7 +1185,7 @@ There is one `SessionStart` hook: `node ${CLAUDE_PLUGIN_ROOT}/cli/chiron.js hook
 
 ### 17.6 Activation evaluation
 
-An `eval/activation.yaml` file holds 36 prompts:
+An `eval/activation.yaml` file holds 41 prompts (36 at first, plus 5 activation misses from QA round 1):
 
 - 6 positive prompts per skill, in English and Spanish;
 - 6 hard negatives, such as "what is a derivative" with no wish to learn, "write this function for me" in the user's real project, and "summarize my notes".
