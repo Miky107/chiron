@@ -118,15 +118,25 @@ export async function endSession(ctx: Ctx, i: SessionEndInput) {
 // ───────── hints ─────────
 export interface HintInput { session_id?: string | undefined; activity_id?: string | undefined; item_id?: string | undefined; competency?: string | undefined; rung: number; requested_by: Hint["requested_by"]; after_attempt: boolean; summary: string }
 export async function recordHint(ctx: Ctx, i: HintInput) {
-  const { d } = await loadStudy(ctx, ["activity", "item", "session"]);
+  const { d } = await loadStudy(ctx, ["activity", "item", "session", "hint", "attempt", "review"]);
   if (i.activity_id) need(d.activities.find((a) => a.id === i.activity_id), `activity ${i.activity_id}`);
   const item = i.item_id ? need(d.items!.find((x) => x.id === i.item_id), `item ${i.item_id}`) : undefined;
   if (i.session_id) need(d.sessions!.find((s) => s.id === i.session_id), `session ${i.session_id}`);
   const competency = i.competency ?? item?.competency ?? (i.activity_id ? compsOf(d.activities.find((a) => a.id === i.activity_id))[0] : undefined);
-  const rec = { schema: SCHEMAS.hint, ...base(ctx, PREFIX.hint), ...strip({ session_id: i.session_id, activity_id: i.activity_id, item_id: i.item_id, competency }), rung: i.rung, requested_by: i.requested_by, after_attempt: i.after_attempt, summary: i.summary, given_at: nowIso(ctx) } as Hint;
+  const warnings: string[] = [];
+  // after_attempt is checked, not trusted: an activity hint counts as after an attempt only when one is on record.
+  let afterAttempt = i.after_attempt;
+  if (afterAttempt && i.activity_id && !i.item_id && !d.attempts.some((a) => a.activity_id === i.activity_id) && !d.reviews.some((r) => r.activity_id === i.activity_id)) {
+    afterAttempt = false;
+    warnings.push("after_attempt was claimed but no attempt is recorded on this activity, so the hint is stored as before an attempt; record the learner's try with chiron_attempt_record first");
+  }
+  const onTarget = (d.hints ?? []).filter((h) => (i.activity_id && h.activity_id === i.activity_id) || (i.item_id && h.item_id === i.item_id));
+  const top = Math.max(0, ...onTarget.map((h) => h.rung));
+  if (i.rung > (onTarget.length ? top + 1 : 1)) warnings.push(`rung ${i.rung} skips ${onTarget.length ? `rung ${top + 1} (highest so far: ${top})` : "the lower rungs (no hint recorded yet)"}: climb one rung at a time, and record each rung you give`);
+  const rec = { schema: SCHEMAS.hint, ...base(ctx, PREFIX.hint), ...strip({ session_id: i.session_id, activity_id: i.activity_id, item_id: i.item_id, competency }), rung: i.rung, requested_by: i.requested_by, after_attempt: afterAttempt, summary: i.summary, given_at: nowIso(ctx) } as Hint;
   const hint = await persist(ctx, "hint", rec);
-  const warning = i.rung === 4 && !i.after_attempt ? "bottom-out hint before any attempt: the answer was given, so the next attempt counts as generated; offer a smaller hint first next time" : undefined;
-  return { hint_id: hint.id, rung_name: RUNG_NAMES[i.rung], implies: assistanceForRung(i.rung), ...(warning ? { warning } : {}) };
+  if (i.rung === 4 && !afterAttempt) warnings.push("bottom-out hint before any attempt: the answer was given, so the next attempt counts as generated; offer a smaller hint first next time");
+  return { hint_id: hint.id, rung_name: RUNG_NAMES[i.rung], implies: assistanceForRung(i.rung), after_attempt: afterAttempt, ...(warnings.length ? { warning: warnings.join("; "), warnings } : {}) };
 }
 const strip = <T extends Record<string, unknown>>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
@@ -160,16 +170,28 @@ const citing = (as: { id: string; attempt_ids: string[] }[], id: string) => as.f
 // ───────── items ─────────
 export type ItemBody = Omit<Item, "schema" | "id" | "project_id" | "created_at" | "supersedes">;
 export async function upsertItem(ctx: Ctx, i: { item_id?: string | undefined; item: Omit<ItemBody, "vetted"> & { vetted?: boolean | undefined } }) {
-  const { d } = await loadStudy(ctx, ["item"]);
+  const { d, raw } = await loadStudy(ctx, ["item", "attempt", "review", "hint"]);
   const prev = i.item_id ? need(d.items!.find((x) => x.id === i.item_id), `item ${i.item_id}`) : undefined;
-  // Agent-written items start unvetted: they may be wrong, and only vetted items support a mastery claim.
-  const vetted = i.item.author === "agent" ? i.item.vetted === true : i.item.vetted ?? true;
+  const warnings: string[] = [];
+  // Agent-written items start unvetted: they may be wrong, and only vetted items support a mastery claim. The agent's
+  // own check of its key is not independent, so vetting needs a learner's try on an earlier version of the item.
+  let vetted = i.item.author === "agent" ? false : i.item.vetted ?? true;
+  if (i.item.author === "agent" && i.item.vetted === true) {
+    if (prev && learnerTried(d, raw.items, prev.id)) vetted = true;
+    else warnings.push("an agent-written item is stored unvetted until a learner's try confirms its key; after the learner has answered it, revise it with item_id and vetted true");
+  }
   const rec = { ...i.item, schema: SCHEMAS.item, ...base(ctx, PREFIX.item), vetted, ...(prev ? { supersedes: prev.id } : {}), created_at: nowIso(ctx) } as Item;
   const item = await persist(ctx, "item", rec);
   const comps = await readCompetencies(ctx);
-  const warnings = [...(comps[item.competency] ? [] : [`competency "${item.competency}" is not defined yet`]), ...variantGap(item.competency, liveItems([...d.items!, item]))];
+  warnings.push(...(comps[item.competency] ? [] : [`competency "${item.competency}" is not defined yet`]), ...variantGap(item.competency, liveItems([...d.items!, item])));
   if (!item.check) warnings.push("no check key: the item can only be graded by judgment");
   return { item_id: item.id, created: !prev, vetted: item.vetted, ...(prev ? { supersedes: prev.id } : {}), warnings };
+}
+/** The learner has answered this item (or an earlier version of it): a review, an attempt or a hint after a try. */
+function learnerTried(d: StudyData, all: Item[], id: string): boolean {
+  const chain = new Set([id]);
+  for (let x = all.find((it) => it.id === id); x?.supersedes; x = all.find((it) => it.id === x!.supersedes)) chain.add(x.supersedes);
+  return d.reviews.some((r) => r.item_id && chain.has(r.item_id)) || d.attempts.some((a) => a.item_id && chain.has(a.item_id)) || (d.hints ?? []).some((h) => h.item_id && chain.has(h.item_id) && h.after_attempt);
 }
 
 /** What the agent runs to check a lab item. Chiron never runs it. */
@@ -182,9 +204,10 @@ function labCommands(lab: Lab | undefined, id: string): Record<string, unknown> 
 export async function checkItemResponse(ctx: Ctx, i: { item_id: string; response?: string | undefined; order?: number[] | undefined; reveal: boolean; session_id?: string | undefined }) {
   const { d, raw } = await loadStudy(ctx, ["item", "attempt", "review", "lab"]);
   const item = need(d.items!.find((x) => x.id === i.item_id), `item ${i.item_id}`);
-  const answered = i.response !== undefined || i.order !== undefined;
+  // A blank response is not a try: it cannot unlock the answer.
+  const answered = (i.response !== undefined && i.response.trim() !== "") || (i.order !== undefined && i.order.length > 0);
   const tried = answered || d.reviews.some((r) => r.item_id === item.id && (!i.session_id || r.session_id === i.session_id)) || d.attempts.some((a) => a.item_id === item.id);
-  if (i.reveal && !tried) throw new ChironError("REVEAL_BEFORE_ATTEMPT", "the learner has not tried this item yet", "Get a first try (any answer, even a guess) and check it before revealing; offer a hint from the ladder instead.");
+  if (i.reveal && !tried) throw new ChironError("REVEAL_BEFORE_ATTEMPT", "the learner has not tried this item yet", "Get a first try (any non-blank answer, even a guess) and check it before revealing; offer a hint from the ladder instead.");
   const r = answered || item.check?.mode === "rubric" || item.check?.mode === "tests" ? checkItem(item, i.response, i.order) : {};
   const out: Record<string, unknown> = { ...(r.verdict ? { verdict: r.verdict } : {}), ...(r.wrong_positions?.length ? { wrong_positions: r.wrong_positions } : {}) };
   if (r.agent_only) {
@@ -198,7 +221,12 @@ export async function checkItemResponse(ctx: Ctx, i: { item_id: string; response
     const h = await recordHint(ctx, { session_id: i.session_id, item_id: item.id, competency: item.competency, rung: 4, requested_by: "learner", after_attempt: true, summary: "answer revealed via item_check" });
     out["hint_id"] = h.hint_id;
   }
-  if (r.verdict === "incorrect") out["requeue"] = { item_id: item.id, ...(liveItems(d.items!).filter((x) => x.competency === item.competency && !x.retired).length < 2 ? { author_variant: true } : {}) };
+  // A wrong answer or a revealed one (the reveal is generated help, even after a correct guess) comes back later.
+  if (r.verdict === "incorrect" || i.reveal) {
+    const variants = liveItems(d.items!).filter((x) => x.competency === item.competency && !x.retired && x.id !== item.id);
+    const next = variants.find((x) => x.family !== undefined && x.family === item.family) ?? variants[0];
+    out["requeue"] = { item_id: i.reveal && next ? next.id : item.id, ...(variants.length < 2 ? { author_variant: true } : {}) };
+  }
   return out;
 }
 

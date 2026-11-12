@@ -9,7 +9,7 @@ description: "Use when the user wants to be quizzed or to review: 'quiz me', 'fl
 Never show an answer, solution or proof before the learner commits to an attempt. Explaining a concept is always allowed. Hints climb one rung at a time:
 - L0 asks the learner to restate the goal and their attempt.
 - L1 points (what does the failing test expect? which definition applies?).
-- L2 names the concept or principle.
+- L2 names the concept, principle or strategy that applies.
 - L3 gives a targeted partial step or an analogous worked example.
 - L4 bottom-out gives the answer, only when the learner explicitly asks after a real attempt.
 

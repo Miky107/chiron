@@ -6,7 +6,7 @@ import * as store from "../storage/store.js";
 import { closeActivity, endSession, recordHint, startSession, supersedeAttempt } from "../storage/study.js";
 import { append, artifacts, artifactSpec, ctx, idem, read, tool, withCheckTimes, withSel, type Tool } from "./common.js";
 
-const rung = z.number().int().min(0).max(4);
+const rung = z.number().int().min(0).max(4).describe("Hint ladder rung: 0 restate_goal (ask the learner to restate the goal and their attempt), 1 point_to_idea (a pointer or question), 2 strategy (name the concept, principle or strategy), 3 partial_step (a targeted partial step or analogous worked example), 4 bottom_out (the answer).");
 
 /** The study loop: sessions, activities, attempts, hints, assessments and reviews. */
 export const STUDY_TOOLS: Tool[] = [
@@ -64,7 +64,7 @@ export const STUDY_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_hint_record", title: "Record a hint", annotations: append,
-    description: "Record each hint as you give it, on the ladder: 0 restate the goal, 1 point to the relevant idea, 2 suggest a strategy, 3 give a partial step, 4 bottom-out (the answer). Give the smallest rung that unblocks the learner, and only after they have tried. The next attempt or review on the same activity or item is labelled from the highest rung recorded.",
+    description: "Record every hint in the same turn you give it, including a pointer after a wrong attempt and each repeated 'just give me the answer' request. Ladder: 0 restate the goal, 1 point to the relevant idea, 2 name the concept, principle or strategy, 3 give a targeted partial step, 4 bottom-out (the answer). Climb one rung at a time from the smallest that unblocks the learner; a skipped rung is warned. Record the rung of the most direct content you gave: walking through a case is rung 3, not a pointer. The summary says what you said, not what the learner did. after_attempt is checked against the attempts on record. The next attempt or review on the same activity or item is labelled from the highest rung recorded.",
     shape: withSel({
       session_id: recordId.optional(), activity_id: recordId.optional(), item_id: recordId.optional(), competency: slug.optional(),
       rung, requested_by: z.enum(["learner", "agent"]).default("learner"), after_attempt: z.boolean().default(false).describe("The learner had already tried before this hint."),
@@ -74,18 +74,20 @@ export const STUDY_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_attempt_record", title: "Record an attempt", annotations: append,
-    description: "Record what the learner submitted, with an honest assistance label (none, hint, pair_programming, generated, unknown) and whether it was observed or user-reported. Capture the learner's own confidence before giving any feedback. Hints recorded with chiron_hint_record since the previous attempt raise the label automatically. A retry on the same study day is not a first try. Files are referenced and hashed in place. Retrying with the same client_ref returns the existing attempt.",
+    description: "Record what the learner submitted, with an honest assistance label (none, hint, pair_programming, generated, unknown) and whether it was observed or user-reported. Capture the learner's own confidence before giving any feedback. Hints recorded with chiron_hint_record since the previous attempt raise the label automatically. A retry on the same study day is not a first try. Files are referenced and hashed in place. Retrying with the same client_ref returns the existing attempt. Pass item_id whenever the work answers a stored item, and create an activity first (item ids never go in activity_id). Work that contains an agent-written reference (an item key or a lab's reference file) is recorded as generated.",
     shape: withSel({
       activity_id: recordId, type: z.enum(["explanation", "prediction", "solution", "derivation", "code", "critique", "experiment_report", "retrieval"]),
-      summary: z.string().min(1).max(8000), fidelity: z.enum(["verbatim", "summary", "files_only"]),
-      assistance_level: z.enum(ASSISTANCE), assistance_evidence: z.enum(ASSISTANCE_EVIDENCE), assistance_notes: z.string().max(1000).optional(),
+      summary: z.string().min(1).max(8000), fidelity: z.enum(["verbatim", "summary", "files_only"]).describe("verbatim only when summary is the learner's exact text; otherwise summary."),
+      assistance_level: z.enum(ASSISTANCE).describe("unknown unless you saw the help or the learner said what help they used."),
+      assistance_evidence: z.enum(ASSISTANCE_EVIDENCE).describe("observed: you saw it; user_reported: the learner said it (quote them in assistance_notes); unknown otherwise."),
+      assistance_notes: z.string().max(1000).optional(),
       hints: z.number().int().min(0).max(100).optional().describe("How many hints were given. A hint that reveals the answer makes the attempt 'generated'."),
       hint_max_rung: rung.optional().describe("Highest hint rung given before submission, if not recorded with chiron_hint_record."),
       bottom_out: z.boolean().optional().describe("The answer was shown before the learner submitted (rung 4)."),
       session_id: recordId.optional(), item_id: recordId.optional(),
       self_confidence: confidenceInput.optional().describe("The learner's confidence in their answer (0-100, or guessing/unsure/maybe/fairly sure/certain), asked before feedback."),
       predicted_outcome: z.enum(["meets", "partially_meets", "does_not_meet"]).optional().describe("The learner's prediction of the assessment, asked before feedback."),
-      reflection: z.string().max(2000).optional().describe("The learner's own words on what was hard or what they would change."),
+      reflection: z.string().max(2000).optional().describe("The learner's own words on what was hard or what they would change. Ask for it with the confidence question; never write it yourself, leave it out if they gave none."),
       artifacts, started_at: isoTimestamp.optional(), submitted_at: isoTimestamp.optional(), client_ref: z.string().max(100).optional(),
     }),
     run: async (rt, a, o) => {

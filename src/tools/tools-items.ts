@@ -4,19 +4,19 @@ import { checkItemResponse, practiceSet, upsertItem } from "../storage/study.js"
 import { append, ctx, read, tool, withSel, type Tool } from "./common.js";
 
 const itemBody = itemSchema.innerType().omit({ schema: true, id: true, project_id: true, created_at: true, supersedes: true, vetted: true })
-  .extend({ vetted: z.boolean().optional().describe("Agent-written items start unvetted; set true only once the learner or a check confirmed the key.") });
+  .extend({ vetted: z.boolean().optional().describe("Agent-written items are always created unvetted. After the learner's answer is recorded (an attempt or review with item_id, or a reveal after a try), revise it with item_id and vetted true if the key held up.") });
 
 /** Practice items: authored prompts with keys the server checks, and short interleaved sets. */
 export const ITEM_TOOLS: Tool[] = [
   tool({
     name: "chiron_item_upsert", title: "Add or revise a practice item", annotations: append,
-    description: "Store a retrieval or practice item for a competency: prompt, kind, a check key (exact, numeric, choice, order, tests or rubric) and its variant family and surface features. Revising (item_id) appends a new version that replaces the old. Agent-written items are unvetted and never support a mastery claim until vetted. Returns warnings when the competency lacks variants, surface variety or a compare_cases item.",
+    description: "Store a retrieval or practice item for a competency: prompt, kind, a check key (exact, numeric, choice, order, tests or rubric) and its variant family and surface features. Revising (item_id) appends a new version that replaces the old. Agent-written items are stored unvetted, whatever vetted says, and never support a mastery claim until a revision after the learner's try vets them. The prompt you show must describe how the item is really graded: only tests items run hidden cases. Keys live in the learner's own project, so they are out of view, not secret. Returns warnings when the competency lacks variants, surface variety or a compare_cases item.",
     shape: withSel({ item_id: recordId.optional().describe("Revise this item."), item: itemBody }),
     run: async (rt, a, o) => upsertItem(await ctx(rt, a, o), { item_id: a.item_id, item: a.item as never }),
   }),
   tool({
     name: "chiron_item_check", title: "Check a response against an item's key", annotations: append,
-    description: "Grade the learner's response without showing the key: returns correct/partial/incorrect (and wrong positions for ordering). Rubric and test items return the key ideas for you only. reveal=true shows the answer, but only after an attempt, and is logged as a bottom-out hint. An incorrect result asks for a requeue later in the session.",
+    description: "Grade the learner's response without showing the key. exact, numeric, choice and order items return a verdict (and wrong positions for ordering). rubric and tests items return no verdict: you judge the response against the agent_only keys (never show them before the learner answers) and give no requeue. reveal=true shows the answer only after a non-blank try, is logged as a bottom-out hint, and always returns a requeue (a variant when one exists). An incorrect result asks for a requeue later in the session.",
     shape: withSel({
       item_id: recordId, response: z.string().max(8000).optional(), order: z.array(z.number().int().min(0)).max(80).optional().describe("For order items: the line indexes in the learner's order."),
       reveal: z.boolean().default(false), session_id: recordId.optional(),
