@@ -57,7 +57,7 @@ describe("standalone learning loop in an arbitrary directory", () => {
   it("refuses overclaiming and never overwrites", async () => {
     await fs.writeFile(path.join(dir, "a.py"), "print(1)\n");
     await data("chiron_project_init", { name: "P", objective: "o" });
-    const act = (await data("chiron_activity_create", { title: "t", kind: "programming", goal: "g", success_condition: "s" })).activity;
+    const act = (await data("chiron_activity_create", { title: "t", kind: "programming", goal: "g", success_condition: "s", competencies: ["c"] })).activity;
     const att = (await data("chiron_attempt_record", { activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "generated", assistance_evidence: "observed", artifacts: [{ path: "a.py" }] })).attempt;
     const bad = await call("chiron_assessment_record", { activity_id: act.id, attempt_ids: [att.id], assessment: body({ level_demonstrated: "independent_solution" }) });
     expect(bad.ok).toBe(false);
@@ -69,8 +69,8 @@ describe("standalone learning loop in an arbitrary directory", () => {
     const lie = await call("chiron_attempt_record", { activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "none", assistance_evidence: "observed", hints: 2 });
     expect(lie.ok === false && lie.error.code).toBe("RULE_VIOLATION");
     const rated = await data("chiron_attempt_record", { activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "hint", assistance_evidence: "observed", hints: 1, self_confidence: "high", predicted_outcome: "meets" });
-    expect(rated.attempt.self_assessment).toEqual({ confidence: "high", predicted_outcome: "meets" });
-    const we = (await data("chiron_activity_create", { title: "w", kind: "math", scaffold: "worked_example", goal: "g", success_condition: "s" })).activity;
+    expect(rated.attempt.self_assessment).toEqual({ confidence_pct: 90, predicted_outcome: "meets" });
+    const we = (await data("chiron_activity_create", { title: "w", kind: "math", scaffold: "worked_example", goal: "g", success_condition: "s", competencies: ["c"] })).activity;
     const watt = (await data("chiron_attempt_record", { activity_id: we.id, type: "explanation", summary: "s", fidelity: "summary", assistance_level: "none", assistance_evidence: "observed" })).attempt;
     const over = await call("chiron_assessment_record", { activity_id: we.id, attempt_ids: [watt.id], assessment: body() });
     expect(over.ok === false && over.error.message).toMatch(/worked_example/);
@@ -91,7 +91,7 @@ describe("safety and failure modes", () => {
     expect(miss.ok).toBe(false);
     await data("chiron_project_init", { name: "P", objective: "o" });
     expect((await call("chiron_project_init", { name: "P", objective: "o" })).ok).toBe(false);
-    const act = (await data("chiron_activity_create", { title: "t", kind: "other", goal: "g", success_condition: "s" })).activity;
+    const act = (await data("chiron_activity_create", { title: "t", kind: "other", goal: "g", success_condition: "s", competencies: ["c"] })).activity;
     const base = { activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "none", assistance_evidence: "observed" };
     const outside = await fs.mkdtemp(path.join(os.tmpdir(), "chiron-out-"));
     await fs.writeFile(path.join(outside, "x.txt"), "x");
@@ -106,7 +106,7 @@ describe("safety and failure modes", () => {
   });
   it("reports corrupt YAML and unsupported schema without crashing", async () => {
     await data("chiron_project_init", { name: "P", objective: "o" });
-    const act = (await data("chiron_activity_create", { title: "t", kind: "other", goal: "g", success_condition: "s" })).activity;
+    const act = (await data("chiron_activity_create", { title: "t", kind: "other", goal: "g", success_condition: "s", competencies: ["c"] })).activity;
     await fs.writeFile(path.join(dir, ".chiron/activities/chact_zzzzzzzz1.yaml"), "a: [unclosed\n");
     await fs.writeFile(path.join(dir, ".chiron/activities/chact_zzzzzzzz2.yaml"), "schema: chiron.activity/v9\n");
     await fs.writeFile(path.join(dir, ".chiron/activities/chact_zzzzzzzz3.yaml"), "schema: chiron.activity/v1\nx: !!js/function 'f'\n");
@@ -117,7 +117,7 @@ describe("safety and failure modes", () => {
   });
   it("concurrent writers produce distinct, valid records", async () => {
     await data("chiron_project_init", { name: "P", objective: "o" });
-    const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => call("chiron_activity_create", { title: `t${i}`, kind: "other", goal: "g", success_condition: "s" })));
+    const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => call("chiron_activity_create", { title: `t${i}`, kind: "other", goal: "g", success_condition: "s", competencies: ["c"] })));
     expect(rs.every((r) => r.ok)).toBe(true);
     expect((await data("chiron_project_status")).counts.activities).toBe(8);
   });

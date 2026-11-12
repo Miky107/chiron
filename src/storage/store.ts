@@ -16,73 +16,16 @@ import {
 import { viewArtifact, captureArtifact, type ArtifactSpec } from "./artifacts.js";
 import { createTextExclusive, atomicWriteText, resolveInside, withLock } from "./fsafe.js";
 import { newId, PREFIX } from "./ids.js";
+import { audit, persist, type Ctx, type Kind, type Problem } from "./records.js";
+import { loadState } from "./load.js";
 import type { Project, Runtime } from "./project.js";
 import { readYamlFile, stringifyYaml, validateRecord } from "./yaml.js";
 
-export interface Ctx { rt: Runtime; project: Project }
-
-type Kind = "activity" | "attempt" | "assessment" | "review" | "rediscovery";
-const KINDS = {
-  activity: { dir: "activities", schema: activitySchema, tag: SCHEMAS.activity },
-  attempt: { dir: "attempts", schema: attemptSchema, tag: SCHEMAS.attempt },
-  assessment: { dir: "assessments", schema: assessmentSchema, tag: SCHEMAS.assessment },
-  review: { dir: "reviews", schema: reviewSchema, tag: SCHEMAS.review },
-  rediscovery: { dir: "rediscoveries", schema: rediscoverySchema, tag: SCHEMAS.rediscovery },
-} as const;
-
-export interface Problem { file: string; code: string; message: string }
-
-async function audit(ctx: Ctx, action: string, id: string): Promise<void> {
-  const line = JSON.stringify({ at: iso(ctx.rt.clock.now()), action, id, tool_version: VERSION, ...(ctx.rt.host ? { host: ctx.rt.host } : {}) }) + "\n";
-  try { await fs.appendFile(await resolveInside(ctx.project.root, `${CHIRON_DIR}/audit.jsonl`), line); } catch { /* the record is the source of truth */ }
-}
-
-/** Create a record exclusively (never overwrites), then re-read and validate it to prove it persisted. */
-async function persist<T extends { id: string }>(ctx: Ctx, kind: Kind, rec: T): Promise<T> {
-  const k = KINDS[kind];
-  const rel = `${CHIRON_DIR}/${k.dir}/${rec.id}.yaml`;
-  const abs = await resolveInside(ctx.project.root, rel);
-  const parsed = (k.schema as z.ZodTypeAny).parse(rec) as T; // fail before touching disk
-  await createTextExclusive(abs, stringifyYaml(parsed));
-  const back = validateRecord(k.schema as z.ZodTypeAny, await readYamlFile(abs, rel), rel, k.tag) as T;
-  if (back.id !== rec.id) throw new ChironError("IO_ERROR", `persisted record did not verify: ${rel}`);
-  await audit(ctx, `${kind}.create`, rec.id);
-  return back;
-}
-
-async function listKind<T>(ctx: Ctx, kind: Kind): Promise<{ records: T[]; problems: Problem[] }> {
-  const k = KINDS[kind];
-  const dir = await resolveInside(ctx.project.root, `${CHIRON_DIR}/${k.dir}`);
-  const records: T[] = [];
-  const problems: Problem[] = [];
-  let names: string[] = [];
-  try { names = (await fs.readdir(dir)).filter((n) => n.endsWith(".yaml")).sort(); } catch { return { records, problems }; }
-  for (const n of names) {
-    const rel = `${CHIRON_DIR}/${k.dir}/${n}`;
-    try {
-      const rec = validateRecord(k.schema as z.ZodTypeAny, await readYamlFile(path.join(dir, n), rel), rel, k.tag) as { id: string; project_id: string };
-      if (rec.id !== n.slice(0, -5)) throw new ChironError("CORRUPT_RECORD", `${rel}: id ${rec.id} does not match the file name`);
-      if (rec.project_id !== ctx.project.meta.id) throw new ChironError("CORRUPT_RECORD", `${rel}: belongs to another project (${rec.project_id})`);
-      records.push(rec as T);
-    } catch (e) {
-      problems.push({ file: rel, code: e instanceof ChironError ? e.code : "IO_ERROR", message: e instanceof Error ? e.message : String(e) });
-    }
-  }
-  return { records, problems };
-}
-
-const NONE = { records: [], problems: [] } as { records: never[]; problems: Problem[] };
-
-/** Read only the record kinds an operation needs; reads are linear in the number of records. */
+export type { Ctx, Problem } from "./records.js";
+/** Read only the record kinds an operation needs, under the names the read models use. */
 async function loadAll(ctx: Ctx, only?: Kind[]) {
-  const want = (k: Kind) => !only || only.includes(k);
-  const [a, t, s, r, d] = await Promise.all([
-    want("activity") ? listKind<Activity>(ctx, "activity") : NONE, want("attempt") ? listKind<Attempt>(ctx, "attempt") : NONE,
-    want("assessment") ? listKind<Assessment>(ctx, "assessment") : NONE, want("review") ? listKind<Review>(ctx, "review") : NONE,
-    want("rediscovery") ? listKind<Rediscovery>(ctx, "rediscovery") : NONE,
-  ]);
-  const byTime = <X extends { created_at?: string; assessed_at?: string }>(x: X[]) => x.sort((p, q) => Date.parse(p.assessed_at ?? p.created_at ?? "") - Date.parse(q.assessed_at ?? q.created_at ?? ""));
-  return { activities: byTime(a.records), attempts: byTime(t.records), assessments: byTime(s.records), reviews: byTime(r.records), rediscoveries: byTime(d.records), problems: [...a.problems, ...t.problems, ...s.problems, ...r.problems, ...d.problems] };
+  const st = await loadState(ctx, only);
+  return { ...st, activities: st.activitys, rediscoveries: st.rediscoverys };
 }
 
 export async function readCompetencies(ctx: Ctx): Promise<Record<string, Competency>> {
@@ -341,7 +284,7 @@ export async function exportSummary(ctx: Ctx): Promise<{ format: "markdown"; con
   const assessmentsOf = groupBy(d.assessments, (x) => [x.activity_id]);
   for (const a of d.activities) {
     L.push(`### ${a.title} (${a.id})`, `- kind/role/scaffold: ${a.kind}/${a.role}/${a.scaffold}; goal: ${a.goal}; success condition: ${a.success_condition}`);
-    for (const t of attemptsOf.get(a.id) ?? []) L.push(`- attempt ${t.id} at ${t.submitted_at}: assistance **${t.assistance.level}** (${t.assistance.evidence}${t.assistance.hints !== undefined ? `, ${t.assistance.hints} hint(s)` : ""})${t.self_assessment?.confidence ? `; self-rated confidence ${t.self_assessment.confidence}` : ""}; files: ${t.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
+    for (const t of attemptsOf.get(a.id) ?? []) L.push(`- attempt ${t.id} at ${t.submitted_at}: assistance **${t.assistance.level}** (${t.assistance.evidence}${t.assistance.hints !== undefined ? `, ${t.assistance.hints} hint(s)` : ""})${t.self_assessment?.confidence_pct !== undefined ? `; self-rated confidence ${t.self_assessment.confidence_pct}%` : ""}; files: ${t.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
     for (const s of assessmentsOf.get(a.id) ?? []) {
       L.push(`- assessment ${s.id} at ${s.assessed_at}${s.supersedes ? ` (supersedes ${s.supersedes})` : ""}: **${s.outcome}** (confidence ${s.confidence}, assistance ${s.assistance}); files: ${s.artifacts.map((r) => `${r.path}@${r.sha256.slice(0, 12)}`).join(", ") || "none"}`);
       if (s.level_demonstrated) L.push(`  - level demonstrated: ${s.level_demonstrated}`);

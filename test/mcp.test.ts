@@ -39,9 +39,9 @@ describe("MCP server over stdio (real SDK client)", () => {
   it("runs init → activity → attempt → resume and verifies persistence on disk", async () => {
     await fs.writeFile(path.join(dir, "k.py"), "print('x')\n");
     expect((await call("chiron_project_init", { project_root: dir, name: "P", objective: "o" })).isError).toBe(false);
-    const act = (await call("chiron_activity_create", { project_root: dir, title: "t", kind: "programming", goal: "g", success_condition: "s" })).out.data.activity;
+    const act = (await call("chiron_activity_create", { project_root: dir, title: "t", kind: "programming", goal: "g", success_condition: "s", competencies: ["c"] })).out.data.activity;
     const att = (await call("chiron_attempt_record", { project_root: dir, activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "none", assistance_evidence: "observed", artifacts: [{ path: "k.py" }] })).out.data.attempt;
-    expect(await fs.readFile(path.join(dir, ".chiron/attempts", `${att.id}.yaml`), "utf8")).toContain("chiron.attempt/v1");
+    expect(await fs.readFile(path.join(dir, ".chiron/attempts", `${att.id}.yaml`), "utf8")).toContain("chiron.attempt/v2");
     const res = (await call("chiron_resume", { project_root: dir })).out.data;
     expect(res.last_attempt.id).toBe(att.id);
     expect(res.files[0].open_path).toBe(path.join(await fs.realpath(dir), "k.py"));

@@ -11,7 +11,7 @@ const day = (d: number) => new Date(Date.UTC(2026, 0, 1 + d)).toISOString().repl
 const dim = (status: "meets" | "partial" | "not_met" | "not_assessed" = "meets") => ({ status, basis: "model_judgment" as const, check_ids: [] });
 
 function act(over: Partial<Activity> = {}): Activity {
-  return { schema: "chiron.activity/v1", id: id("chact"), project_id: P, title: "t", kind: "other", role: "practice", scaffold: "full_problem", goal: "g", success_condition: "s", competencies: ["c"], sources: [], relations: {}, created_at: day(0), ...over } as Activity;
+  return { schema: "chiron.activity/v2", uncategorized: false, id: id("chact"), project_id: P, title: "t", kind: "other", role: "practice", scaffold: "full_problem", goal: "g", success_condition: "s", competencies: ["c"], sources: [], relations: {}, created_at: day(0), ...over } as Activity;
 }
 function body(over: Partial<AssessmentBody> = {}): AssessmentBody {
   return {
@@ -21,10 +21,10 @@ function body(over: Partial<AssessmentBody> = {}): AssessmentBody {
   } as AssessmentBody;
 }
 function asm(a: Activity, at: number, over: Partial<Assessment> = {}): Assessment {
-  return { ...body(), schema: "chiron.assessment/v1", id: id("chasm"), project_id: P, activity_id: a.id, attempt_ids: [id("chatt")], assessed_at: day(at), assistance: "none", artifacts: [], changed_since_attempt: [], tool_version: "x", ...over } as Assessment;
+  return { ...body(), schema: "chiron.assessment/v2", id: id("chasm"), project_id: P, activity_id: a.id, attempt_ids: [id("chatt")], assessed_at: day(at), assistance: "none", artifacts: [], changed_since_attempt: [], tool_version: "x", ...over } as Assessment;
 }
 const rev = (at: number, outcome: Review["outcome"], assistance: Review["assistance"] = "none"): Review =>
-  ({ schema: "chiron.review/v1", id: id("chrev"), project_id: P, competency: "c", performed_at: day(at), outcome, assistance, transfer_probe: false, artifacts: [], created_at: day(at) }) as Review;
+  ({ schema: "chiron.review/v2", id: id("chrev"), project_id: P, competency: "c", performed_at: day(at), outcome, assistance, transfer_probe: false, artifacts: [], created_at: day(at), hint_rung: 0, easy_accepted: false }) as Review;
 const data = (activities: Activity[], assessments: Assessment[], reviews: Review[] = [], extra: Partial<Parameters<typeof progress>[0]> = {}) => ({ activities, attempts: [], assessments, reviews, competencies: {}, ...extra });
 const only = (d: ReturnType<typeof data>, c = "c") => progress(d, c)[0]!;
 
@@ -85,14 +85,14 @@ describe("progress", () => {
   it("suggests fading the scaffold and flags unmet prerequisites", () => {
     const c = act({ scaffold: "completion" });
     expect(only(data([c], [asm(c, 0, { level_demonstrated: "guided_application" })])).suggested_next).toMatch(/without the worked steps/);
-    const base = { name: "n", prerequisites: [] as string[] };
+    const base = { name: "n", prerequisites: [] as string[], importance: "supporting" as const, confusable_with: [], external_refs: [] };
     const p = only(data([act()], [], [], { competencies: { c: { ...base, prerequisites: ["basics"] }, basics: base } }));
     expect(p.blocked_by).toEqual(["basics"]);
     expect(p.suggested_next).toMatch(/prerequisite basics/);
   });
   it("measures calibration from confidence given before feedback", () => {
     const a = act();
-    const att = (conf: "low" | "high"): Attempt => ({ id: id("chatt"), self_assessment: { confidence: conf, predicted_outcome: "meets" } }) as Attempt;
+    const att = (conf: "low" | "high"): Attempt => ({ id: id("chatt"), self_assessment: { confidence_pct: conf === "high" ? 90 : 30, predicted_outcome: "meets" } }) as unknown as Attempt;
     const hi = att("high"), lo = att("low");
     const fail = asm(a, 0, { attempt_ids: [hi.id], outcome: "does_not_meet", level_demonstrated: undefined, next_steps: [{ type: "practice", description: "x" }] });
     const ok = asm(a, 1, { attempt_ids: [lo.id] });
@@ -156,10 +156,10 @@ describe("regressions from review", () => {
   });
   it("calibration uses the latest conclusive result and includes reviews", () => {
     const a = act();
-    const t = { id: id("chatt"), self_assessment: { confidence: "high" } } as Attempt;
+    const t = { id: id("chatt"), self_assessment: { confidence_pct: 90 } } as unknown as Attempt;
     const fail = asm(a, 0, { attempt_ids: [t.id], outcome: "does_not_meet", level_demonstrated: undefined, next_steps: [{ type: "practice", description: "x" }] });
     const inc = asm(a, 1, { attempt_ids: [t.id], outcome: "inconclusive", level_demonstrated: undefined, dimensions: body().dimensions });
-    const r = { ...rev(2, "forgot"), confidence: "high" } as Review;
+    const r = { ...rev(2, "forgot"), confidence_pct: 90 } as Review;
     expect(only(data([a], [fail, inc], [r], { attempts: [t] })).calibration).toMatchObject({ rated: 2, high_confidence_errors: 2 });
   });
 });

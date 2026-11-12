@@ -23,7 +23,10 @@ function violation(message: string, hint?: string): never {
   throw new ChironError("RULE_VIOLATION", message, hint);
 }
 
-export function validateActivity(a: Pick<Activity, "role" | "transfer_distance" | "relations">): void {
+/** Checks for a new activity. Legacy role=review activities still read, but new ones must use review_record. */
+export function validateActivity(a: Pick<Activity, "role" | "transfer_distance" | "relations"> & Partial<Pick<Activity, "competencies" | "uncategorized">>): void {
+  if (a.role === "review") violation('role "review" is no longer accepted for new activities', "Record spaced retrieval with review_record (or the plan's review entries); use role practice for a fresh task.");
+  if (a.competencies && a.competencies.length === 0 && !a.uncategorized) violation("an activity needs at least one competency", "Name the competencies it practices, or pass uncategorized: true if it truly belongs to none.");
   if (a.transfer_distance && a.role !== "transfer") violation("transfer_distance is only meaningful on a transfer activity");
   if (a.relations.transfer_of && a.role !== "transfer") violation("transfer_of requires role=transfer");
 }

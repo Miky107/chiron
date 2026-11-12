@@ -3,6 +3,8 @@ export type ErrorCode =
   | "PROJECT_REQUIRED"
   | "PROJECT_NOT_FOUND"
   | "PROJECT_EXISTS"
+  | "NO_PROJECT"
+  | "AMBIGUOUS_PROJECT"
   | "INVALID_CONFIG"
   | "UNSUPPORTED_SCHEMA"
   | "CORRUPT_RECORD"
@@ -17,7 +19,10 @@ export type ErrorCode =
   | "INVALID_PDF"
   | "RULE_VIOLATION"
   | "LOCKED"
-  | "IO_ERROR";
+  | "IO_ERROR"
+  | "REVEAL_BEFORE_ATTEMPT"
+  | "MISCONCEPTION_REQUIRED"
+  | "ATTRIBUTION_REQUIRED";
 
 export class ChironError extends Error {
   constructor(

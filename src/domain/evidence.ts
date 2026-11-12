@@ -16,7 +16,8 @@ export interface Data {
 /** When a review happened: never later than when it was recorded, so a future-dated review cannot fake a delay. */
 export const reviewTime = (r: Pick<Review, "performed_at" | "created_at">): number => Math.min(ts(r.performed_at), ts(r.created_at));
 
-export const compsOf = (a: Activity | undefined): string[] => (a && a.competencies.length ? a.competencies : ["general"]);
+/** Competencies an activity covers. Uncategorized work has none: it never counts toward a made-up "general". */
+export const compsOf = (a: Activity | undefined): string[] => a?.competencies ?? [];
 
 export const isSuccess = (a: Assessment): boolean => a.outcome === "meets" || a.outcome === "partially_meets";
 
@@ -46,6 +47,10 @@ export function evidencedLevel(a: Assessment, act: Activity | undefined): Level 
   return levelIndex(lvl) > levelIndex(cap) ? cap : lvl;
 }
 
+/** Confidence at or above this percentage counts as high (a confident error is worth a follow-up). */
+export const HIGH_CONFIDENCE = 75;
+export const LOW_CONFIDENCE = 40;
+
 export interface Calibration {
   /** Assessed attempts where the learner rated their confidence before feedback. */
   rated: number;
@@ -68,21 +73,21 @@ export function calibration(assessments: Assessment[], attemptsById: Map<string,
   const latest = new Map<string, Assessment>();
   for (const a of assessments) if (a.outcome !== "inconclusive") for (const id of a.attempt_ids) latest.set(id, a);
   const c: Calibration = { rated: 0, overconfident: 0, underconfident: 0, high_confidence_errors: 0, predictions: 0, predictions_matched: 0 };
-  const rate = (conf: string | undefined, met: boolean, failed: boolean) => {
-    if (!conf) return;
+  const rate = (pct: number | undefined, met: boolean, failed: boolean) => {
+    if (pct === undefined) return;
     c.rated++;
-    if (conf === "high" && !met) c.overconfident++;
-    if (conf === "low" && met) c.underconfident++;
-    if (conf === "high" && failed) c.high_confidence_errors++;
+    if (pct >= HIGH_CONFIDENCE && !met) c.overconfident++;
+    if (pct <= LOW_CONFIDENCE && met) c.underconfident++;
+    if (pct >= HIGH_CONFIDENCE && failed) c.high_confidence_errors++;
   };
   for (const [id, a] of latest) {
     const s = attemptsById.get(id)?.self_assessment;
     if (!s) continue;
     const outcome = a.outcome;
     // A confident error is a failed answer or a specific misconception, even inside partly correct work.
-    rate(s.confidence, outcome === "meets", outcome === "does_not_meet" || a.misconceptions.length > 0);
+    rate(s.confidence_pct, outcome === "meets", outcome === "does_not_meet" || a.misconceptions.length > 0);
     if (s.predicted_outcome) { c.predictions++; if (s.predicted_outcome === outcome) c.predictions_matched++; }
   }
-  for (const r of reviews) rate(r.confidence, r.outcome === "recalled", r.outcome === "forgot");
+  for (const r of reviews) rate(r.confidence_pct, r.outcome === "recalled", r.outcome === "forgot");
   return c;
 }

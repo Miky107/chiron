@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { iso } from "../core/clock.js";
 import { ChironError } from "../core/errors.js";
-import { ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, CONFIDENCE, SCAFFOLDS, TRANSFER_DISTANCE, assessmentBody, isoTimestamp, recordId, rediscoveryBody, slug, sourceRef } from "../domain/schema.js";
+import { ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, SCAFFOLDS, confidenceInput, TRANSFER_DISTANCE, assessmentBody, isoTimestamp, recordId, rediscoveryBody, slug, sourceRef } from "../domain/schema.js";
 import type { ArtifactSpec } from "../storage/artifacts.js";
 import { initProject, registerProject, resolveProject, unregisterProject, type Runtime } from "../storage/project.js";
 import * as store from "../storage/store.js";
@@ -78,13 +78,15 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_activity_create", title: "Create an activity", annotations: append,
-    description: "Record a task (diagnostic, practice, transfer, review, investigation). Keep tasks short. Set scaffold honestly: a worked_example evidences at most explanation and a completion task at most guided_application. If it has a challenge file, write that file first and pass its project-relative path.",
+    description: "Record a task (diagnostic, practice, transfer, investigation; spaced reviews go through review_record). Keep tasks short. Set scaffold honestly: a worked_example evidences at most explanation and a completion task at most guided_application. If it has a challenge file, write that file first and pass its project-relative path.",
     shape: withSel({
       title: z.string().min(1).max(300), kind: z.enum(ACTIVITY_KINDS), role: z.enum(ROLES).default("practice"),
       scaffold: z.enum(SCAFFOLDS).default("full_problem").describe("worked_example (solution shown, learner explains), completion (partial solution to finish), full_problem."),
       transfer_distance: z.enum(TRANSFER_DISTANCE).optional().describe("For role=transfer: near (same kind of problem, new surface) or far (new context or representation)."),
       goal: z.string().min(1).max(2000), success_condition: z.string().min(1).max(2000),
-      competencies: z.array(slug).default([]), challenge_file: z.string().max(512).optional(),
+      competencies: z.array(slug).default([]).describe("At least one, unless uncategorized is true."),
+      uncategorized: z.boolean().default(false).describe("Set only for work that genuinely belongs to no competency; it then counts toward none."),
+      challenge_file: z.string().max(512).optional(),
       sources: z.array(sourceRef).default([]),
       transfer_of: recordId.optional().describe("Activity this one transfers (a new context for the same competency)."), follows: recordId.optional(),
     }),
@@ -112,7 +114,7 @@ export const TOOLS: Tool[] = [
       summary: z.string().min(1).max(8000), fidelity: z.enum(["verbatim", "summary", "files_only"]),
       assistance_level: z.enum(ASSISTANCE), assistance_evidence: z.enum(ASSISTANCE_EVIDENCE), assistance_notes: z.string().max(1000).optional(),
       hints: z.number().int().min(0).max(100).optional().describe("How many hints were given. A hint that reveals the answer makes the attempt 'generated'."),
-      self_confidence: z.enum(CONFIDENCE).optional().describe("The learner's confidence in their answer, asked before feedback."),
+      self_confidence: confidenceInput.optional().describe("The learner's confidence in their answer (0-100, or guessing/unsure/maybe/fairly sure/certain), asked before feedback."),
       predicted_outcome: z.enum(["meets", "partially_meets", "does_not_meet"]).optional().describe("The learner's prediction of the assessment, asked before feedback."),
       reflection: z.string().max(2000).optional().describe("The learner's own words on what was hard or what they would change."),
       artifacts, started_at: isoTimestamp.optional(), submitted_at: isoTimestamp.optional(), client_ref: z.string().max(100).optional(),
@@ -122,8 +124,8 @@ export const TOOLS: Tool[] = [
       return store.recordAttempt(c, {
         activity_id: a.activity_id, type: a.type, summary: a.summary, fidelity: a.fidelity,
         assistance: { level: a.assistance_level, evidence: a.assistance_evidence, ...(a.hints !== undefined ? { hints: a.hints } : {}), ...(a.assistance_notes ? { notes: a.assistance_notes } : {}) },
-        ...(a.self_confidence || a.predicted_outcome || a.reflection
-          ? { self_assessment: { ...(a.self_confidence ? { confidence: a.self_confidence } : {}), ...(a.predicted_outcome ? { predicted_outcome: a.predicted_outcome } : {}), ...(a.reflection ? { reflection: a.reflection } : {}) } }
+        ...(a.self_confidence !== undefined || a.predicted_outcome || a.reflection
+          ? { self_assessment: { ...(a.self_confidence !== undefined ? { confidence_pct: a.self_confidence } : {}), ...(a.predicted_outcome ? { predicted_outcome: a.predicted_outcome } : {}), ...(a.reflection ? { reflection: a.reflection } : {}) } }
           : {}),
         artifacts: a.artifacts as ArtifactSpec[], ...(a.started_at ? { started_at: a.started_at } : {}),
         submitted_at: a.submitted_at ?? iso(c.rt.clock.now()), ...(a.client_ref ? { client_ref: a.client_ref } : {}),
@@ -160,12 +162,12 @@ export const TOOLS: Tool[] = [
     description: "Record a spaced-review result from the learner's first unaided try (recalled, partial, forgot), the assistance used and their confidence before the answer was revealed. Only unassisted recall lengthens the interval; generated answers count as forgot. Returns the next due date.",
     shape: withSel({
       competency: slug, activity_id: recordId.optional(), performed_at: isoTimestamp.optional(), outcome: z.enum(["recalled", "partial", "forgot"]),
-      assistance: z.enum(ASSISTANCE), confidence: z.enum(CONFIDENCE).optional().describe("The learner's confidence before the answer was revealed."), transfer_probe: z.boolean().default(false), notes: z.string().max(2000).optional(), artifacts,
+      assistance: z.enum(ASSISTANCE), confidence: confidenceInput.optional().describe("The learner's confidence before the answer was revealed (0-100 or a word)."), transfer_probe: z.boolean().default(false), notes: z.string().max(2000).optional(), artifacts,
     }),
     run: async (rt, a, o) => {
       const c = await ctx(rt, a, o);
-      const { project_root: _r, project: _p, ...rest } = a;
-      return store.recordReview(c, { ...rest, performed_at: a.performed_at ?? iso(c.rt.clock.now()) } as never);
+      const { project_root: _r, project: _p, confidence, ...rest } = a;
+      return store.recordReview(c, { ...rest, ...(confidence !== undefined ? { confidence_pct: confidence } : {}), performed_at: a.performed_at ?? iso(c.rt.clock.now()) } as never);
     },
   }),
   tool({

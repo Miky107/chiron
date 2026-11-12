@@ -1,0 +1,122 @@
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import type { z } from "zod";
+import { iso } from "../core/clock.js";
+import { ChironError } from "../core/errors.js";
+import { CHIRON_DIR, LEGACY_SCHEMAS, SCHEMAS, VERSION } from "../core/version.js";
+import {
+  activityCloseSchema, activityFromV1, activitySchema, activityV1Schema, assessmentFromV1, assessmentSchema, assessmentV1Schema,
+  attemptFromV1, attemptSchema, attemptSupersedeSchema, attemptV1Schema, goalSchema, hintSchema, itemSchema, rediscoverySchema,
+  reviewFromV1, reviewSchema, reviewV1Schema, sessionEndSchema, sessionSchema,
+} from "../domain/schema.js";
+import { createTextExclusive, ensureDir, resolveInside } from "./fsafe.js";
+import type { Project, Runtime } from "./project.js";
+import { readYamlFile, stringifyYaml } from "./yaml.js";
+
+export interface Ctx { rt: Runtime; project: Project }
+export interface Problem { file: string; code: string; message: string }
+
+interface KindSpec {
+  dir: string;
+  schema: z.ZodTypeAny;
+  tag: string;
+  /** Older versions that are still read, each with an adapter to the current shape. Never written. */
+  legacy?: { tag: string; schema: z.ZodTypeAny; adapt: (x: never) => unknown };
+}
+
+/** Every record kind: one immutable YAML file per record under `.chiron/<dir>/`. */
+export const KINDS = {
+  activity: { dir: "activities", schema: activitySchema, tag: SCHEMAS.activity, legacy: { tag: LEGACY_SCHEMAS.activity, schema: activityV1Schema, adapt: activityFromV1 } },
+  attempt: { dir: "attempts", schema: attemptSchema, tag: SCHEMAS.attempt, legacy: { tag: LEGACY_SCHEMAS.attempt, schema: attemptV1Schema, adapt: attemptFromV1 } },
+  assessment: { dir: "assessments", schema: assessmentSchema, tag: SCHEMAS.assessment, legacy: { tag: LEGACY_SCHEMAS.assessment, schema: assessmentV1Schema, adapt: assessmentFromV1 } },
+  review: { dir: "reviews", schema: reviewSchema, tag: SCHEMAS.review, legacy: { tag: LEGACY_SCHEMAS.review, schema: reviewV1Schema, adapt: reviewFromV1 } },
+  rediscovery: { dir: "rediscoveries", schema: rediscoverySchema, tag: SCHEMAS.rediscovery },
+  goal: { dir: "goals", schema: goalSchema, tag: SCHEMAS.goal },
+  session: { dir: "sessions", schema: sessionSchema, tag: SCHEMAS.session },
+  session_end: { dir: "sessions", schema: sessionEndSchema, tag: SCHEMAS.session_end },
+  item: { dir: "items", schema: itemSchema, tag: SCHEMAS.item },
+  hint: { dir: "hints", schema: hintSchema, tag: SCHEMAS.hint },
+  activity_close: { dir: "activities", schema: activityCloseSchema, tag: SCHEMAS.activity_close },
+  attempt_supersede: { dir: "attempts", schema: attemptSupersedeSchema, tag: SCHEMAS.attempt_supersede },
+} satisfies Record<string, KindSpec>;
+export type Kind = keyof typeof KINDS;
+export type RecordOf<K extends Kind> = z.infer<(typeof KINDS)[K]["schema"]>;
+
+/**
+ * Records that annotate another record share its directory with a suffix, so the original file is never
+ * rewritten: `<activity>.close.yaml`, `<attempt>.supersede.yaml`, `<session>.end.yaml`.
+ */
+const SUFFIX: Partial<Record<Kind, string>> = { activity_close: ".close", attempt_supersede: ".supersede", session_end: ".end" };
+const fileId = (kind: Kind, name: string): string | undefined => {
+  const base = name.slice(0, -5);
+  const suf = SUFFIX[kind];
+  if (suf) return base.endsWith(suf) ? base.slice(0, -suf.length) : undefined;
+  return base.includes(".") ? undefined : base;
+};
+/** The id a file name must match: the record's own id, or for a suffix record the record it annotates. */
+const ownerId = (kind: Kind, rec: Record<string, unknown>): string =>
+  String(kind === "activity_close" ? rec["activity_id"] : kind === "attempt_supersede" ? rec["attempt_id"] : kind === "session_end" ? rec["session_id"] : rec["id"]);
+
+/** Validate a parsed document of `kind`, reading legacy versions through their adapter. */
+export function decode<K extends Kind>(kind: K, raw: unknown, label: string): RecordOf<K> {
+  const k: KindSpec = KINDS[kind];
+  const t = raw && typeof raw === "object" ? (raw as Record<string, unknown>)["schema"] : undefined;
+  const spec = t === k.tag ? { schema: k.schema, adapt: (x: unknown) => x } : k.legacy && t === k.legacy.tag ? { schema: k.legacy.schema, adapt: k.legacy.adapt as (x: unknown) => unknown } : undefined;
+  if (!spec) {
+    throw new ChironError("UNSUPPORTED_SCHEMA", `${label}: schema ${JSON.stringify(t)} is not supported (expected ${k.tag})`, "Upgrade Chiron or leave this file untouched; it was not modified.");
+  }
+  const r = spec.schema.safeParse(raw);
+  if (!r.success) throw new ChironError("CORRUPT_RECORD", `${label}: ${r.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`);
+  return spec.adapt(r.data) as RecordOf<K>;
+}
+
+/** Append one line to the month's audit log. Best effort: the record itself is the source of truth. */
+export async function audit(ctx: Ctx, action: string, id: string): Promise<void> {
+  const at = iso(ctx.rt.clock.now());
+  const line = JSON.stringify({ at, action, id, tool_version: VERSION, ...(ctx.rt.host ? { host: ctx.rt.host } : {}) }) + "\n";
+  try {
+    const dir = await ensureDir(ctx.project.root, `${CHIRON_DIR}/audit`);
+    await fs.appendFile(path.join(dir, `${at.slice(0, 7)}.jsonl`), line);
+  } catch { /* never fail a write because the log could not be appended */ }
+}
+
+/** Create a record exclusively (never overwrites), then re-read and validate it to prove it persisted. */
+export async function persist<K extends Kind>(ctx: Ctx, kind: K, rec: RecordOf<K>): Promise<RecordOf<K>> {
+  const k = KINDS[kind];
+  const owner = ownerId(kind, rec as Record<string, unknown>);
+  const rel = `${CHIRON_DIR}/${k.dir}/${owner}${SUFFIX[kind] ?? ""}.yaml`;
+  const check = k.schema.safeParse(rec); // fail before touching disk
+  if (!check.success) throw new ChironError("INVALID_INPUT", check.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; "));
+  const parsed = check.data as RecordOf<K>;
+  await ensureDir(ctx.project.root, `${CHIRON_DIR}/${k.dir}`);
+  const abs = await resolveInside(ctx.project.root, rel);
+  await createTextExclusive(abs, stringifyYaml(parsed));
+  const back = decode(kind, await readYamlFile(abs, rel), rel);
+  if ((back as { id: string }).id !== (rec as { id: string }).id) throw new ChironError("IO_ERROR", `persisted record did not verify: ${rel}`);
+  await audit(ctx, `${kind}.create`, (rec as { id: string }).id);
+  return back;
+}
+
+/** Read every record of a kind. Bad files become problems, never exceptions: one corrupt file must not hide the rest. */
+export async function listKind<K extends Kind>(ctx: Ctx, kind: K): Promise<{ records: RecordOf<K>[]; problems: Problem[] }> {
+  const k = KINDS[kind];
+  const dir = await resolveInside(ctx.project.root, `${CHIRON_DIR}/${k.dir}`);
+  const records: RecordOf<K>[] = [];
+  const problems: Problem[] = [];
+  let names: string[] = [];
+  try { names = (await fs.readdir(dir)).filter((n) => n.endsWith(".yaml")).sort(); } catch { return { records, problems }; }
+  for (const n of names) {
+    const expect = fileId(kind, n);
+    if (expect === undefined) continue;
+    const rel = `${CHIRON_DIR}/${k.dir}/${n}`;
+    try {
+      const rec = decode(kind, await readYamlFile(path.join(dir, n), rel), rel) as Record<string, unknown>;
+      if (ownerId(kind, rec) !== expect) throw new ChironError("CORRUPT_RECORD", `${rel}: id ${ownerId(kind, rec)} does not match the file name`);
+      if (rec["project_id"] !== ctx.project.meta.id) throw new ChironError("CORRUPT_RECORD", `${rel}: belongs to another project (${String(rec["project_id"])})`);
+      records.push(rec as RecordOf<K>);
+    } catch (e) {
+      problems.push({ file: rel, code: e instanceof ChironError ? e.code : "IO_ERROR", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return { records, problems };
+}
