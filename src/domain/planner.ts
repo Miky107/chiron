@@ -12,7 +12,7 @@ export type Horizon = "next" | "today" | "week";
 export type DeferReason = "budget" | "band" | "backlog" | "blocked" | "stale";
 
 export interface Entry { rule: Rule; target: string; item_id?: string; activity_id?: string; prompt_preview?: string; est_min: number; reason: string; evidence: string[]; method_id_step?: boolean }
-export interface Deferred { rule: Rule; target: string; deferred_reason: DeferReason; reason: string }
+export interface Deferred { rule: Rule; target: string; activity_id?: string; deferred_reason: DeferReason; reason: string }
 export interface Block { kind: string; entries: Entry[]; mode?: "interleaved" | "blocked"; note?: string }
 export interface Day { date: string; study_day: boolean; est_min: number; reviews: number; new: string[]; note?: string }
 export interface Plan {
@@ -107,7 +107,7 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
     if (assessed.has(a.id) || closed.has(a.id) || a.role === "review") continue;
     const lastTouch = Math.max(Date.parse(a.created_at), ...c.d.attempts.filter((x) => x.activity_id === a.id).map((x) => Date.parse(x.submitted_at)));
     const target = compsOf(a)[0] ?? "uncategorized";
-    if (c.now.getTime() - lastTouch > staleDays * DAY) deferred.push({ rule: "open_activity", target, deferred_reason: "stale", reason: `"${a.title}" untouched for over ${staleDays} days; resume it or close it with activity_close` });
+    if (c.now.getTime() - lastTouch > staleDays * DAY) deferred.push({ rule: "open_activity", target, activity_id: a.id, deferred_reason: "stale", reason: `"${a.title}" untouched for over ${staleDays} days; resume it or close it with activity_close` });
     else list.push({ rule: "open_activity", target, activity_id: a.id, prompt_preview: a.title.slice(0, 120), est_min: ACTIVITY_MIN, reason: `open: "${a.title}" is not assessed yet`, evidence: [a.id], priority: 1 });
   }
   const order = prerequisiteOrder(c.comps, c.scope);

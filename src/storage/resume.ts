@@ -1,0 +1,83 @@
+import { iso } from "../core/clock.js";
+import { DAY } from "../domain/evidence.js";
+import { activeGoals, dueUnits, memoryStates, trialsOf } from "../domain/memory.js";
+import { plan, type Entry } from "../domain/planner.js";
+import { progress as progressOf } from "../domain/progress.js";
+import { viewArtifact } from "./artifacts.js";
+import type { Ctx } from "./records.js";
+import { lastActivityIn, loadStudy, openSessions } from "./study.js";
+
+/** An open session idle this long is reported as interrupted; the next session_start closes it as inferred. */
+const INTERRUPTED_MS = 6 * 3_600_000;
+const LONG_ABSENCE_DAYS = 14;
+const REVIEW_MIN = 2;
+
+const entry = (e: Entry) => ({ rule: e.rule, target: e.target, ...(e.activity_id ? { activity_id: e.activity_id } : {}), ...(e.item_id ? { item_id: e.item_id } : {}), ...(e.prompt_preview ? { prompt_preview: e.prompt_preview } : {}), est_min: e.est_min, reason: e.reason });
+
+/**
+ * Where the learner left off (design §14.3): the open session, the time since last study and what came due,
+ * the planner's next step with alternatives, stale work listed apart (it never outranks due reviews), open
+ * misconceptions per competency, files, and goals. After a long absence the opening line is neutral and the
+ * plan is triaged (LEARNING_SCIENCE.md §3 and §15): no guilt, no "missed", just what fits.
+ */
+export async function resume(ctx: Ctx) {
+  const { d, problems } = await loadStudy(ctx);
+  const now = ctx.rt.clock.now();
+  const nowMs = now.getTime();
+  const trials = trialsOf(d);
+  const states = memoryStates(d, { now }, trials);
+  const prog = progressOf(d, undefined, { now, trials, states });
+
+  const times = [...trials.map((t) => t.t), ...d.attempts.map((a) => Date.parse(a.submitted_at)), ...(d.session_ends ?? []).map((e) => Date.parse(e.ended_at))].filter((t) => t <= nowMs);
+  const last = times.length ? Math.max(...times) : undefined;
+  const elapsed = last === undefined ? null : Math.floor((nowMs - last) / DAY);
+  const due = dueUnits(states, now);
+  const cameDue = last === undefined ? due : due.filter((s) => Date.parse(s.due_at!) > last);
+
+  const open = openSessions(d).map((s) => {
+    const idle = nowMs - lastActivityIn(d, s);
+    return { id: s.id, started_at: s.started_at, ...(s.host ? { host: s.host } : {}), interrupted: idle > INTERRUPTED_MS, idle_min: Math.round(idle / 60_000) };
+  });
+
+  const next = plan(d, { now, horizon: "next" });
+  const nextEntries = next.blocks.flatMap((b) => b.entries).map(entry);
+  const stale = next.deferred.filter((x) => x.deferred_reason === "stale").map((x) => ({ target: x.target, ...(x.activity_id ? { activity_id: x.activity_id } : {}), reason: x.reason, suggestion: "resume it, or close it with chiron_activity_close (abandoned or superseded)" }));
+  const today = plan(d, { now, horizon: "today" });
+  const todayReviews = today.blocks.filter((b) => b.kind !== "opening_retrieval" && b.kind !== "closing_retrieval").flatMap((b) => b.entries).filter((e) => e.rule === "due_review" || e.rule === "requeue" || e.rule === "hypercorrect");
+
+  let opening: string;
+  if (elapsed === null) opening = "No study recorded yet.";
+  else if (elapsed > LONG_ABSENCE_DAYS) {
+    const mins = Math.round(today.est_min);
+    opening = `Last session was ${elapsed} days ago. ${due.length} review${due.length === 1 ? " is" : "s are"} due; a ${mins}-minute session covers the ${todayReviews.length} most at risk.`;
+  } else opening = elapsed === 0 ? `Last study was today. ${due.length} review${due.length === 1 ? "" : "s"} due.` : `Last study was ${elapsed} day${elapsed === 1 ? "" : "s"} ago. ${due.length} review${due.length === 1 ? "" : "s"} due.`;
+
+  const misconceptions = prog.filter((p) => p.unresolved_misconceptions.length).map((p) => ({ competency: p.competency, tags: p.unresolved_misconceptions }));
+  const lastAttempt = d.attempts[d.attempts.length - 1];
+  const lastAssessment = d.assessments[d.assessments.length - 1];
+  const files = new Map<string, Awaited<ReturnType<typeof viewArtifact>>>();
+  for (const r of [...(lastAttempt?.artifacts ?? []), ...(lastAssessment?.artifacts ?? [])]) files.set(r.path + r.sha256, await viewArtifact(ctx.project, r));
+  const fallback = nextEntries.length ? undefined
+    : lastAssessment?.next_steps[0] ? { source: "last_assessment", text: lastAssessment.next_steps[0].description }
+    : { source: "none", text: "no activity yet: run a short diagnostic" };
+  const first = nextEntries[0];
+
+  return {
+    project: { id: ctx.project.meta.id, name: ctx.project.meta.name, objective: ctx.project.meta.objective, root: ctx.project.root },
+    opening,
+    open_sessions: open,
+    since_last: { last_study_at: last === undefined ? null : iso(new Date(last)), elapsed_days: elapsed, due_now: due.length, came_due_since: cameDue.length, est_review_min: due.length * REVIEW_MIN },
+    next: first ? { source: first.rule, text: first.activity_id ? `${first.target} (${first.activity_id})` : first.prompt_preview ?? first.target, reason: first.reason, entry: first } : fallback!,
+    alternatives: nextEntries.slice(1, 3),
+    ...(elapsed !== null && elapsed > LONG_ABSENCE_DAYS ? { triaged_today: { est_min: today.est_min, reviews: todayReviews.length, deferred: today.deferred.length, notes: today.notes } } : {}),
+    stale_activities: stale,
+    misconceptions,
+    unresolved_misconceptions: [...new Set(misconceptions.flatMap((m) => m.tags))],
+    goals: activeGoals(d.goals).map((g) => ({ id: g.id, title: g.title, target_date: g.target_date ?? null, days_left: g.target_date ? Math.ceil((Date.parse(`${g.target_date}T00:00:00Z`) - nowMs) / DAY) : null })),
+    last_attempt: lastAttempt ? { id: lastAttempt.id, activity_id: lastAttempt.activity_id, submitted_at: lastAttempt.submitted_at, assistance: lastAttempt.assistance, summary: lastAttempt.summary.slice(0, 500) } : null,
+    last_assessment: lastAssessment ? { id: lastAssessment.id, activity_id: lastAssessment.activity_id, assessed_at: lastAssessment.assessed_at, outcome: lastAssessment.outcome, assistance: lastAssessment.assistance, summary: lastAssessment.summary, verified: lastAssessment.verified, unverified: lastAssessment.unverified, limitations: lastAssessment.limitations, changed_since_attempt: lastAssessment.changed_since_attempt } : null,
+    files: [...files.values()].map((f) => ({ path: f.path, open_path: f.open_path, currency: f.currency, sha256: f.sha256, recoverable: f.recoverable })),
+    note: "files with currency 'changed' differ from the version that was assessed; the assessment is historical for them",
+    problems,
+  };
+}

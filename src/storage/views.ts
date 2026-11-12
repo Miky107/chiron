@@ -1,15 +1,14 @@
-import { iso } from "../core/clock.js";
 import { calibrationReport, pendingFollowups } from "../domain/calibration.js";
 import { activeGoals, band, memoryStates, trialsOf } from "../domain/memory.js";
-import { plan } from "../domain/planner.js";
 import { progress as progressOf } from "../domain/progress.js";
+import { timeline } from "../domain/timeline.js";
 import type { Ctx } from "./records.js";
 import { citesSuperseded, loadStudy } from "./study.js";
 
 export type ProgressView = "competencies" | "calibration" | "timeline" | "scheduler";
 
 /** chiron_progress: one read model, four views (§16.3). */
-export async function progressView(ctx: Ctx, i: { competency?: string | undefined; view: ProgressView; limit?: number | undefined }) {
+export async function progressView(ctx: Ctx, i: { competency?: string | undefined; view: ProgressView; limit?: number | undefined; weeks?: number | undefined }) {
   const { d, problems, raw } = await loadStudy(ctx);
   const now = ctx.rt.clock.now();
   const trials = trialsOf(d);
@@ -36,7 +35,7 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
       ...(d.sessions ?? []).map((s) => ({ at: s.started_at, kind: "session_start", id: s.id, text: s.host ?? "session" })),
       ...(d.session_ends ?? []).map((e) => ({ at: e.ended_at, kind: "session_end", id: e.session_id, text: `${e.minutes} min, ${e.end_reason}` })),
     ].sort((a, b) => b.at.localeCompare(a.at));
-    return { ...head, events: evs.slice(0, i.limit ?? 100) };
+    return { ...head, ...timeline(d, trials, states, now, i.weeks ?? 1), events: evs.slice(0, i.limit ?? 100) };
   }
   const flagged = citesSuperseded(d.assessments, raw.supersededAttempts);
   return {
@@ -45,14 +44,6 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
     rediscoveries: raw.rediscoverys.filter((r) => !i.competency || r.competencies.includes(i.competency)).map((r) => ({ id: r.id, title: r.title, novelty: r.novelty, competencies: r.competencies, reconstructed_at: r.reconstructed_at })),
     ...(flagged.size ? { cites_superseded: [...flagged] } : {}),
   };
-}
-
-/** The planner's first step, for resume (bug 4: due reviews come before open activities). */
-export async function planNext(ctx: Ctx) {
-  const { d } = await loadStudy(ctx);
-  const p = plan(d, { now: ctx.rt.clock.now(), horizon: "next" });
-  const first = p.blocks.flatMap((b) => b.entries)[0];
-  return { plan: p, first, generated_at: iso(ctx.rt.clock.now()) };
 }
 
 /** Every record as one JSON line, oldest first: a portable event log (§16.3 export, ndjson). */

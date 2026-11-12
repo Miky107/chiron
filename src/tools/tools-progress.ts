@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { isoTimestamp, recordId, slug } from "../domain/schema.js";
 import * as store from "../storage/store.js";
+import { resume } from "../storage/resume.js";
 import { getPlan } from "../storage/study.js";
-import { exportEvents } from "../storage/views.js";
+import { exportEvents, progressView } from "../storage/views.js";
 import { ctx, read, tool, withSel, type Tool } from "./common.js";
 
 /** Read models: plan, progress, resume and exports. */
@@ -15,14 +16,14 @@ export const PROGRESS_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_progress", title: "Evidence-based progress", annotations: read,
-    description: "view=competencies (default): per competency the memory status (learning, acquired, retained, durable, independent, mastered), the mastery conditions still missing, level reached (capped by assistance and scaffold), misconceptions, unmet prerequisites and the suggested next step; plus goals and rediscoveries. view=calibration: Brier score, calibration curve, overconfidence and pending confident-error follow-ups. view=scheduler: each memory unit's stability, difficulty, recall probability and due date. view=timeline: recent events. No scores.",
-    shape: withSel({ competency: slug.optional(), view: z.enum(["competencies", "calibration", "timeline", "scheduler"]).default("competencies"), limit: z.number().int().min(1).max(1000).optional() }),
-    run: async (rt, a, o) => store.getProgress(await ctx(rt, a, o), a.competency, a.view, a.limit),
+    description: "view=competencies (default): per competency the memory status (learning, acquired, retained, durable, independent, mastered), the mastery conditions still missing, level reached (capped by assistance and scaffold), misconceptions, unmet prerequisites and the suggested next step; plus goals and rediscoveries. view=calibration: Brier score, calibration curve, overconfidence and pending confident-error follow-ups. view=scheduler: each memory unit's stability, difficulty, recall probability and due date. view=timeline: weekly windows (sessions, minutes, study days kept, first-try retention with n, competencies newly retained or lapsed, transfer passed, passive sessions) with a delta sentence against the previous week, goal status, and recent events. No scores, no streaks.",
+    shape: withSel({ competency: slug.optional(), view: z.enum(["competencies", "calibration", "timeline", "scheduler"]).default("competencies"), limit: z.number().int().min(1).max(1000).optional(), weeks: z.number().int().min(1).max(12).optional().describe("timeline: how many weekly windows (default 1).") }),
+    run: async (rt, a, o) => progressView(await ctx(rt, a, o), a),
   }),
   tool({
     name: "chiron_resume", title: "Resume where you left off", annotations: read,
-    description: "Recover the state for a new session: last attempt and assessment, open activities, unresolved errors, due reviews, the planner's next step, and files the learner can open (flagged if changed since assessed).",
-    shape: withSel({}), run: async (rt, a, o) => store.resume(await ctx(rt, a, o)),
+    description: "Use at the start of a conversation about studying: a neutral opening line, any open or interrupted session, days since last study and reviews due (with minutes), the planner's next step plus two alternatives, stale activities listed apart, open misconceptions per competency, goals with days left, and files (flagged if changed since assessed).",
+    shape: withSel({}), run: async (rt, a, o) => resume(await ctx(rt, a, o)),
   }),
   tool({
     name: "chiron_export", title: "Export records", annotations: read,

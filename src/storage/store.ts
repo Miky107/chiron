@@ -19,7 +19,7 @@ import { persist, type Ctx, type Kind, type Problem } from "./records.js";
 import { loadState } from "./load.js";
 import { attributionWarnings, checkResolved, deriveAttempt, deriveReview, reviewResult } from "./derive.js";
 import { loadStudy } from "./study.js";
-import { planNext, progressView, type ProgressView } from "./views.js";
+import { progressView, type ProgressView } from "./views.js";
 import type { Project, Runtime } from "./project.js";
 import { readYamlFile, stringifyYaml, validateRecord } from "./yaml.js";
 
@@ -239,40 +239,6 @@ export async function getProgress(ctx: Ctx, competency?: string, view: ProgressV
 export async function getReviewQueue(ctx: Ctx, includeNotDue: boolean): Promise<{ due: DueItem[]; problems: Problem[] }> {
   const d = await loadAll(ctx, ["activity", "assessment", "review"]);
   return { due: reviewQueue(d, ctx.rt.clock.now(), includeNotDue), problems: d.problems };
-}
-
-export async function resume(ctx: Ctx) {
-  const [d, competencies] = await Promise.all([loadAll(ctx), readCompetencies(ctx)]);
-  const prog = progressOf({ ...d, competencies });
-  const due = reviewQueue(d, ctx.rt.clock.now());
-  const lastAttempt = d.attempts[d.attempts.length - 1];
-  const lastAssessment = d.assessments[d.assessments.length - 1];
-  const statusOf = statusIndex(d);
-  const open = d.activities.filter((a) => statusOf(a.id) === "open");
-  const files = new Map<string, Awaited<ReturnType<typeof viewArtifact>>>();
-  for (const r of [...(lastAttempt?.artifacts ?? []), ...(lastAssessment?.artifacts ?? [])]) files.set(r.path + r.sha256, await viewArtifact(ctx.project, r));
-  const unresolved = [...new Set(prog.flatMap((p) => p.unresolved_misconceptions))];
-  // Bug 4: the next step comes from the planner, so a due review outranks an open activity.
-  const { plan: p, first } = await planNext(ctx);
-  let next: { source: string; text: string; reason?: string };
-  if (first) next = { source: first.rule, text: first.activity_id ? `${first.target} (${first.activity_id})` : first.prompt_preview ?? first.target, reason: first.reason };
-  else if (lastAssessment?.next_steps[0]) next = { source: "last_assessment", text: lastAssessment.next_steps[0].description };
-  else if (prog.length) { const q = prog.find((x) => !x.mastery_claim_supported) ?? prog[0]!; next = { source: "progress", text: `${q.competency}: ${q.suggested_next} (${q.rationale})` }; }
-  else next = { source: "none", text: "no activity yet: run a short diagnostic" };
-  return {
-    project: { id: ctx.project.meta.id, name: ctx.project.meta.name, objective: ctx.project.meta.objective, root: ctx.project.root },
-    last_attempt: lastAttempt ? { id: lastAttempt.id, activity_id: lastAttempt.activity_id, submitted_at: lastAttempt.submitted_at, assistance: lastAttempt.assistance, summary: lastAttempt.summary.slice(0, 500) } : null,
-    last_assessment: lastAssessment ? { id: lastAssessment.id, activity_id: lastAssessment.activity_id, assessed_at: lastAssessment.assessed_at, outcome: lastAssessment.outcome, assistance: lastAssessment.assistance, summary: lastAssessment.summary, verified: lastAssessment.verified, unverified: lastAssessment.unverified, limitations: lastAssessment.limitations, changed_since_attempt: lastAssessment.changed_since_attempt } : null,
-    open_activities: open.map((a) => ({ id: a.id, title: a.title, role: a.role, challenge_file: a.challenge_file })),
-    unresolved_misconceptions: unresolved,
-    competencies: prog.map((p) => ({ competency: p.competency, level_reached: p.level_reached, level_status: p.level_status, mastery_claim_supported: p.mastery_claim_supported, blocked_by: p.blocked_by, suggested_next: p.suggested_next })),
-    reviews_due: due,
-    next: next,
-    plan: { blocks: p.blocks, deferred: p.deferred, notes: p.notes },
-    files: [...files.values()].map((f) => ({ path: f.path, open_path: f.open_path, currency: f.currency, sha256: f.sha256, recoverable: f.recoverable })),
-    note: "files with currency 'changed' differ from the version that was assessed; the assessment is historical for them",
-    problems: d.problems,
-  };
 }
 
 export async function exportSummary(ctx: Ctx): Promise<{ format: "markdown"; content: string }> {

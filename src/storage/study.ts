@@ -63,9 +63,9 @@ export async function setGoal(ctx: Ctx, i: GoalInput) {
 const activeOrCurrent = (goals: Goal[]) => { const old = new Set(goals.map((g) => g.supersedes).filter(Boolean)); return goals.filter((g) => !old.has(g.id)); };
 
 // ───────── sessions ─────────
-const openSessions = (d: StudyData): Session[] => { const ended = new Set((d.session_ends ?? []).map((e) => e.session_id)); return (d.sessions ?? []).filter((s) => !ended.has(s.id)); };
+export const openSessions = (d: StudyData): Session[] => { const ended = new Set((d.session_ends ?? []).map((e) => e.session_id)); return (d.sessions ?? []).filter((s) => !ended.has(s.id)); };
 const SESSION_IDLE_MS = 3 * 3_600_000;
-const lastActivityIn = (d: StudyData, s: Session): number => {
+export const lastActivityIn = (d: StudyData, s: Session): number => {
   const times = [Date.parse(s.started_at), ...d.attempts.filter((a) => a.session_id === s.id).map((a) => Date.parse(a.submitted_at)), ...d.reviews.filter((r) => r.session_id === s.id).map((r) => Date.parse(r.performed_at)), ...(d.hints ?? []).filter((h) => h.session_id === s.id).map((h) => Date.parse(h.given_at))];
   return Math.max(...times);
 };
