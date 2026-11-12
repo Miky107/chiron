@@ -1,22 +1,21 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { z } from "zod";
-import { parseDocument } from "yaml";
 import { iso } from "../core/clock.js";
 import { ChironError } from "../core/errors.js";
 import { CHIRON_DIR, SCHEMAS, VERSION } from "../core/version.js";
 import { progress as progressOf } from "../domain/progress.js";
 import { reviewQueue, type DueItem } from "../domain/review.js";
 import { compsOf, effective, groupBy } from "../domain/evidence.js";
-import { validateActivity, validateAssessment, validateAttempt, validatePrerequisites, validateRediscovery, validateReview, worstAssistance } from "../domain/rules.js";
+import { validateActivity, validateAssessment, validateAttempt, validateRediscovery, validateReview, worstAssistance } from "../domain/rules.js";
 import {
   activitySchema, assessmentSchema, attemptSchema, competenciesFileSchema, rediscoverySchema, reviewSchema,
   type Activity, type ArtifactRef, type Assessment, type AssessmentBody, type Attempt, type Competency, type Rediscovery, type RediscoveryBody, type Review,
 } from "../domain/schema.js";
 import { viewArtifact, captureArtifact, type ArtifactSpec } from "./artifacts.js";
-import { createTextExclusive, atomicWriteText, resolveInside, withLock } from "./fsafe.js";
+import { createTextExclusive, resolveInside } from "./fsafe.js";
 import { newId, PREFIX } from "./ids.js";
-import { audit, persist, type Ctx, type Kind, type Problem } from "./records.js";
+import { persist, type Ctx, type Kind, type Problem } from "./records.js";
 import { loadState } from "./load.js";
 import { attributionWarnings, checkResolved, deriveAttempt, deriveReview, reviewResult } from "./derive.js";
 import { loadStudy } from "./study.js";
@@ -42,26 +41,7 @@ export async function readCompetencies(ctx: Ctx): Promise<Record<string, Compete
   }
 }
 
-/** Add or update one competency, preserving the user's comments and ordering in competencies.yaml. */
-export async function upsertCompetency(ctx: Ctx, id: string, c: { name: string; description?: string | undefined; prerequisites?: string[] | undefined }) {
-  const rel = `${CHIRON_DIR}/competencies.yaml`;
-  const abs = await resolveInside(ctx.project.root, rel);
-  return withLock(abs + ".lock", async () => {
-    const text = await fs.readFile(abs, "utf8").catch(() => `schema: ${SCHEMAS.competencies}\ncompetencies: {}\n`);
-    const doc = parseDocument(text, { schema: "core", uniqueKeys: true });
-    if (doc.errors.length) throw new ChironError("CORRUPT_RECORD", `${rel}: invalid YAML (${doc.errors[0]!.message})`);
-    if (doc.getIn(["schema"]) !== SCHEMAS.competencies) throw new ChironError("UNSUPPORTED_SCHEMA", `${rel}: unsupported schema`);
-    const existed = doc.hasIn(["competencies", id]);
-    doc.setIn(["competencies", id], doc.createNode({ name: c.name, ...(c.description ? { description: c.description } : {}), prerequisites: c.prerequisites ?? [] }));
-    const out = doc.toString({ lineWidth: 0 });
-    const next = validateRecord(competenciesFileSchema, parseDocument(out, { schema: "core" }).toJS(), rel, SCHEMAS.competencies).competencies;
-    validatePrerequisites(next);
-    const undefinedPrereqs = (c.prerequisites ?? []).filter((p) => !next[p]);
-    await atomicWriteText(abs, out);
-    await audit(ctx, existed ? "competency.update" : "competency.create", id);
-    return { competency: id, created: !existed, ...(undefinedPrereqs.length ? { warnings: [`prerequisites not yet defined: ${undefinedPrereqs.join(", ")} (define them so progress can check them)`] } : {}) };
-  });
-}
+export { upsertCompetency, upsertCompetencies } from "./competencies.js";
 
 const now = (ctx: Ctx) => iso(ctx.rt.clock.now());
 /** Learner-supplied times may not lie in the future: a future date could fake a spacing delay. */

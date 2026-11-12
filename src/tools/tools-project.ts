@@ -1,9 +1,18 @@
 import { z } from "zod";
-import { WEEKDAYS, isoDate, recordId, slug } from "../domain/schema.js";
+import { ChironError } from "../core/errors.js";
+import { IMPORTANCE, WEEKDAYS, externalRef, isoDate, recordId, slug } from "../domain/schema.js";
+import { upsertCompetencies, upsertCompetency } from "../storage/competencies.js";
 import { initProject, registerProject, unregisterProject } from "../storage/project.js";
 import * as store from "../storage/store.js";
 import { setGoal } from "../storage/study.js";
 import { ctx, idem, read, tool, withSel, type Tool } from "./common.js";
+
+const competencyFields = {
+  description: z.string().max(2000).optional(), prerequisites: z.array(slug).max(50).optional(),
+  importance: z.enum(IMPORTANCE).optional().describe("core, supporting (default) or optional; the planner favours core."),
+  confusable_with: z.array(slug).max(20).optional().describe("Competencies a learner might mix up with this one; used to interleave practice."),
+  external_refs: z.array(externalRef).max(20).optional(),
+};
 
 /** Project lifecycle, competencies and goals. */
 export const PROJECT_TOOLS: Tool[] = [
@@ -30,10 +39,24 @@ export const PROJECT_TOOLS: Tool[] = [
     shape: { project: z.string().min(1) }, run: async (rt, a) => unregisterProject(rt, a.project),
   }),
   tool({
-    name: "chiron_competency_upsert", title: "Add or update a competency", annotations: idem,
-    description: "Define a competency (a small, observable skill) in competencies.yaml. Comments in that file are preserved.",
-    shape: withSel({ id: slug, name: z.string().min(1).max(200), description: z.string().max(2000).optional(), prerequisites: z.array(slug).optional() }),
-    run: async (rt, a, o) => store.upsertCompetency(await ctx(rt, a, o), a.id, a),
+    name: "chiron_competency_upsert", title: "Add or update competencies", annotations: idem,
+    description: "Use to define competencies (small, observable skills) in competencies.yaml: one ({id, name, ...}) or a batch (competencies: [...], up to 200, with dry_run to preview). Omitted fields keep their value; comments are preserved. A batch entry with an unknown prerequisite or a prerequisite cycle is skipped and listed in errors.",
+    shape: withSel({
+      ...competencyFields,
+      id: slug.optional(), name: z.string().min(1).max(200).optional(),
+      competencies: z.array(z.object({ id: slug, name: z.string().min(1).max(200), ...competencyFields }).strict()).min(1).max(200).optional(),
+      dry_run: z.boolean().default(false).describe("Report what would change without writing."),
+    }),
+    run: async (rt, a, o) => {
+      const c = await ctx(rt, a, o);
+      if (a.competencies) {
+        if (a.id || a.name) throw new ChironError("INVALID_INPUT", "pass either competencies (a batch) or a single {id, name}, not both");
+        return upsertCompetencies(c, a.competencies, { dryRun: a.dry_run });
+      }
+      if (!a.id || !a.name) throw new ChironError("INVALID_INPUT", "a competency needs id and name (or pass competencies: [...])");
+      const { competencies: _c, dry_run, id, ...rest } = a;
+      return dry_run ? upsertCompetencies(c, [{ ...rest, id, name: a.name }], { dryRun: true, single: true }) : upsertCompetency(c, id, { ...rest, name: a.name });
+    },
   }),
   tool({
     name: "chiron_goal_set", title: "Set or revise a study goal", annotations: { ...idem, idempotentHint: false },
