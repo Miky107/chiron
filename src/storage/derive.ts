@@ -95,12 +95,26 @@ export function checkResolved(refs: string[], activity: Activity, assessments: A
   if (unknown.length) throw new ChironError("RULE_VIOLATION", `resolved_misconceptions names tags never recorded: ${unknown.join(", ")}`, "Only a misconception recorded in an earlier assessment or review of this activity's competencies can be resolved; reuse its exact tag, or write competency:tag.");
 }
 
-/** Bug 2: attribute a multi-competency failure, or none of its competencies lapses. */
+/** Bug 2: a multi-competency failure must say which competencies failed, or none of them lapses. */
 export function attributionWarnings(body: AssessmentBody, activity: Activity): string[] {
   const comps = compsOf(activity);
   const bad = (body.failed_competencies ?? []).filter((c) => !comps.includes(c));
   if (bad.length) throw new ChironError("INVALID_INPUT", `failed_competencies names competencies outside the activity: ${bad.join(", ")}`);
   const failed = body.outcome === "does_not_meet" || body.outcome === "partially_meets";
   if (!failed || comps.length < 2 || body.failed_competencies?.length || body.misconceptions.some((m) => m.competency)) return [];
-  return [`this activity covers ${comps.join(", ")}; without failed_competencies the failure lapses none of them. Record a revision naming which competencies failed.`];
+  throw new ChironError("RULE_VIOLATION", `this activity covers ${comps.join(", ")}: a failed or partial outcome must name failed_competencies (or give each misconception its competency)`, "Otherwise the failure lapses none of them and the negative evidence is lost.");
+}
+
+/**
+ * A right answer the learner called a guess, with no reasoning assessed, may be luck: it evidences at most
+ * guided_application. Confidence below 50 counts as a guess.
+ */
+export function guessCap(body: AssessmentBody, attempts: Attempt[]): void {
+  const lvl = body.level_demonstrated;
+  if (!lvl || !["independent_solution", "transfer", "research_inquiry"].includes(lvl)) return;
+  if (["meets", "partial"].includes(body.dimensions.reasoning.status)) return;
+  const guessed = attempts.filter((a) => (a.self_assessment?.confidence_pct ?? 100) < 50);
+  if (guessed.length) {
+    throw new ChironError("RULE_VIOLATION", `level ${lvl} needs assessed reasoning when the learner was guessing (confidence ${guessed.map((a) => a.self_assessment!.confidence_pct).join(", ")} on ${guessed.map((a) => a.id).join(", ")})`, "Assess the reasoning (ask the learner to explain the steps), or record at most guided_application.");
+  }
 }

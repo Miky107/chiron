@@ -142,11 +142,12 @@ describe("corrections and audit bugs (§18)", () => {
     expect(await h.data("chiron_activity_close", { activity_id: a, status: "abandoned", reason: "too big" })).toMatchObject({ closed: true, was: "open" });
     expect(JSON.stringify(await h.data("chiron_plan", { horizon: "today" }))).not.toContain(a);
   });
-  it("asks for failed_competencies on multi-competency failures (bug 2)", async () => {
+  it("requires failed_competencies on multi-competency failures (bug 2)", async () => {
     const a = await activity(["c", "d"]);
     const at = (await attempt(a)).attempt_id;
-    const r = await h.data("chiron_assessment_record", { activity_id: a, attempt_ids: [at], assessment: failing() });
-    expect(r.warnings[0]).toMatch(/failed_competencies/);
+    const e = await h.error("chiron_assessment_record", { activity_id: a, attempt_ids: [at], assessment: failing() });
+    expect(e).toMatchObject({ code: "RULE_VIOLATION", message: expect.stringMatching(/failed_competencies/) });
+    expect((await h.data("chiron_assessment_record", { activity_id: a, attempt_ids: [at], assessment: failing({ failed_competencies: ["d"] }) })).warnings).toEqual([]);
     expect((await h.error("chiron_assessment_record", { activity_id: a, attempt_ids: [at], assessment: failing({ failed_competencies: ["zz"] }) })).code).toBe("INVALID_INPUT");
   });
   it("resolves misconceptions only within the activity's competencies (bug 9)", async () => {

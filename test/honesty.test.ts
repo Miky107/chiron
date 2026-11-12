@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { harness, type Harness } from "./helpers/harness.js";
+import { assessment, harness, type Harness } from "./helpers/harness.js";
 
 let h: Harness;
 const activity = async (competencies = ["c"]) => (await h.data("chiron_activity_create", { title: "t", kind: "programming", goal: "g", success_condition: "s", competencies })).activity.id as string;
@@ -122,5 +122,19 @@ describe("items (§8.4)", () => {
     expect(shown.requeue).toEqual({ item_id: b.item_id, author_variant: true });
     await h.data("chiron_item_upsert", { item: { ...exact, prompt: "1+3?" } });
     expect((await h.data("chiron_item_check", { item_id: a.item_id, response: "6" })).requeue.author_variant).toBeUndefined();
+  });
+});
+
+describe("assessment levels", () => {
+  it("caps a guessed right answer without assessed reasoning below independent_solution", async () => {
+    const a = await activity();
+    const at = (await attempt(a, { self_confidence: 20 })).attempt_id;
+    const na = { status: "not_assessed", basis: "unknown", check_ids: [] };
+    const guess = assessment({ dimensions: { correctness: { status: "meets", basis: "model_judgment", check_ids: [] }, reasoning: na, transfer: na, independent_verification: na } });
+    expect((await h.error("chiron_assessment_record", { activity_id: a, attempt_ids: [at], assessment: guess })).code).toBe("RULE_VIOLATION");
+    expect((await h.data("chiron_assessment_record", { activity_id: a, attempt_ids: [at], assessment: { ...guess, level_demonstrated: "guided_application" } })).assessment).toBeDefined();
+    const b = await activity();
+    const sure = (await attempt(b, { self_confidence: 80 })).attempt_id;
+    expect((await h.call("chiron_assessment_record", { activity_id: b, attempt_ids: [sure], assessment: guess })).ok).toBe(true);
   });
 });

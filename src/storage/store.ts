@@ -17,7 +17,7 @@ import { createTextExclusive, resolveInside } from "./fsafe.js";
 import { newId, PREFIX } from "./ids.js";
 import { persist, type Ctx, type Kind, type Problem } from "./records.js";
 import { loadState } from "./load.js";
-import { attributionWarnings, checkResolved, deriveAttempt, deriveReview, referenceCopy, reviewResult } from "./derive.js";
+import { attributionWarnings, checkResolved, deriveAttempt, deriveReview, guessCap, referenceCopy, reviewResult } from "./derive.js";
 import { artifactTexts, referencesFor } from "./provenance.js";
 import { loadStudy } from "./study.js";
 import { progressView, type ProgressView } from "./views.js";
@@ -168,6 +168,7 @@ export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
   if (i.body.readability === "full" && unread.length) warnings.push(`readability is full, but evidence ${unread.map((e) => e.id).join(", ")} lists unreadable regions: say what could not be read`);
   const assistance = worstAssistance(attempts.map((a) => a.assistance.level));
   validateAssessment(i.body, { assistance, activity });
+  guessCap(i.body, attempts);
 
   // Pin the version actually assessed: explicit files, else the current state of the attempt's own files.
   const specs: ArtifactSpec[] = i.artifacts && i.artifacts.length ? i.artifacts : attempts.flatMap((a) => a.artifacts.map((r) => ({ path: r.path, allow_external: r.external, accept_unverified: true })));
