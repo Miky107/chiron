@@ -1,6 +1,15 @@
 import { compsOf, DAY, effective, reviewTime, ts, type Data } from "./evidence.js";
 
-/** Expanding intervals; the first check comes a day after learning (Cepeda et al. 2008: gap grows with retention goal). */
+/**
+ * v1 review scheduler, deprecated. Kept only for the deprecated `chiron_review_queue` tool and v1 records; new scheduling
+ * uses FSRS memory states in `memory.ts` (`memoryStates`, `trialsOf`) and the planner (LEARNING_SCIENCE.md §3).
+ * Nothing new should import this module.
+ */
+
+/**
+ * Expanding intervals; the first check comes a day after learning (Cepeda et al. 2008: gap grows with retention goal).
+ * @deprecated v1 ladder; FSRS stability in `memory.ts` sets intervals now.
+ */
 export const REVIEW_INTERVALS_DAYS = [1, 3, 7, 14, 30, 60, 120];
 
 export interface DueItem {
@@ -34,6 +43,7 @@ interface Event { t: number; outcome: "recalled" | "partial" | "forgot" | "learn
  * Spaced-retrieval queue from real history only. Returns competencies, not questions. O(n log n).
  * A competency enters the queue after its first fully met assessment. Reviews move it along the ladder,
  * and a later failed assessment counts as forgetting.
+ * @deprecated serves only the deprecated `chiron_review_queue`; use the planner (`chiron_plan`) and `memoryStates`.
  */
 export function reviewQueue(d: Pick<Data, "activities" | "assessments" | "reviews">, now: Date, includeNotDue = false): DueItem[] {
   const byId = new Map(d.activities.map((a) => [a.id, a]));
