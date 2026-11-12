@@ -51,4 +51,48 @@ describe("agent-facing CLI", () => {
     const bad = await run(["activity-create", "--json", JSON.stringify({ title: "t", kind: "exercise", goal: "g", success_condition: "s" })]);
     expect(bad.json.error.hint).toBe("chiron schema activity-create");
   });
+  it("timeline is a progress shortcut", async () => {
+    const r = await run(["timeline"]);
+    expect(r.json.data.summary).toMatch(/^Last 7 days:/);
+  });
+});
+
+describe("doctor and hook", () => {
+  it("doctor reports checks as JSON and passes on a healthy project", async () => {
+    const r = await run(["doctor"]);
+    expect(r.code).toBe(0);
+    const names = r.json.data.checks.map((c: { name: string }) => c.name);
+    expect(names).toEqual(expect.arrayContaining(["node", "plugin_root", "registry", "project_writable", "gitattributes", "snapshots"]));
+    expect(r.json.data.checks.every((c: { status: string }) => c.status !== "fail")).toBe(true);
+  });
+  it("doctor exits 1 when a check fails", async () => {
+    fs.writeFileSync(path.join(cfg, "projects.yaml"), "schema: nope\n");
+    try {
+      const r = await run(["doctor"]);
+      expect(r.code).toBe(1);
+      expect(r.json.ok).toBe(false);
+      expect(r.json.data.checks.find((c: { name: string }) => c.name === "registry").status).toBe("fail");
+    } finally { fs.rmSync(path.join(cfg, "projects.yaml")); }
+  });
+  it("session-start hook prints facts, writes nothing and exits 0", async () => {
+    const before = fs.readdirSync(path.join(dir, ".chiron"), { recursive: true }).length;
+    const t = Date.now();
+    const r = await run(["hook", "session-start"]);
+    expect(Date.now() - t).toBeLessThan(2000);
+    expect(r.code).toBe(0);
+    const ctx = r.json.hookSpecificOutput.additionalContext as string;
+    expect(ctx.split("\n").length).toBeLessThanOrEqual(2);
+    expect(ctx).toMatch(/^Study \(P\): /);
+    expect(ctx).not.toMatch(/streak|missed|!/i);
+    expect(fs.readdirSync(path.join(dir, ".chiron"), { recursive: true }).length).toBe(before);
+  });
+  it("the hook says nothing outside a project and still exits 0", async () => {
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-nohook-"));
+    const p = spawn(process.execPath, [cli, "hook", "session-start"], { cwd: empty, env: { PATH: process.env.PATH, CHIRON_CONFIG_DIR: cfg } });
+    let o = "";
+    p.stdout.on("data", (c) => (o += c));
+    const code = await new Promise((res) => p.on("close", res));
+    expect(code).toBe(0);
+    expect(o).toBe("");
+  });
 });

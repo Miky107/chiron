@@ -1,0 +1,103 @@
+import * as fsp from "node:fs/promises";
+import * as path from "node:path";
+import { ChironError } from "./core/errors.js";
+import { CHIRON_DIR, VERSION } from "./core/version.js";
+import { configDirOf, readRegistry, resolveProject, type Project, type Runtime } from "./storage/project.js";
+import { TOOLS } from "./tools/registry.js";
+
+// `chiron doctor` (design §15.4): in-process checks only. It reads files and stats paths; it never starts a
+// process, so the stdio handshake itself is left to the release smoke test and reported as such.
+
+export type Status = "pass" | "warn" | "fail";
+export interface Check { name: string; status: Status; detail: string; hint?: string }
+
+const MIN_NODE = 22;
+const exists = (p: string) => fsp.stat(p).then(() => true, () => false);
+
+async function dirBytes(dir: string): Promise<number> {
+  let total = 0;
+  let entries: import("node:fs").Dirent[] = [];
+  try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return 0; }
+  for (const e of entries) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) total += await dirBytes(p);
+    else if (e.isFile()) total += (await fsp.stat(p).catch(() => ({ size: 0 }))).size;
+  }
+  return total;
+}
+
+function nodeCheck(version: string): Check {
+  const major = Number(version.split(".")[0]);
+  return major >= MIN_NODE
+    ? { name: "node", status: "pass", detail: `Node ${version}` }
+    : { name: "node", status: "fail", detail: `Node ${version} is older than ${MIN_NODE}`, hint: `install Node.js ${MIN_NODE} or newer (nodejs.org); the MCP server exits at start on older versions` };
+}
+
+async function pluginCheck(root: string): Promise<Check[]> {
+  const server = path.join(root, "server", "main.js");
+  const manifest = path.join(root, "plugin.json");
+  const out: Check[] = [];
+  const found = await exists(server);
+  out.push(found
+    ? { name: "plugin_root", status: "pass", detail: `${root} (server/main.js present)` }
+    : { name: "plugin_root", status: "fail", detail: `no server/main.js under ${root}`, hint: "reinstall the plugin, or run pnpm build in a source checkout" });
+  if (!(await exists(manifest))) out.push({ name: "manifest", status: "warn", detail: "plugin.json not found next to the bundle (fine for a CLI-only install)" });
+  out.push({
+    name: "server_handshake",
+    status: found && TOOLS.length > 0 ? "pass" : "fail",
+    detail: `${TOOLS.length} tools registered in this build; the stdio handshake is exercised by the release smoke test (doctor starts no processes)`,
+  });
+  return out;
+}
+
+async function registryCheck(rt: Runtime): Promise<Check> {
+  const cfg = configDirOf(rt);
+  try {
+    const reg = await readRegistry(rt);
+    const envRoot = rt.env["CHIRON_PROJECT_ROOT"];
+    const def = reg.default ? reg.projects.find((p) => p.alias === reg.default) : undefined;
+    if (reg.default && !def) return { name: "registry", status: "warn", detail: `default '${reg.default}' is not a registered project`, hint: "chiron project-register with default: true" };
+    if (def && !(await exists(path.join(def.root, CHIRON_DIR, "project.yaml")))) return { name: "registry", status: "warn", detail: `default project folder is gone: ${def.root}`, hint: "chiron project-unregister, then register the new location" };
+    const which = envRoot ? `CHIRON_PROJECT_ROOT=${envRoot}` : def ? `default ${def.alias}` : "no default (projects resolve from --project or the current folder)";
+    return { name: "registry", status: "pass", detail: `${reg.projects.length} registered in ${cfg}; ${which}` };
+  } catch (e) {
+    return { name: "registry", status: "fail", detail: `${cfg}/projects.yaml: ${(e as Error).message}`, hint: "fix or remove the registry file" };
+  }
+}
+
+async function projectChecks(p: Project): Promise<Check[]> {
+  const dir = path.join(p.root, CHIRON_DIR);
+  const out: Check[] = [];
+  try {
+    await fsp.access(dir, fsp.constants.W_OK);
+    out.push({ name: "project_writable", status: "pass", detail: `${p.meta.name} at ${p.root}` });
+  } catch {
+    out.push({ name: "project_writable", status: "fail", detail: `${dir} is not writable`, hint: "check the folder's permissions; Chiron writes only inside .chiron/" });
+  }
+  const attrs = await fsp.readFile(path.join(dir, ".gitattributes"), "utf8").catch(() => "");
+  out.push(/^\*\.jsonl\s+merge=union\s*$/m.test(attrs)
+    ? { name: "gitattributes", status: "pass", detail: "*.jsonl merge=union" }
+    : { name: "gitattributes", status: "warn", detail: ".chiron/.gitattributes lacks '*.jsonl merge=union'", hint: "add that line so append-only logs merge cleanly when the project syncs through git" });
+  const cache = path.join(dir, "cache");
+  out.push({ name: "index_cache", status: "pass", detail: (await exists(cache)) ? `cache/ present (${Math.round((await dirBytes(cache)) / 1024)} KB, rebuildable)` : "no cache/ folder; records are read directly" });
+  const max = p.meta.settings?.snapshot_max_total_mb ?? 200;
+  const mb = (await dirBytes(path.join(dir, "snapshots"))) / 1_048_576;
+  out.push(mb > max
+    ? { name: "snapshots", status: "warn", detail: `snapshots use ${mb.toFixed(1)} MB, over the ${max} MB cap`, hint: "new snapshots return SNAPSHOT_LIMIT; raise snapshot_max_total_mb or archive old snapshots" }
+    : { name: "snapshots", status: "pass", detail: `${mb.toFixed(1)} MB of ${max} MB` });
+  return out;
+}
+
+/** Run every check. `pluginRoot` is the folder holding server/ and cli/. */
+export async function doctor(rt: Runtime, opts: { pluginRoot: string; nodeVersion?: string; project?: { project_root?: string } | { project?: string } }) {
+  const checks: Check[] = [nodeCheck(opts.nodeVersion ?? process.versions.node), ...(await pluginCheck(opts.pluginRoot)), await registryCheck(rt)];
+  try {
+    const p = await resolveProject(rt, opts.project ?? {}, { discover: true });
+    checks.push(...(await projectChecks(p)));
+  } catch (e) {
+    const known = e instanceof ChironError && (e.code === "NO_PROJECT" || e.code === "PROJECT_NOT_FOUND");
+    checks.push({ name: "project", status: known ? "warn" : "fail", detail: (e as Error).message, ...(e instanceof ChironError && e.hint ? { hint: e.hint } : {}) });
+  }
+  const count = (s: Status) => checks.filter((c) => c.status === s).length;
+  return { version: VERSION, ok: count("fail") === 0, summary: `${count("pass")} pass, ${count("warn")} warn, ${count("fail")} fail`, checks };
+}

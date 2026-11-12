@@ -2,13 +2,15 @@ import { build } from "esbuild";
 import { readFileSync } from "node:fs";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+// Runs before any bundled code: an old Node gets a one-line cause on stderr instead of a bare CONNECTION_CLOSED.
+const guard = "if (Number(process.versions.node.split('.')[0]) < 22) { process.stderr.write('chiron: Node.js 22 or newer is required (found ' + process.versions.node + ')\\n'); process.exit(1); }";
 const common = {
   bundle: true,
   platform: "node",
   target: "node20",
   format: "esm",
   define: { __CHIRON_VERSION__: JSON.stringify(pkg.version) },
-  banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
+  banner: { js: guard + "\nimport { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   legalComments: "none",
   logLevel: "warning",
 };

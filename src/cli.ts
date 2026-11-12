@@ -1,8 +1,12 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { VERSION } from "./core/version.js";
 import { ChironError } from "./core/errors.js";
+import { doctor } from "./doctor.js";
+import { sessionStart } from "./hook.js";
 import { defaultRuntime } from "./runtime.js";
 import { projectSelector } from "./storage/project.js";
 import { TOOLS, findTool, invoke } from "./tools/registry.js";
@@ -13,13 +17,13 @@ import { TOOLS, findTool, invoke } from "./tools/registry.js";
 const short = (n: string) => n.replace(/^chiron_/, "").replace(/_/g, "-");
 /** Short verbs for the daily loop. Each maps to a tool plus fixed input that the caller's input may extend. */
 const ALIASES: Record<string, { tool: string; input?: Record<string, unknown> }> = {
-  doctor: { tool: "chiron_project_status" },
   next: { tool: "chiron_plan", input: { horizon: "next" } },
   today: { tool: "chiron_plan", input: { horizon: "today" } },
   week: { tool: "chiron_plan", input: { horizon: "week" } },
   start: { tool: "chiron_session_start" },
   stop: { tool: "chiron_session_end" },
   quiz: { tool: "chiron_practice_set" },
+  timeline: { tool: "chiron_progress", input: { view: "timeline" } },
   events: { tool: "chiron_export", input: { format: "ndjson" } },
 };
 const toolName = (cmd: string) => ALIASES[cmd]?.tool ?? (cmd.startsWith("chiron_") ? cmd : `chiron_${cmd.replace(/-/g, "_")}`);
@@ -31,6 +35,8 @@ Usage:
   chiron init [dir] --name <n> --objective <o>   create .chiron/ in an existing directory
   chiron tools                                   every command with its description (JSON)
   chiron schema <command>                        JSON Schema of a command's input
+  chiron doctor [--project <p>]                  check Node, plugin files, registry and project; exit 1 on a failure
+  chiron hook session-start                      host SessionStart hook: up to two factual lines, always exit 0
 
 Project: --project <path|alias>, otherwise the nearest .chiron/project.yaml above the
 current directory. Chiron never creates a project implicitly and never runs submitted code.
@@ -51,7 +57,7 @@ function distance(a: string, b: string): number {
   return prev[b.length]!;
 }
 function unknownCommand(cmd: string): never {
-  const names = [...TOOLS.map((t) => short(t.name)), ...Object.keys(ALIASES), "init", "tools", "schema"];
+  const names = [...TOOLS.map((t) => short(t.name)), ...Object.keys(ALIASES), "init", "tools", "schema", "doctor", "hook"];
   const best = names.map((n) => [n, distance(short(cmd), n)] as const).sort((x, y) => x[1] - y[1])[0];
   return fail("NOT_FOUND", `unknown command ${cmd}`, best && best[1] <= 3 ? `did you mean ${best[0]}? (chiron tools lists all)` : "chiron tools");
 }
@@ -116,6 +122,17 @@ async function main(argv: string[]) {
     return out({ ok: true, data: { command: short(t!.name), tool: t!.name, description: t!.description, input: zodToJsonSchema(z.object(t!.shape).strict(), { $refStrategy: "none" }) } });
   }
 
+  if (cmd === "hook") return hook(rest);
+  if (cmd === "doctor") {
+    const { flags } = parse(rest, 0);
+    pretty = flags.has("--pretty");
+    const rt = defaultRuntime("cli");
+    const sel = flags.get("--project");
+    const project = sel ? await projectSelector(rt, sel).catch((e) => fail(e.code ?? "IO_ERROR", e.message, e.hint)) : undefined;
+    const r = await doctor(rt, { pluginRoot: path.resolve(fileURLToPath(new URL("..", import.meta.url))), ...(project ? { project } : {}) });
+    return out({ ok: r.ok, data: r }, r.ok ? 0 : 1);
+  }
+
   const { flags, pos } = parse(rest, cmd === "init" ? 1 : 0);
   pretty = flags.has("--pretty");
   const rt = defaultRuntime("cli");
@@ -137,6 +154,17 @@ async function main(argv: string[]) {
   const res = await invoke(rt, name, input, { discover: true });
   if (!res.ok && res.error.code === "INVALID_INPUT" && !res.error.hint) out({ ...res, error: { ...res.error, hint: `chiron schema ${short(name)}` } }, 1);
   out(res, res.ok ? 0 : 1);
+}
+
+/**
+ * Host hooks. Output is the hook JSON hosts read (`hookSpecificOutput.additionalContext`), or nothing at all;
+ * the exit code is always 0 so a broken project can never block a session from starting.
+ */
+async function hook(args: string[]) {
+  if (args[0] !== "session-start") process.exit(0);
+  const lines = await sessionStart(defaultRuntime("hook")).catch(() => []);
+  if (lines.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: lines.join("\n") } }) + "\n");
+  process.exit(0);
 }
 
 main(process.argv.slice(2)).catch((e) => out({ ok: false, error: { code: "IO_ERROR", message: e instanceof Error ? e.message : String(e) } }, 1));
