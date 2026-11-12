@@ -105,6 +105,14 @@ describe("packaging", () => {
     const files = ["plugin.json", "mcp.json", ".mcp.json", "package.json", ".claude-plugin/plugin.json", ...walk("skills"), ...walk("agents"), ...walk("hooks"), ...walk("src"), "README.md"];
     for (const f of files) expect(fs.readFileSync(f, "utf8"), f).not.toMatch(FORBIDDEN);
   });
+  it("listing icons exist; the PNG logo is a 512 px square", () => {
+    const ui = rd("plugin.json").extensions["com.openai"].interface as Record<string, unknown>;
+    const icons = ["composerIcon", "composerIconDark", "logo", "logoDark"].map((k) => ui[k] as string);
+    for (const f of icons) expect(fs.existsSync(f), f).toBe(true);
+    const png = fs.readFileSync(ui["logo"] as string);
+    expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([512, 512]);
+  });
   it("src never spawns processes or evals", () => {
     for (const f of walk("src")) expect(fs.readFileSync(f, "utf8"), f).not.toMatch(/child_process|\beval\(|new Function\(/);
   });

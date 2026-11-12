@@ -28,8 +28,8 @@
         "brandColorDark": "#7CCBC6",
         "composerIcon": "./assets/chiron.svg",
         "composerIconDark": "./assets/chiron.svg",
-        "logo": "./assets/chiron.svg",
-        "logoDark": "./assets/chiron.svg"
+        "logo": "./assets/chiron.png",
+        "logoDark": "./assets/chiron.png"
       }
     }
   }
