@@ -87,7 +87,7 @@ describe("packaging", () => {
   it("one static SessionStart hook that runs the bundled CLI", () => {
     const h = rd("hooks/hooks.json").hooks;
     expect(Object.keys(h)).toEqual(["SessionStart"]);
-    expect(h.SessionStart[0].hooks[0].command).toBe("node ${CLAUDE_PLUGIN_ROOT}/cli/chiron.js hook session-start");
+    expect(h.SessionStart[0].hooks[0].command).toBe("node \"${CLAUDE_PLUGIN_ROOT}/cli/chiron.js\" hook session-start");
   });
   it("activation eval covers every skill and the hard negatives", () => {
     const cases = (parseYaml(fs.readFileSync("eval/activation.yaml", "utf8")) as { cases: { expect: string; prompt: string }[] }).cases;
