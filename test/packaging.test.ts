@@ -46,14 +46,56 @@ describe("packaging", () => {
     expect(gate("refs/heads/main")).toBe(false);
     expect(gate()).toBe(false);
   });
-  it("every skill has frontmatter naming itself", () => {
-    for (const d of fs.readdirSync("skills")) {
+  const SKILLS = fs.readdirSync("skills").filter((d) => !d.startsWith("_")).sort();
+  it("ships exactly the six intent-owning skills, each with a sharp description", () => {
+    expect(SKILLS).toEqual(["chiron-assess", "chiron-learn", "chiron-plan", "chiron-practice", "chiron-review", "chiron-start"]);
+    for (const d of SKILLS) {
       const t = fs.readFileSync(`skills/${d}/SKILL.md`, "utf8");
-      expect(t).toMatch(new RegExp(`^---\\nname: ${d}\\ndescription: .+\\n---`));
+      const m = new RegExp(`^---\\nname: ${d}\\ndescription: "([^"\\n]+)"\\n---\\n`).exec(t);
+      expect(m, d).not.toBeNull();
+      expect(m![1]!.length, d).toBeGreaterThanOrEqual(200);
+      expect(m![1]!.length, d).toBeLessThanOrEqual(400);
+      expect(m![1]!, d).toMatch(/^Use (when|right after)/);
+      expect(m![1]!.toLowerCase(), d).not.toContain("chiron");
     }
   });
+  it("every skill embeds the shared tutor contract and CLI fallback byte for byte, right after the frontmatter", () => {
+    const shared = ["tutor-contract.md", "cli-fallback.md"].map((f) => fs.readFileSync(`skills/_shared/${f}`, "utf8").trim()).join("\n\n");
+    for (const d of SKILLS) {
+      const t = fs.readFileSync(`skills/${d}/SKILL.md`, "utf8");
+      const body = t.slice(t.indexOf("\n---\n", 4) + 5);
+      expect(body.startsWith("\n<!-- chiron:shared:begin"), d).toBe(true);
+      const inner = body.slice(body.indexOf("-->\n") + 4, body.indexOf("\n<!-- chiron:shared:end -->"));
+      expect(inner, d).toBe(shared);
+      expect(t, d).toMatch(/\| Tool \| CLI \|/);
+    }
+    expect(fs.readFileSync("skills/_shared/tutor-contract.md", "utf8")).toContain("L4 bottom-out gives the answer");
+  });
+  it("agents name plugin-qualified MCP tools that exist; no tutor agent", () => {
+    const names = new Set(JSON.parse(execFileSync(process.execPath, ["cli/chiron.js", "tools"]).toString()).data.map((t: { tool: string }) => t.tool));
+    expect(fs.readdirSync("agents").sort()).toEqual(["assessor.md", "item-author.md"]);
+    for (const a of fs.readdirSync("agents")) {
+      const tools = /^tools: (.+)$/m.exec(fs.readFileSync(`agents/${a}`, "utf8"))![1]!.split(/,\s*/);
+      for (const t of tools.filter((x) => x.startsWith("mcp__"))) {
+        expect(t, a).toMatch(/^mcp__plugin_chiron_chiron__chiron_/);
+        expect(names.has(t.replace("mcp__plugin_chiron_chiron__", "")), t).toBe(true);
+      }
+      expect(tools.some((x) => /chiron_(item_check|item_upsert)$/.test(x)), a).toBe(true);
+    }
+  });
+  it("one static SessionStart hook that runs the bundled CLI", () => {
+    const h = rd("hooks/hooks.json").hooks;
+    expect(Object.keys(h)).toEqual(["SessionStart"]);
+    expect(h.SessionStart[0].hooks[0].command).toBe("node ${CLAUDE_PLUGIN_ROOT}/cli/chiron.js hook session-start");
+  });
+  it("onboarding points at the plan skill", () => {
+    expect(rd("plugin.json").extensions["com.openai"].onboardingSkill).toBe("./skills/chiron-plan/SKILL.md");
+  });
+  it("no streaks anywhere the learner reads", () => {
+    for (const f of [...walk("skills"), ...walk("agents"), "README.md"]) expect(fs.readFileSync(f, "utf8"), f).not.toMatch(/(?<!(?:no|never report) )\bstreaks?\b/i);
+  });
   it("runs alone: shipped content names no other plugin, project or personal path", () => {
-    const files = ["plugin.json", "mcp.json", ".mcp.json", "package.json", ".claude-plugin/plugin.json", ...walk("skills"), ...walk("agents"), ...walk("src")];
+    const files = ["plugin.json", "mcp.json", ".mcp.json", "package.json", ".claude-plugin/plugin.json", ...walk("skills"), ...walk("agents"), ...walk("hooks"), ...walk("src"), "README.md"];
     for (const f of files) expect(fs.readFileSync(f, "utf8"), f).not.toMatch(FORBIDDEN);
   });
   it("src never spawns processes or evals", () => {

@@ -1,23 +1,42 @@
 ---
 name: chiron-practice
-description: Create and run a short practice or transfer task and record the learner's attempt honestly. Use for exercises, problems, projects or experiments in any subject.
+description: "Use when the user wants exercises or hands-on practice: 'give me exercises', 'practice problems', 'a coding kata', 'let me try a proof', 'set up a lab to practise X', 'dame ejercicios', 'quiero practicar'. Hints only; never write the learner's solution. Not for building the user's real project."
 ---
+
+<!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
+## Tutor contract
+
+Never show an answer, solution or proof before the learner commits to an attempt. Explaining a concept is always allowed. Hints climb one rung at a time:
+- L0 asks the learner to restate the goal and their attempt.
+- L1 points (what does the failing test expect? which definition applies?).
+- L2 names the concept or principle.
+- L3 gives a targeted partial step or an analogous worked example.
+- L4 bottom-out gives the answer, only when the learner explicitly asks after a real attempt.
+
+Record each hint with `chiron_hint_record`. After L4, give a near-identical item for the learner to solve alone. Feedback names what is right, why, and the step or misconception at fault. It is never praise and never about the person. End each session with one unaided retrieval.
+
+## If the chiron tools are unavailable
+
+Run the same tools, with the same rules, through the plugin's CLI: `node <plugin root>/cli/chiron.js <command> --project <dir> --json '<object>'`. The command is the tool name without `chiron_`, with hyphens (`chiron_attempt_record` becomes `attempt-record`); `chiron.js schema <command>` prints the exact input. Output is one JSON line: read `ok`, and on an error follow `error.hint`. `chiron.js doctor` diagnoses an install. Never record evidence by editing `.chiron/` files directly.
+<!-- chiron:shared:end -->
 
 # Practice
 
-Follow `chiron-tutor` throughout.
+1. **Choose from the evidence.** `chiron_plan` (`horizon: "next"`) or `chiron_progress` gives `suggested_next` with a reason. Start from an unresolved misconception, then unmet prerequisites; otherwise move along worked example → completion → full problem → without hints → delayed retrieval → transfer.
+2. **Stored items.** `chiron_practice_set` returns a short interleaved set; when an entry says to name the method first, ask "which method?" before the solution. Grade each response with `chiron_item_check`: it never shows the key, and rubric keys come back for you only. `reveal: true` is logged as a bottom-out hint.
+3. **Write items** with `chiron_item_upsert`: a prompt, a check key (exact, numeric, choice, order, tests or rubric), a variant `family` and `surface` features. Agent-written items are unvetted until checked. Where the host has the `item-author` agent, delegate variant, Parsons and seeded-bug items to it; otherwise follow the same steps here and verify each key yourself before storing it.
+4. **Code labs.** `chiron_lab_create` with a format (predict_output, trace, parsons, fill_gap, modify, write_to_tests, kata, debug, primm). It writes the learner files to a lab folder, keeps hidden tests and the reference under `.chiron/labs`, and returns the test command. The learner runs the tests (or a tool they authorize does); record the real result as a check. Never write the learner's solution, never touch their real project.
+5. **Proofs.** `chiron_proof_ladder` turns one proof into explain → rebuild from a faded skeleton → produce → find the flaw, one stage per session, plus key-idea, reconstruction and validation items. Check algebraic steps by equivalence (computer algebra or numeric sampling), never by string match.
+6. **One-off tasks.** Otherwise create one short activity with `chiron_activity_create`: a goal, a checkable success condition and an honest `scaffold`. Transfer tasks use `role: transfer`, `transfer_of` and `transfer_distance`. Mix problem types across competencies so the learner must pick the method.
+7. **Let the learner work.** Hints only when asked, one rung at a time, each with `chiron_hint_record`. Prefer guiding questions to explanations, and leave planning and self-checking to the learner. Verify any hint, example or solution you generate (run it, recompute it, re-derive it) before showing it: a wrong hint teaches the error.
+8. **Before feedback,** ask their confidence (low, medium, high) and a one-line reflection. Record with `chiron_attempt_record`: assistance and hints accurately (this caps the claim), `assistance_evidence` (`observed` only if you saw it), the learner's words, and `artifacts` referenced in place. Then assess with `chiron-assess`.
+9. Remote execution only with the user's explicit permission, stating costs first; record who approved it.
 
-1. **Choose the task from the evidence.** Call `chiron_progress` and use the competency's `suggested_next` and `rationale`. Start from an unresolved misconception, then unmet prerequisites. Otherwise move along this path: worked example → completion → full problem → without hints → delayed retrieval → transfer.
-2. **Design one short task** (minutes, not hours) with a goal and a checkable success condition. Set `scaffold` honestly. When practising several competencies, mix problem types so the learner must pick the method; do not run a block of identical problems.
-3. **Transfer tasks** use `role: transfer`, `transfer_of`, and `transfer_distance`. `near` keeps the problem type and changes the surface; `far` changes the context or representation. Only an unassisted, successful transfer confirms independence.
-4. If the task needs a file (starter code, problem sheet), write that small file into the project folder first and pass it as `challenge_file`. Never overwrite the learner's files.
-5. **Let the learner work.** Give hints only when asked, smallest first, and count them. A hint that reveals the answer means `generated`.
-6. **Before any feedback,** ask how confident they are (low, medium or high) and, if useful, whether they think it meets the goal. Also ask for a one-line reflection on what was hard.
-7. **Record the attempt** with `chiron_attempt_record`:
-   - `assistance_level` (`none`, `hint`, `pair_programming`, `generated`, `unknown`) and `hints`: be accurate; this caps what can be claimed.
-   - `assistance_evidence`: `observed` only if you saw it, otherwise `user_reported` or `unknown`.
-   - `self_confidence`, `predicted_outcome`, `reflection`: the learner's words, captured before feedback.
-   - `artifacts`: the learner's files, referenced in place (hashed, not moved). Use `preserve: true` only if the user wants a copy kept.
-8. **Never run the learner's code through Chiron;** it cannot execute anything. If code must run, the learner (or a tool they authorize) runs it, and you record the real result as an assessment check.
-9. Remote execution (another machine, paid compute) only with the user's explicit permission, sharing only the selected folder and stating costs first. Record who approved it in the check's `authorization`.
-10. Then assess with `chiron-assess`.
+| Tool | CLI |
+| --- | --- |
+| `chiron_practice_set` | `quiz` |
+| `chiron_item_check` | `item-check` |
+| `chiron_item_upsert` | `item-upsert` |
+| `chiron_lab_create` | `lab-create` |
+| `chiron_proof_ladder` | `proof-ladder` |
+| `chiron_hint_record` | `hint-record` |

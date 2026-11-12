@@ -10,7 +10,7 @@
   "extensions": {
     "com.openai": {
       "requires_local_executor": true,
-      "onboardingSkill": "./skills/chiron-setup/SKILL.md",
+      "onboardingSkill": "./skills/chiron-plan/SKILL.md",
       "interface": {
         "displayName": "Chiron",
         "shortDescription": "Practice and honest assessment",
@@ -21,7 +21,7 @@
         "websiteURL": "https://github.com/miguelcsx/chiron",
         "supportURL": "https://github.com/miguelcsx/chiron/issues",
         "defaultPrompt": [
-          "Set up Chiron in this folder.",
+          "Set up a study project in this folder and plan my week.",
           "Give me a practice problem on a topic I'm studying and assess my answer."
         ],
         "brandColor": "#2F7D7A",

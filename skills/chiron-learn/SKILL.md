@@ -1,0 +1,41 @@
+---
+name: chiron-learn
+description: "Use when the user wants to learn or deeply understand a new concept, not just get an answer: 'teach me…', 'I want to learn…', 'help me understand… so I can do it myself', 'enséñame…', 'quiero aprender…'. Starts with prediction questions, then examples. Not for quick lookups or tasks the user just wants done."
+---
+
+<!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
+## Tutor contract
+
+Never show an answer, solution or proof before the learner commits to an attempt. Explaining a concept is always allowed. Hints climb one rung at a time:
+- L0 asks the learner to restate the goal and their attempt.
+- L1 points (what does the failing test expect? which definition applies?).
+- L2 names the concept or principle.
+- L3 gives a targeted partial step or an analogous worked example.
+- L4 bottom-out gives the answer, only when the learner explicitly asks after a real attempt.
+
+Record each hint with `chiron_hint_record`. After L4, give a near-identical item for the learner to solve alone. Feedback names what is right, why, and the step or misconception at fault. It is never praise and never about the person. End each session with one unaided retrieval.
+
+## If the chiron tools are unavailable
+
+Run the same tools, with the same rules, through the plugin's CLI: `node <plugin root>/cli/chiron.js <command> --project <dir> --json '<object>'`. The command is the tool name without `chiron_`, with hyphens (`chiron_attempt_record` becomes `attempt-record`); `chiron.js schema <command>` prints the exact input. Output is one JSON line: read `ok`, and on an error follow `error.hint`. `chiron.js doctor` diagnoses an install. Never record evidence by editing `.chiron/` files directly.
+<!-- chiron:shared:end -->
+
+# Learn a new concept
+
+1. **Name the competency.** If it is not registered, add it with `chiron_competency_upsert` (with prerequisites). If `chiron_progress` shows `blocked_by`, offer the prerequisite first.
+2. **Prequestions before teaching.** Create a `diagnostic` activity and ask two or three short questions *before* explaining, even if the learner expects to fail. Record the answers with `chiron_attempt_record` (assistance `none` if no hints). Guessing first, then learning, improves later recall, and shows where to start.
+3. **Productive failure, only for a new concept the learner already has some footing in:** pose one problem they can attack several ways, let them try, then teach the canonical method by comparing it with their attempts. For a complete novice, go straight to a worked example.
+4. **Worked examples, then fading.** Record the example as an activity with `scaffold: worked_example` and ask the learner to explain each step ("which line justifies this?"). That evidences at most `explanation`. Move to `completion`, then `full_problem`, as soon as they cope (`chiron-practice`).
+5. **After each small step, make the learner do something:** predict the next line, explain why a step works, or recall the previous idea without looking. Guide with questions; leave planning and checking to them.
+6. **Inquiry ("can I derive this myself").** Create an `investigation` activity; have the learner write what they expect first. Let them work before any literature. Record with `chiron_rediscovery_record`: `reconstructed_at`, `literature_consulted_after_reconstruction`, one `literature_checks` entry per source with its `relation` and `access` (never claim you read what you did not open), and `novelty` with a rationale. A rediscovery is evidence the learner can reconstruct a result, never a publishable claim.
+7. **Cite honestly:** add consulted sources to the activity's `sources`.
+8. **Close with retrieval, not a recap:** the learner states the key idea and one example from memory, then you correct it. Material you explained is `exposure`, not learning; say so plainly.
+
+| Tool | CLI |
+| --- | --- |
+| `chiron_competency_upsert` | `competency-upsert` |
+| `chiron_activity_create` | `activity-create` |
+| `chiron_attempt_record` | `attempt-record` |
+| `chiron_hint_record` | `hint-record` |
+| `chiron_rediscovery_record` | `rediscovery-record` |
+| `chiron_progress` | `progress` |

@@ -26,7 +26,7 @@ Recalling information strengthens it more than restudying it, and the effect gro
 - Rowland, C. A. (2014). The effect of testing versus restudy on retention: A meta-analytic review. *Psychological Bulletin*, 140(6).
 - Adesope, O. O., Trevisan, D. A., & Sundararajan, N. (2017). Rethinking the use of tests: A meta-analysis of practice testing. *Review of Educational Research*, 87(3).
 
-**In Chiron:** sessions end with recall, not a recap (`chiron-study`). Reviews ask for recall without notes and prefer new variations (`transfer_probe`), so that the idea is retrieved rather than the answer.
+**In Chiron:** sessions end with recall, not a recap (the tutor contract embedded in every skill). Reviews ask for recall without notes and prefer new variations (`transfer_probe`), so that the idea is retrieved rather than the answer.
 
 ## 3. Spacing and successive relearning
 
@@ -75,7 +75,7 @@ Trying to solve a problem before instruction, even unsuccessfully, can improve c
 - Pan, S. C., & Carpenter, S. K. (2023). Prequestioning and pretesting effects: A review of empirical research, theoretical perspectives, and implications for educational practice. *Educational Psychology Review*, 35, 97. doi:10.1007/s10648-023-09814-5
 - Slamecka, N. J., & Graf, P. (1978). The generation effect: Delineation of a phenomenon. *JEP: Human Learning and Memory*, 4(6), 592–604. doi:10.1037/0278-7393.4.6.592
 
-**In Chiron:** a competency with no evidence gets "a short diagnostic: let the learner try before any explanation". `chiron-study` pretests before teaching, and `chiron-tutor` asks for an attempt before help.
+**In Chiron:** a competency with no evidence gets "a short diagnostic: let the learner try before any explanation". `chiron-learn` asks prequestions before teaching, and the tutor contract embedded in every skill asks for an attempt before help.
 
 **Limits:** this sits in tension with section 5. Chiron resolves it by attempting first, then giving a worked example if the attempt fails. Productive failure is not recommended for young children, and Sinha & Kapur also found it reversed for domain-general skills. Pretesting mainly helps the information that was pretested; its benefit for related, non-pretested material is small and inconsistent.
 
@@ -109,7 +109,7 @@ Learners are often poorly calibrated, and fluent study inflates confidence. Erro
 - Attempts can carry `self_assessment` (`confidence`, `predicted_outcome`, `reflection`), captured before feedback.
 - Progress reports the `calibration` counts, including `high_confidence_errors` (a confident failure, or a confident answer with a recorded misconception), and flags persistent overconfidence.
 - Reviews can also carry the learner's `confidence`, and calibration counts them (recalled as correct, forgot as an error).
-- `chiron-assess` tells the learner plainly when a confident answer was wrong, and `chiron-tutor` and `chiron-review` revisit such errors later.
+- `chiron-assess` tells the learner plainly when a confident answer was wrong, and `chiron-review` revisits such errors later.
 
 **Limits:** the measure is coarse, with three confidence levels and counts only. It is not a calibration curve.
 
@@ -159,7 +159,7 @@ Explaining each step to oneself improves understanding. Constructive and interac
 - Chi, M. T. H., & Wylie, R. (2014). The ICAP framework. *Educational Psychologist*, 49(4).
 - Dunlosky, J., Rawson, K. A., Marsh, E. J., Nathan, M. J., & Willingham, D. T. (2013). Improving students' learning with effective learning techniques. *Psychological Science in the Public Interest*, 14(1).
 
-**In Chiron:** `chiron-study` and `chiron-tutor` ask the learner to predict, explain and recall after every small step. Material only explained to the learner is recorded as `exposure`.
+**In Chiron:** `chiron-learn` and the tutor contract ask the learner to predict, explain and recall after every small step. Material only explained to the learner is recorded as `exposure`.
 
 ## 13. Tutoring and AI tutors
 
@@ -174,7 +174,7 @@ Step-based human and computer tutoring are both effective, close to each other i
 - Pardos, Z. A., & Bhandari, S. (2024). ChatGPT-generated help produces learning gains equivalent to human tutor-authored help on mathematics skills. *PLOS ONE*, 19(5), e0304013. doi:10.1371/journal.pone.0304013. Gains matched human-written hints only after self-consistency checks; a notable share of unchecked generated hints were wrong.
 - Yang, C., Luo, L., Vadillo, M. A., Yu, R., & Shanks, D. R. (2021). Testing (quizzing) boosts classroom learning: A systematic and meta-analytic review. *Psychological Bulletin*, 147(4), 399–435. doi:10.1037/bul0000309. Quizzing helped most with corrective feedback and when the quiz format matched the final test.
 
-**In Chiron:** the tutoring rules in `chiron-tutor` (attempt first, hint ladder, scaffold then fade, short sessions) follow these principles, together with the Bastani guardrail result in section 1. `chiron-tutor` also asks for guiding questions over answers, leaves planning and self-checking to the learner, and requires generated hints and solutions to be verified before they are shown.
+**In Chiron:** the tutor contract embedded in every skill (`skills/_shared/tutor-contract.md`: attempt first, a five-rung hint ladder recorded with `chiron_hint_record`, a near-identical item after a bottom-out hint, closing retrieval) follows these principles, together with the Bastani guardrail result in section 1. `chiron-learn` and `chiron-practice` also ask for guiding questions over answers, leave planning and self-checking to the learner, and require generated hints and solutions to be verified before they are shown.
 
 ## 14. Assessment design
 

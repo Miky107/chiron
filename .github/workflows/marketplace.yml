@@ -32,8 +32,9 @@ jobs:
           cd build/marketplace
           test -f .agents/plugins/marketplace.json
           test -f .claude-plugin/marketplace.json
-          for f in plugin.json mcp.json .mcp.json .claude-plugin/plugin.json server/main.js cli/chiron.js assets/chiron.svg; do test -f "plugins/chiron/$f"; done
+          for f in plugin.json mcp.json .mcp.json .claude-plugin/plugin.json server/main.js cli/chiron.js hooks/hooks.json agents/assessor.md skills/chiron-start/SKILL.md skills/chiron-plan/SKILL.md assets/chiron.svg; do test -f "plugins/chiron/$f"; done
           node -e 'const m=JSON.parse(require("fs").readFileSync("plugins/chiron/plugin.json","utf8")); const i=m.extensions?.["com.openai"]?.interface; if(!i?.composerIcon||!i?.logo) throw new Error("Codex icons are missing")'
+          test ! -e plugins/chiron/skills/_shared
           node plugins/chiron/server/main.js </dev/null
       - name: Publish generated marketplace branch
         run: |

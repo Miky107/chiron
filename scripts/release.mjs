@@ -29,8 +29,11 @@ cpSync(join(root, "marketplace"), out, { recursive: true });
 for (const f of ["plugin.json", "mcp.json", ".mcp.json", "LICENSE", "README.md"]) {
   if (existsSync(join(root, f))) cpSync(join(root, f), join(plug, f));
 }
-for (const d of [".claude-plugin", "server", "cli", "skills", "agents", "assets", "docs"]) {
-  if (existsSync(join(root, d))) cpSync(join(root, d), join(plug, d), { recursive: true });
+execFileSync("node", [join(root, "scripts/embed-skills.mjs"), "--check"], { stdio: "inherit" });
+for (const d of [".claude-plugin", "server", "cli", "skills", "agents", "hooks", "assets", "docs"]) {
+  // skills/_shared is the embed source; every SKILL.md already carries it, so it does not ship.
+  const filter = (src) => !src.includes(join("skills", "_shared"));
+  if (existsSync(join(root, d))) cpSync(join(root, d), join(plug, d), { recursive: true, filter });
 }
 // Minimal package.json so ".js" files load as ES modules; no dependencies are needed at runtime.
 writeFileSync(
@@ -49,4 +52,4 @@ Generated from https://github.com/miguelcsx/chiron by CI. Do not edit by hand.
 `,
 );
 const count = (d) => (existsSync(d) ? readdirSync(d).length : 0);
-console.log(`marketplace assembled at ${out} (v${pkg.version}, ${count(join(plug, "skills"))} skills, ${count(join(plug, "agents"))} agents)`);
+console.log(`marketplace assembled at ${out} (v${pkg.version}, ${readdirSync(join(plug, "skills")).filter((d) => !d.startsWith("_")).length} skills, ${count(join(plug, "agents"))} agents)`);
