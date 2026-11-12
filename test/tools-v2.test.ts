@@ -115,6 +115,10 @@ describe("corrections and audit bugs (§18)", () => {
     expect(s.affected_assessments).toEqual([asm]);
     expect((await h.data("chiron_attempt_supersede", { attempt_id: at, reason: "duplicate" })).already).toBe(true);
     expect((await h.data("chiron_progress")).cites_superseded).toEqual([asm]);
+    const rows = (await h.data("chiron_export", { format: "ndjson" })).content.split("\n").map((l: string) => JSON.parse(l));
+    expect(rows.find((r: any) => r.kind === "attempt" && r.id === at)).toMatchObject({ superseded: true });
+    expect(rows.find((r: any) => r.kind === "attempt_supersede")).toMatchObject({ attempt_id: at });
+    expect(rows.find((r: any) => r.kind === "assessment" && r.id === asm)).toMatchObject({ cites_superseded: true });
   });
   it("closes an activity so the planner stops offering it", async () => {
     const a = await activity();

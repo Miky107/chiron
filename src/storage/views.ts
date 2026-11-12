@@ -2,7 +2,7 @@ import { calibrationReport, pendingFollowups } from "../domain/calibration.js";
 import { activeGoals, band, memoryStates, trialsOf } from "../domain/memory.js";
 import { progress as progressOf } from "../domain/progress.js";
 import { timeline } from "../domain/timeline.js";
-import type { Ctx } from "./records.js";
+import { listKind, type Ctx } from "./records.js";
 import { citesSuperseded, loadStudy } from "./study.js";
 
 export type ProgressView = "competencies" | "calibration" | "timeline" | "scheduler";
@@ -46,11 +46,19 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
   };
 }
 
-/** Every record as one JSON line, oldest first: a portable event log (§16.3 export, ndjson). */
+/**
+ * Every record as one JSON line, oldest first: a portable event log (§16.3 export, ndjson). The log is complete:
+ * superseded attempts stay in it, marked `superseded: true` next to the attempt_supersede record that withdrew them,
+ * and assessments citing them carry `cites_superseded: true`, so a reader can replay the same exclusions.
+ */
 export async function exportEvents(ctx: Ctx, i: { since?: string | undefined; limit: number }) {
   const { raw } = await loadStudy(ctx);
+  const withdrawn = raw.supersededAttempts;
+  const allAttempts = (await listKind(ctx, "attempt")).records.map((a) => (withdrawn.has(a.id) ? { ...a, superseded: true } : a));
+  const flagged = citesSuperseded(raw.assessments, withdrawn);
+  const assessments = raw.assessments.map((a) => (flagged.has(a.id) ? { ...a, cites_superseded: true } : a));
   const at = (r: Record<string, unknown>) => String(r["submitted_at"] ?? r["assessed_at"] ?? r["performed_at"] ?? r["given_at"] ?? r["started_at"] ?? r["ended_at"] ?? r["closed_at"] ?? r["created_at"] ?? "");
-  const kinds = { activity: raw.activitys, attempt: raw.attempts, attempt_supersede: raw.attempt_supersedes, assessment: raw.assessments, review: raw.reviews, rediscovery: raw.rediscoverys, goal: raw.goals, session: raw.sessions, session_end: raw.session_ends, item: raw.items, hint: raw.hints, activity_close: raw.activity_closes };
+  const kinds = { activity: raw.activitys, attempt: allAttempts, attempt_supersede: raw.attempt_supersedes, assessment: assessments, review: raw.reviews, rediscovery: raw.rediscoverys, goal: raw.goals, session: raw.sessions, session_end: raw.session_ends, item: raw.items, hint: raw.hints, activity_close: raw.activity_closes, lab: raw.labs, evidence: raw.evidences };
   const all = Object.entries(kinds).flatMap(([kind, rs]) => (rs as unknown as Record<string, unknown>[]).map((r) => ({ kind, at: at(r), r })));
   const since = i.since ? Date.parse(i.since) : -Infinity;
   const rows = all.filter((e) => Date.parse(e.at) >= since).sort((a, b) => a.at.localeCompare(b.at) || String(a.r["id"]).localeCompare(String(b.r["id"])));
