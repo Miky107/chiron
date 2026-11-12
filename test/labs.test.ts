@@ -144,3 +144,33 @@ describe("evidence", () => {
     expect((await h.data("chiron_evidence_add", { path: "n.png" })).kind).toBe("image");
   });
 });
+
+describe("proof ladder", () => {
+  const steps = [
+    { claim: "Suppose sqrt 2 = p/q in lowest terms", justification: "assumption for contradiction" },
+    { claim: "Then p^2 = 2q^2, so p is even", justification: "squaring; an odd square is odd" },
+    { claim: "Write p = 2k, so q^2 = 2k^2 and q is even", justification: "substitute and divide by 2" },
+    { claim: "p and q share the factor 2, a contradiction", justification: "lowest terms" },
+  ];
+  it("creates linked stages and items that hide the proof", async () => {
+    const r = await h.data("chiron_proof_ladder", { competency: "loops", title: "Irrationality of sqrt 2", statement: "sqrt 2 is irrational", steps, key_idea: "parity forces a common factor" });
+    expect(r.activities).toHaveLength(3);
+    expect(r.warnings.join(" ")).toMatch(/no flawed variant/);
+    const acts = await Promise.all(r.activities.map((id: string) => h.data("chiron_activity_get", { id })));
+    expect(acts.map((a) => a.activity.scaffold)).toEqual(["worked_example", "completion", "full_problem"]);
+    expect(acts[2].activity.relations.follows).toBe(r.activities[1]);
+    const check = await h.data("chiron_item_check", { item_id: r.items.proof_reconstruction });
+    expect(check.agent_only.key_ideas).toContain("step 2: Then p^2 = 2q^2, so p is even");
+    const set = await h.data("chiron_practice_set", { competencies: ["loops"], size: 6 });
+    const prompt = JSON.stringify(set);
+    expect(prompt).not.toContain("so p is even");
+    expect(prompt).not.toContain("lowest terms]");
+  });
+  it("adds a validation stage with a flawed variant and checks indexes", async () => {
+    const flawed = { steps: [steps[0], { claim: "Then p^2 = 2q^2, so q is even", justification: "squaring" }], flaw_step: 1, flaw_reason: "evenness of p^2 says nothing about q yet" };
+    const r = await h.data("chiron_proof_ladder", { competency: "loops", title: "sqrt 2", statement: "s", steps, key_idea: "k", flawed });
+    expect(r.activities).toHaveLength(4);
+    expect(r.items.proof_validation).toBeDefined();
+    expect((await h.error("chiron_proof_ladder", { competency: "loops", title: "t", statement: "s", steps, key_idea: "k", blank_steps: [9] })).code).toBe("INVALID_INPUT");
+  });
+});

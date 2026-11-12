@@ -203,6 +203,28 @@ Autonomy, competence and relatedness support motivation. Self-regulated learners
 - **Scores and rankings.** Grades without comments can undermine improvement (see section 7). Chiron reports levels, evidence and reasons instead.
 - **Grading itself.** Chiron's rules check that an assessment is consistent and honest. The judgment itself comes from the host model or a human, and can be wrong.
 
+## 17. Code practice
+
+Reading and tracing code predicts the ability to write it. Ordering scrambled lines (Parsons problems) reaches outcomes comparable to writing in less time. A predict–run–investigate–modify–make sequence beats unstructured practice. Novices who lean on AI code generation can build an illusion of competence.
+
+- Lister, R., et al. (2004). A multi-national study of reading and tracing skills in novice programmers. *ITiCSE-WGR '04*. doi:10.1145/1041624.1041673
+- ITiCSE 2023 Working Group on Parsons problems: a review of Parsons-problem studies. repository.falmouth.ac.uk/5216/1/ITiCSE_2023_WorkingGroup_Parsons_Report.pdf
+- Sentance, S., Waite, J., & Kallia, M. (2019). Teaching computer programming with PRIMM: a sociocultural perspective. *Computer Science Education*, 29(2–3). doi:10.1080/08993408.2019.1608781
+- Prather, J., et al. (2024). The widening gap: The benefits and harms of generative AI for novice programmers. *ICER '24*. doi:10.1145/3632620.3671116
+
+**In Chiron:** `chiron_lab_create` builds a lab in its own exercise folder with a format from the ladder (predict, trace, Parsons, fill the gap, modify, write against tests, kata variant, debug a seeded bug). Hidden tests and reference solutions stay under `.chiron/`, outside the learner's files. The test result only counts as `test_result` evidence when the check really ran, and the agent never writes the learner's solution.
+
+## 18. Math and proof
+
+Conceptual and procedural knowledge grow together. Comparing methods builds flexibility. Self-explaining the lines of a proof improves proof comprehension, and validating a proof (finding the flaw) is a separate skill from producing one.
+
+- Rittle-Johnson, B., Schneider, M., & Star, J. R. (2015). Not a one-way street: Bidirectional relations between procedural and conceptual knowledge of mathematics. *Educational Psychology Review*, 27(4). doi:10.1007/s10648-015-9302-x
+- Rittle-Johnson, B., & Star, J. R. (2007). Does comparing solution methods facilitate conceptual and procedural knowledge? *Journal of Educational Psychology*, 99(3). doi:10.1037/0022-0663.99.3.561
+- Hodds, M., Alcock, L., & Inglis, M. (2014). Self-explanation training improves proof comprehension. *Journal for Research in Mathematics Education*, 45(1). doi:10.5951/jresematheduc.45.1.0062
+- Weber, K. (2008). How mathematicians determine if an argument is a valid proof. *Journal for Research in Mathematics Education*, 39(4). doi:10.5951/jresematheduc.39.4.0431
+
+**In Chiron:** `chiron_proof_ladder` turns one proof into a chain of sessions: explain each line of the worked proof, rebuild it from a faded skeleton, produce it whole, then find the flaw in a broken variant. Key-idea, reconstruction and validation items are separate item kinds with their own schedules. Symbolic answers are checked by equivalence (a computer algebra system or numeric sampling at several points), never by string match; when no check runs, the step is listed as unverified.
+
 ## Known heuristics in the implementation
 
 | Rule | Value | Why that value |

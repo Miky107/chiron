@@ -1,10 +1,13 @@
 import { z } from "zod";
-import { EVIDENCE_KINDS, LAB_FORMATS, LAB_VISIBILITY, recordId, slug } from "../domain/schema.js";
+import { EVIDENCE_KINDS, LAB_FORMATS, LAB_VISIBILITY, recordId, slug, sourceRef } from "../domain/schema.js";
 import { addEvidence } from "../storage/evidence.js";
 import { createLab, getLab } from "../storage/labs.js";
+import { createProofLadder } from "../storage/proofs.js";
 import { append, ctx, read, tool, withSel, type Tool } from "./common.js";
 
-/** Code labs and non-text evidence (PDFs, photos, notebooks). */
+const proofStep = z.object({ claim: z.string().min(1).max(1000), justification: z.string().min(1).max(500) }).strict();
+
+/** Code labs, proof ladders and non-text evidence (PDFs, photos, notebooks). */
 export const LAB_TOOLS: Tool[] = [
   tool({
     name: "chiron_lab_create", title: "Create a code-practice lab", annotations: append,
@@ -27,6 +30,20 @@ export const LAB_TOOLS: Tool[] = [
     description: "Use before running a lab's tests: its folder, toolchain, test commands and file lists. Hidden and reference contents are not returned; read them from .chiron/labs/<id> only to grade, never to show before an attempt.",
     shape: withSel({ lab_id: recordId }),
     run: async (rt, a, o) => ({ lab: await getLab(await ctx(rt, a, o), a.lab_id) }),
+  }),
+  tool({
+    name: "chiron_proof_ladder", title: "Set up practice for a proof", annotations: append,
+    description: "Use when the learner is learning a proof or theorem. Creates the fixed sequence (explain each line of the worked proof, rebuild it from a faded skeleton, write it whole, find the flaw in a broken variant) as linked activities, plus key-idea, rebuild and flaw items whose answers stay with you. Never show the full proof before the learner tries a stage.",
+    shape: withSel({
+      competency: slug, title: z.string().min(1).max(200), statement: z.string().min(1).max(2000).describe("What is proved."),
+      steps: z.array(proofStep).min(2).max(40).describe("The correct proof, one claim per step with the reason it follows."),
+      key_idea: z.string().min(1).max(500).describe("The proof's key idea in one sentence."),
+      blank_steps: z.array(z.number().int().min(0)).max(40).optional().describe("0-based steps whose claim is blanked in the skeleton; default every other step. Justifications are always blanked."),
+      flawed: z.object({ steps: z.array(proofStep).min(2).max(40), flaw_step: z.number().int().min(0).describe("0-based index of the faulty step."), flaw_reason: z.string().min(1).max(500) }).strict().optional()
+        .describe("A variant with one planted error, used only after the rebuild succeeds."),
+      sources: z.array(sourceRef).max(20).optional(),
+    }),
+    run: async (rt, a, o) => createProofLadder(await ctx(rt, a, o), a),
   }),
   tool({
     name: "chiron_evidence_add", title: "Attach a PDF, photo or other evidence", annotations: append,
