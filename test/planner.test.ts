@@ -81,6 +81,22 @@ describe("planner: today (§7, §20.3)", () => {
     expect(p.deferred.filter((x) => x.rule === "due_review").length).toBeGreaterThan(0);
     expect(p.notes.join(" ")).toMatch(/carried to tomorrow/);
     expect(p.est_min).toBeLessThanOrEqual(10);
+    // The reason states the cause; the teaching step is kept apart.
+    const fresh = p.deferred.find((x) => x.target === "fresh")!;
+    expect(fresh.reason).toMatch(/due reviews \(\d+ min\) exceed today's 10 min budget/);
+    expect(fresh.step).toMatch(/prequestion/);
+    expect(p.deferred.find((x) => x.rule === "due_review")!.reason).toMatch(/does not fit today's 10 min budget, carried to tomorrow/);
+  });
+  it("names the look-alikes of a deferred review, and puts core new units before optional ones", () => {
+    const names = Array.from({ length: 15 }, (_, i) => `k${i}`);
+    const comps = Object.fromEntries(names.map((c) => [c, comp({ confusable_with: c === "k0" ? ["k1"] : [] })]));
+    const reviews = names.flatMap((c) => acquire(0, c, `ses_${c}`));
+    const p = plan(study({ competencies: comps, reviews }), { now: now(40), horizon: "today", budget_min: 7 });
+    const pair = p.deferred.filter((x) => x.rule === "due_review" && /look-alikes/.test(x.reason));
+    expect(pair.length).toBeGreaterThan(0);
+    const order = plan(study({ competencies: { a: comp({ importance: "optional" }), b: comp() }, goals: [goal({ competencies: ["a", "b"], daily_budget_min: 60 })] }), { now: now(0), horizon: "week" });
+    expect(order.days!.flatMap((x) => x.new)).toEqual(["b", "a"]);
+    expect(order.days![0]!.reason).toMatch(/new: b, a/);
   });
   it("plans a hypercorrection follow-up for a confident error", () => {
     const d = study({ competencies: { c: comp() }, reviews: [...acquire(0), rev(at(3), "forgot", { confidence_pct: 95, misconception_tag: "m" })] });

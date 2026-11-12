@@ -45,6 +45,7 @@ describe("resume", () => {
     const r = await h.data("chiron_resume");
     expect(r.opening).toMatch(/^Last session was 2[23] days ago\. 1 review is due; a \d+-minute session covers the 1 most at risk\.$/);
     expect(r.since_last).toMatchObject({ due_now: 1, came_due_since: 1, est_review_min: 2 });
+    expect(r.since_last.plan_today_min).toBe((await h.data("chiron_plan", { horizon: "today" })).est_min);
     expect(r.next.source).toBe("due_review");
     expect(r.triaged_today).toBeDefined();
     expect(r.stale_activities[0]).toMatchObject({ activity_id: act, target: "d" });

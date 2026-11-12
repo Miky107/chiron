@@ -1,7 +1,7 @@
 import { iso } from "../core/clock.js";
 import { DAY } from "../domain/evidence.js";
 import { activeGoals, dueUnits } from "../domain/memory.js";
-import { plan, type Entry } from "../domain/planner.js";
+import { plan, REVIEW_MIN, type Entry } from "../domain/planner.js";
 import { viewArtifact } from "./artifacts.js";
 import { derivedViews } from "./memo.js";
 import type { Ctx } from "./records.js";
@@ -10,7 +10,6 @@ import { lastActivityIn, loadStudy, openSessions } from "./study.js";
 /** An open session idle this long is reported as interrupted; the next session_start closes it as inferred. */
 const INTERRUPTED_MS = 6 * 3_600_000;
 const LONG_ABSENCE_DAYS = 14;
-const REVIEW_MIN = 2;
 
 const entry = (e: Entry) => ({ rule: e.rule, target: e.target, ...(e.activity_id ? { activity_id: e.activity_id } : {}), ...(e.item_id ? { item_id: e.item_id } : {}), ...(e.prompt_preview ? { prompt_preview: e.prompt_preview } : {}), est_min: e.est_min, reason: e.reason });
 
@@ -70,7 +69,7 @@ export async function resume(ctx: Ctx) {
     project: { id: ctx.project.meta.id, name: ctx.project.meta.name, objective: ctx.project.meta.objective, root: ctx.project.root },
     opening,
     open_sessions: open,
-    since_last: { last_study_at: last === undefined ? null : iso(new Date(last)), elapsed_days: elapsed, due_now: due.length, came_due_since: cameDue.length, est_review_min: due.length * REVIEW_MIN },
+    since_last: { last_study_at: last === undefined ? null : iso(new Date(last)), elapsed_days: elapsed, due_now: due.length, came_due_since: cameDue.length, est_review_min: due.length * REVIEW_MIN, plan_today_min: today.est_min },
     next: first ? { source: first.rule, text: first.activity_id ? `${first.target} (${first.activity_id})` : first.prompt_preview ?? first.target, reason: first.reason, entry: first } : fallback!,
     alternatives: nextEntries.slice(1, 3),
     ...(elapsed !== null && elapsed > LONG_ABSENCE_DAYS ? { triaged_today: { est_min: today.est_min, reviews: todayReviews.length, deferred: today.deferred.length, notes: today.notes } } : {}),

@@ -12,9 +12,10 @@ export type Horizon = "next" | "today" | "week";
 export type DeferReason = "budget" | "band" | "backlog" | "blocked" | "stale";
 
 export interface Entry { rule: Rule; target: string; item_id?: string; activity_id?: string; prompt_preview?: string; est_min: number; reason: string; evidence: string[]; method_id_step?: boolean }
-export interface Deferred { rule: Rule; target: string; activity_id?: string; deferred_reason: DeferReason; reason: string }
+/** reason says why it waits; step is what to do when it is taken up. */
+export interface Deferred { rule: Rule; target: string; activity_id?: string; deferred_reason: DeferReason; reason: string; step?: string }
 export interface Block { kind: string; entries: Entry[]; mode?: "interleaved" | "blocked"; note?: string }
-export interface Day { date: string; study_day: boolean; est_min: number; reviews: number; new: string[]; note?: string }
+export interface Day { date: string; study_day: boolean; est_min: number; reviews: number; new: string[]; reason: string; note?: string }
 export interface Plan {
   now: string; horizon: Horizon; budget_min: number; est_min: number; blocks: Block[]; deferred: Deferred[]; days?: Day[];
   band: ReturnType<typeof band>; notes: string[];
@@ -30,7 +31,8 @@ const CLOSING_MIN = 3;
 const NEW_MIN = 12;
 const ACTIVITY_MIN = 20;
 const LADDER_MIN = 15;
-const REVIEW_MIN = 2;
+/** Minutes per review, shared with resume so both quote the same estimate. */
+export const REVIEW_MIN = 2;
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
 interface Ctx {
@@ -137,7 +139,7 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
     const advanced = prereqs.length > 0 && prereqs.every((p) => c.states.get(p)?.durable);
     const how = advanced ? "its prerequisites are durable, so try a full problem first and study the solution after" : "start with a prequestion, then a worked example and a completion problem";
     const it = c.items.find((i) => i.competency === comp && i.kind === "prequestion" && !i.retired);
-    list.push({ rule: isPrereq ? "prerequisite" : "new", target: comp, ...(it ? { item_id: it.id, prompt_preview: it.prompt.slice(0, 120) } : {}), est_min: NEW_MIN, reason: `${isPrereq ? "prerequisite of a goal competency" : "new"}: ${how}`, evidence: [], priority: isPrereq ? 0.4 : 0.1 });
+    list.push({ rule: isPrereq ? "prerequisite" : "new", target: comp, ...(it ? { item_id: it.id, prompt_preview: it.prompt.slice(0, 120) } : {}), est_min: NEW_MIN, reason: `${isPrereq ? "prerequisite of a goal competency" : "new"}: ${how}`, evidence: [], priority: (isPrereq ? 0.4 : 0.1) + 0.01 * WEIGHT[c.comps[comp]?.importance ?? "core"] });
   }
   const rank = (e: Entry) => RULES.indexOf(e.rule);
   list.sort((a, b) => rank(a) - rank(b) || b.priority - a.priority || a.target.localeCompare(b.target));
@@ -205,14 +207,25 @@ function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferre
   // or a goal never gets past its first competency on a small budget.
   const pendingNew = list.find((e) => e.rule === "new");
   let reserve = pendingNew && !newGate() ? pendingNew.est_min : 0;
+  const groups = confusableGroups(c.comps, c.d.reviews);
+  const over = `does not fit today's ${cap} min${low ? ` (70% of ${budget})` : ""} budget`;
+  const cause = (why: DeferReason, e: Entry): string => {
+    if (why === "band") return low ? "first-try success is below the 70-85% band, so new material pauses" : "first-try success over the last 20 first tries is below 65%, so new material pauses";
+    if (why === "backlog" && e.rule === "new") return `due reviews (${round1(backlog)} min) exceed today's ${budget} min budget, so new material waits`;
+    if (why === "budget" && e.rule === "new" && full) return "the two days before the target date cannot retrieve another started unit";
+    const look = [...(groups.get(e.target) ?? [])].filter((x) => x !== e.target);
+    const pair = e.rule === "due_review" && look.length ? `; it has look-alikes (${look.join(", ")}): when it comes up, review them together and name the method first` : "";
+    return `${over}${why === "backlog" ? ", carried to tomorrow" : ""}${pair}`;
+  };
+  const defer = (e: Entry, why: DeferReason) => deferred.push({ rule: e.rule, target: e.target, ...(e.activity_id ? { activity_id: e.activity_id } : {}), deferred_reason: why, reason: cause(why, e), step: e.reason });
   // Triage (§7.7): reviews by rule and priority first; then the rest. New material has its own gate.
   for (const e of list) {
     const fits = used + e.est_min + (e.rule === "ladder" ? reserve : 0) <= cap;
     if (e.rule === "new") {
       reserve = 0;
       const why = newGate() ?? (used + e.est_min > cap ? "budget" : undefined);
-      if (why) { deferred.push({ rule: e.rule, target: e.target, deferred_reason: why, reason: e.reason }); continue; }
-    } else if (!fits) { deferred.push({ rule: e.rule, target: e.target, deferred_reason: e.rule === "due_review" ? "backlog" : "budget", reason: e.reason }); continue; }
+      if (why) { defer(e, why); continue; }
+    } else if (!fits) { defer(e, e.rule === "due_review" ? "backlog" : "budget"); continue; }
     keep.push(e);
     used += e.est_min;
   }
@@ -235,7 +248,7 @@ function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferre
   } else if (lastStudied && keep.length) blocks.push({ kind: "opening_retrieval", entries: [{ rule: "free_recall", target: lastStudied, est_min: OPENING_MIN, reason: `free recall: without notes, list what you remember about ${lastStudied} from last time`, evidence: [] }] });
   const rev = keep.filter((e) => e.rule === "requeue" || e.rule === "hypercorrect" || e.rule === "due_review").map(strip);
   if (rev.length) {
-    const il = interleave(rev.map((e) => ({ ...e, competency: e.target })), confusableGroups(c.comps, c.d.reviews), c.states, c.now);
+    const il = interleave(rev.map((e) => ({ ...e, competency: e.target })), groups, c.states, c.now);
     blocks.push({ kind: "reviews", entries: il.entries.map(({ competency: _c, ...e }) => e), mode: il.mode, note: il.reason });
   }
   const push = (kind: string, rules: Entry["rule"][]) => { const es = keep.filter((e) => rules.includes(e.rule)).map(strip); if (es.length) blocks.push({ kind, entries: es }); };
@@ -280,15 +293,18 @@ function week(c: Ctx, list: Entry[], deferred: Deferred[], budget: number, bandS
     const study = isStudy(t);
     const due = i === 0 ? 0 : dueAt.filter((x) => x > c.now.getTime() + (i - 1) * DAY && x <= t).length;
     carry += due;
-    const day: Day = { date, study_day: study, est_min: 0, reviews: 0, new: [] };
+    const day: Day = { date, study_day: study, est_min: 0, reviews: 0, new: [], reason: "not one of the goal's study days: nothing planned" };
+    const why: string[] = [];
     if (i > 0) unblock();
     if (study) {
       day.reviews = Math.min(carry, Math.floor((budget - CLOSING_MIN) / REVIEW_MIN));
       carry -= day.reviews;
       day.est_min = day.reviews * REVIEW_MIN + CLOSING_MIN;
+      why.push(day.reviews ? `${day.reviews} review(s) due by then${carry ? `, ${carry} more carried over the budget` : ""}` : "no reviews due");
       const nearTarget = c.target !== undefined && c.target - t <= 2 * DAY && c.target > t;
-      if (nearTarget) day.note = "retrieval only: the target date is close";
-      else if (bandState !== "low") {
+      if (nearTarget) { day.note = "retrieval only: the target date is close"; why.push("no new material: the target date is within two days"); }
+      else if (bandState === "low") why.push("no new material: first-try success is below the 70-85% band");
+      else {
         const beforeTarget = c.target !== undefined && t < c.target;
         while (queue.length && day.est_min + NEW_MIN + OPENING_MIN <= budget) {
           const next = queue[0]!;
@@ -298,7 +314,11 @@ function week(c: Ctx, list: Entry[], deferred: Deferred[], budget: number, bandS
           day.new.push(next.target);
           day.est_min += NEW_MIN + (day.new.length === 1 ? OPENING_MIN : 0);
         }
+        if (day.new.length) why.push(`new: ${day.new.join(", ")} (next in prerequisite and importance order, ${NEW_MIN} min each, fit in the ${budget} min budget)`);
+        else if (queue.length) why.push(gated ? "no new material: the two days before the target date cannot retrieve another started unit" : `no new material: the next unit (${NEW_MIN} min) does not fit after the reviews`);
+        else if (blocked.length) why.push("no new material: the rest waits for prerequisites");
       }
+      day.reason = why.join("; ");
     }
     days.push(day);
     for (const k of day.new) learned.add(k);
