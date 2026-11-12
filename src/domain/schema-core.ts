@@ -81,7 +81,7 @@ export type ArtifactRef = z.infer<typeof artifactRef>;
 
 export const settingsSchema = z
   .object({
-    /** IANA zone for the learner's day boundaries; default: the host's zone. */
+    /** IANA zone for the learner's day boundaries; default UTC, so plans never depend on the host. */
     timezone: z.string().min(1).max(60).optional(),
     /** A review at 01:00 belongs to the previous study day when the day starts at 04:00. */
     day_starts_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default("04:00"),

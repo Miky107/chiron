@@ -79,8 +79,10 @@ describe("progress", () => {
     const p = only(data([a, t], [guided, asm(t, 3, { level_demonstrated: "transfer" })]));
     expect(p).toMatchObject({ independence_confirmed: true, retention_confirmed: true, mastery_claim_supported: false });
     expect(p.suggested_next).toMatch(/another different full problem/);
-    // Two different unaided full problems at independent_solution or above corroborate it, even if the top level is new.
-    expect(only(data([a, t], [asm(a, 0), asm(t, 3, { level_demonstrated: "transfer" })])).mastery_claim_supported).toBe(true);
+    // Two different unaided full problems corroborate it; the transfer task is the unseen variant. Only durability is missing.
+    const two = only(data([a, t], [asm(a, 0), asm(t, 3, { level_demonstrated: "transfer" })]));
+    expect(two.mastery_claim_supported).toBe(false);
+    expect(two.mastery_missing).toEqual(["durable"]);
   });
   it("suggests fading the scaffold and flags unmet prerequisites", () => {
     const c = act({ scaffold: "completion" });
@@ -132,10 +134,13 @@ describe("regressions from review", () => {
     expect(p.retention_confirmed).toBe(false);
     expect(p.suggested_next).toMatch(/relearn/);
   });
-  it("a misconception resolved on one competency closes it everywhere", () => {
+  it("misconceptions are scoped: resolving one on a competency leaves the same tag open elsewhere (bug 9)", () => {
     const ab = act({ competencies: ["a", "b"] }), a = act({ competencies: ["a"] });
     const tagged = asm(ab, 0, { outcome: "partially_meets", level_demonstrated: "guided_application", misconceptions: [{ tag: "m", description: "d" }], next_steps: [{ type: "practice", description: "x" }] });
-    expect(only(data([ab, a], [tagged, asm(a, 1, { resolved_misconceptions: ["m"] })]), "b").unresolved_misconceptions).toEqual([]);
+    const d = data([ab, a], [tagged, asm(a, 1, { resolved_misconceptions: ["m"] })]);
+    expect(only(d, "a").unresolved_misconceptions).toEqual([]);
+    expect(only(d, "b").unresolved_misconceptions).toEqual(["m"]);
+    expect(only(data([ab, a], [tagged, asm(a, 1, { resolved_misconceptions: ["b:m"] })]), "b").unresolved_misconceptions).toEqual([]);
   });
   it("success on a worked example still asks for an unaided full problem before retention", () => {
     const we = act({ scaffold: "worked_example" }), full = act();

@@ -1,6 +1,6 @@
 import { compsOf, DAY, effective, reviewTime, ts, type Data } from "./evidence.js";
 import { AGAIN, DEFAULT_MODEL, EASY, GOOD, HARD, nextIntervalDays, retrievability, review as fsrsReview, shortTermStability, type Fsrs, type Grade, type MemoryCore } from "./fsrs.js";
-import type { Assessment, Attempt, Goal, Hint, Item, Level, Review, Session, SessionEnd, Settings } from "./schema.js";
+import type { ActivityClose, Assessment, Attempt, Goal, Hint, Item, Level, Review, Session, SessionEnd, Settings } from "./schema.js";
 
 /** Everything the learning engine reads. The v2 kinds are optional so older callers keep working. */
 export interface StudyData extends Data {
@@ -9,6 +9,7 @@ export interface StudyData extends Data {
   goals?: Goal[];
   sessions?: Session[];
   session_ends?: SessionEnd[];
+  activity_closes?: ActivityClose[];
   settings?: Partial<Settings> | undefined;
 }
 

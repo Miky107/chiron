@@ -1,8 +1,13 @@
 import { levelIndex } from "./rules.js";
-import { LEVELS, type Activity, type Assessment, type Level, type Review } from "./schema.js";
-import { calibration, compsOf, DAY, effective, evidencedLevel, groupBy, isSuccess, reviewTime, ts, type Calibration, type Data } from "./evidence.js";
+import { LEVELS, type Activity, type Assessment, type Item, type Level, type Review } from "./schema.js";
+import { calibration, compsOf, effective, evidencedLevel, groupBy, isSuccess, reviewTime, type Calibration } from "./evidence.js";
+import { mastery, misconceptionState, type MasteryCondition, type Status } from "./mastery.js";
+import { memoryStates, trialsOf, type MemoryState, type StudyData, type Trial } from "./memory.js";
 
 export type { Data } from "./evidence.js";
+
+/** Item kinds that are whole problems: an unaided success on one corroborates independent solution like an activity does. */
+const PROBLEM_KINDS = new Set<Item["kind"]>(["problem", "kata", "write_to_tests", "debug", "modify", "proof_reconstruction"]);
 
 /** A prerequisite counts as met once it has been applied with at most light guidance. */
 const PREREQ_LEVEL: Level = "guided_application";
@@ -14,10 +19,16 @@ export interface CompetencyProgress {
   level_status: "none" | "provisional" | "corroborated";
   evidence_count: number;
   independence_confirmed: boolean;
-  /** An unassisted success at least a day after the first success: performance that lasted, not just performance. */
+  /** An unaided first-try success at least a day after acquisition, and not lapsed since: performance that lasted. */
   retention_confirmed: boolean;
-  /** Independence, retention, two different unaided full-problem tasks at independent_solution or above, and no open misconceptions. */
+  /** not_started · learning · acquired · retained · durable · independent · mastered (§10). */
+  status: Status;
+  /** The latest first try failed and no unaided success has followed. */
+  lapsed: boolean;
+  /** All six mastery conditions hold (§10.3); `mastery_missing` names the ones that do not. */
   mastery_claim_supported: boolean;
+  mastery_missing: MasteryCondition[];
+  memory: { stability_days?: number; retrievability_now?: number; due_at?: string; lapses: number; relearn_days: number; first_tries: number };
   basis: string;
   last_evidence_at?: string;
   recurring_misconceptions: string[];
@@ -46,17 +57,7 @@ interface Facts {
   recurring: string[];
 }
 
-/** Global misconception history: each assessment's position in time order, and the last position at which each tag was resolved. */
-interface MisconceptionIndex { order: Map<Assessment, number>; lastResolved: Map<string, number> }
-
-function misconceptionIndex(all: Assessment[]): MisconceptionIndex {
-  const order = new Map<Assessment, number>();
-  const lastResolved = new Map<string, number>();
-  all.forEach((a, i) => { order.set(a, i); for (const t of a.resolved_misconceptions) lastResolved.set(t, i); });
-  return { order, lastResolved };
-}
-
-function facts(as: Assessment[], revs: Review[], byId: Map<string, Activity>, mi: MisconceptionIndex): Facts {
+function facts(as: Assessment[], revs: Review[], byId: Map<string, Activity>, mem: MemoryState | undefined, mis: { open: string[]; recurring: string[] }): Facts {
   const scaffoldOf = (a: Assessment) => byId.get(a.activity_id)?.scaffold ?? "full_problem";
   let best: Level | "none" = "none";
   const levels = as.map((a) => evidencedLevel(a, byId.get(a.activity_id)));
@@ -75,28 +76,11 @@ function facts(as: Assessment[], revs: Review[], byId: Map<string, Activity>, mi
   const solid = new Set<string>();
   as.forEach((a, i) => { if (unassistedFull(a) && levelIndex(levels[i] ?? "exposure") >= levelIndex("independent_solution")) solid.add(a.activity_id); });
 
-  // Retention: after an assessed success, an unassisted success at least a day after the first success
-  // (assessment or review). A later forgotten review means it has lapsed until shown again.
-  const successes: { t: number; unassisted: boolean }[] = [
-    ...as.filter(isSuccess).map((a) => ({ t: ts(a.assessed_at), unassisted: unassistedFull(a) })),
-    ...revs.filter((r) => r.outcome === "recalled").map((r) => ({ t: reviewTime(r), unassisted: r.assistance === "none" })),
-  ];
-  let first = Infinity;
-  let lastUnassisted = -Infinity;
-  for (const s of successes) { if (s.t < first) first = s.t; if (s.unassisted && s.t > lastUnassisted) lastUnassisted = s.t; }
-  let lastForgot = -Infinity;
-  for (const r of revs) if (r.outcome === "forgot") lastForgot = Math.max(lastForgot, reviewTime(r));
-  const shown = anySuccess && successes.some((s) => s.unassisted && s.t - first >= DAY);
-  const lapsed = shown && lastForgot > lastUnassisted;
-
-  // Misconceptions close only when a later assessment (on any competency) records them resolved; absence is not correction.
-  const counts = new Map<string, number>();
-  const lastTagged = new Map<string, number>();
-  for (const a of as) for (const m of a.misconceptions) { counts.set(m.tag, (counts.get(m.tag) ?? 0) + 1); lastTagged.set(m.tag, mi.order.get(a) ?? 0); }
-  const unresolved = [...lastTagged].filter(([t, i]) => i > (mi.lastResolved.get(t) ?? -1)).map(([t]) => t).sort();
+  const lapsed = !!mem?.lapsed;
+  const open = mis.open;
   return {
-    as, revs, best, supporting: supportingActs.size, independence, retention: shown && !lapsed, lapsed, unassistedSuccess, fullProblemSuccess,
-    anySuccess, solidTasks: solid.size, unresolved, recurring: [...counts].filter(([, n]) => n >= 2).map(([t]) => t).sort(),
+    as, revs, best, supporting: supportingActs.size, independence, retention: !!mem?.retained && !lapsed, lapsed, unassistedSuccess, fullProblemSuccess,
+    anySuccess, solidTasks: solid.size, unresolved: open, recurring: mis.recurring,
   };
 }
 
@@ -122,11 +106,17 @@ function next(f: Facts, blocked: string[], corroborated: boolean): { text: strin
   return { text: "spaced retrieval review when due", why: "maintain what is learned" };
 }
 
-export function progress(d: Data, filter?: string): CompetencyProgress[] {
+export interface ProgressOpts { now?: Date; trials?: Trial[]; states?: Map<string, MemoryState> }
+
+/** Per-competency progress. Pass `now` for reproducible memory fields (defaults to the clock). */
+export function progress(d: StudyData, filter?: string, opts: ProgressOpts = {}): CompetencyProgress[] {
   const byId = new Map(d.activities.map((a) => [a.id, a]));
   const attemptsById = new Map(d.attempts.map((a) => [a.id, a]));
+  const items = new Map((d.items ?? []).map((i) => [i.id, i]));
   const inForce = effective(d.assessments);
-  const mi = misconceptionIndex(inForce);
+  const trials = opts.trials ?? trialsOf(d);
+  const states = opts.states ?? memoryStates(d, { now: opts.now ?? new Date() }, trials);
+  const mis = misconceptionState(inForce, d.activities, d.reviews);
   const grouped = groupBy(inForce, (a) => compsOf(byId.get(a.activity_id)));
   const revsBy = groupBy([...d.reviews].sort((a, b) => reviewTime(a) - reviewTime(b)), (r) => [r.competency]);
   const comps = new Set<string>(Object.keys(d.competencies));
@@ -135,7 +125,8 @@ export function progress(d: Data, filter?: string): CompetencyProgress[] {
 
   // Facts for every competency first, so prerequisites can be checked in O(1) each.
   const all = new Map<string, Facts>();
-  for (const c of comps) all.set(c, facts(grouped.get(c) ?? [], revsBy.get(c) ?? [], byId, mi));
+  for (const c of comps) all.set(c, facts(grouped.get(c) ?? [], revsBy.get(c) ?? [], byId, states.get(c), { open: mis.open.get(c) ?? [], recurring: mis.recurring.get(c) ?? [] }));
+  const byComp = groupBy(trials, (t) => [t.competency]);
 
   const out: CompetencyProgress[] = [];
   for (const c of [...comps].sort()) {
@@ -153,11 +144,15 @@ export function progress(d: Data, filter?: string): CompetencyProgress[] {
     if (!f.unassistedSuccess && f.as.some((a) => (byId.get(a.activity_id)?.scaffold ?? "full_problem") !== "full_problem")) uncertainty.push("scaffolded tasks (worked example or completion) cap the level; no unassisted full-problem success yet");
     if (status === "provisional") uncertainty.push("the level rests on a single task");
     if (f.lapsed) uncertainty.push("retention lapsed: forgotten at the most recent review");
-    else if (f.as.length && !f.retention) uncertainty.push("retention not confirmed: no unassisted success a day or more after the first");
+    else if (f.as.length && !f.retention) uncertainty.push("retention not confirmed: no unaided first-try success a day or more after it was acquired");
     if (f.as.length && !f.independence) uncertainty.push("independence not confirmed: needs an unassisted transfer task, fully solved and assessed at the transfer level");
     if (cal.high_confidence_errors) uncertainty.push("some answers given with high confidence were wrong; revisit them later, since corrected confident errors can return");
     if (cal.overconfident >= 2 && cal.overconfident * 2 >= cal.rated) uncertainty.push("the learner's confidence often exceeds their results (overconfidence)");
     const n = next(f, blocked, status === "corroborated");
+    const mem = states.get(c);
+    const ct = byComp.get(c) ?? [];
+    const solidItems = new Set(ct.filter((t) => t.counted && t.correct && t.unaided && t.source === "review" && t.item_id && PROBLEM_KINDS.has(items.get(t.item_id)?.kind ?? "recall")).map((t) => t.item_id));
+    const ms = mastery({ competency: c, state: mem, independent: f.independence, corroborating: f.solidTasks + solidItems.size, open_misconceptions: f.unresolved, trials: ct, items, activities: byId });
     const last = f.as[f.as.length - 1];
     out.push({
       competency: c,
@@ -166,7 +161,14 @@ export function progress(d: Data, filter?: string): CompetencyProgress[] {
       evidence_count: f.as.length,
       independence_confirmed: f.independence,
       retention_confirmed: f.retention,
-      mastery_claim_supported: f.independence && f.retention && f.solidTasks >= 2 && f.unresolved.length === 0,
+      status: ms.status,
+      lapsed: f.lapsed,
+      mastery_claim_supported: ms.mastery_claim_supported,
+      mastery_missing: ms.mastery_missing,
+      memory: {
+        ...(mem?.s !== undefined ? { stability_days: Math.round(mem.s * 10) / 10 } : {}), ...(mem?.r_now !== undefined ? { retrievability_now: Math.round(mem.r_now * 100) / 100 } : {}),
+        ...(mem?.due_at ? { due_at: mem.due_at } : {}), lapses: mem?.lapses ?? 0, relearn_days: mem?.relearn_days ?? 0, first_tries: mem?.first_tries ?? 0,
+      },
       basis: "assessments in force (superseded ones excluded), level capped by assistance and task scaffold, plus spaced reviews; no scores or rankings",
       ...(last ? { last_evidence_at: last.assessed_at } : {}),
       recurring_misconceptions: f.recurring,
