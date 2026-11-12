@@ -12,7 +12,7 @@ const must = (r, what) => { if (!r.ok) { console.error(`FAIL ${what}`, r.error);
 
 writeFileSync(join(dir, "lab.py"), "print('hello')\n");
 must(run(["init", ".", "--name", "Smoke", "--objective", "check"]), "init");
-const act = must(run(["activity-create", "--json", JSON.stringify({ title: "t", kind: "programming", goal: "g", success_condition: "s" })]), "activity").activity;
+const act = must(run(["activity-create", "--json", JSON.stringify({ title: "t", kind: "programming", goal: "g", success_condition: "s", uncategorized: true })]), "activity").activity;
 must(run(["attempt-record", "--json", JSON.stringify({ activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "none", assistance_evidence: "observed", artifacts: [{ path: "lab.py" }] })]), "attempt");
 const r = must(run(["resume"]), "resume");
 if (r.last_attempt?.activity_id !== act.id) { console.error("FAIL resume did not recover the attempt"); process.exit(1); }
