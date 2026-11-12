@@ -1,0 +1,249 @@
+import { pendingFollowups } from "./calibration.js";
+import { compsOf, DAY, effective } from "./evidence.js";
+import { confusableGroups, interleave } from "./interleave.js";
+import { activeGoals, band, memoryStates, studyDay, trialsOf, type MemoryState, type StudyData, type Trial } from "./memory.js";
+import { progress, type CompetencyProgress } from "./progress.js";
+import { ITEM_MINUTES, type Competency, type Goal, type Item } from "./schema.js";
+
+/** Candidate rules in priority order (§7.2). */
+export const RULES = ["requeue", "hypercorrect", "due_review", "open_activity", "drill", "prerequisite", "ladder", "new"] as const;
+export type Rule = (typeof RULES)[number];
+export type Horizon = "next" | "today" | "week";
+export type DeferReason = "budget" | "band" | "backlog" | "blocked" | "stale";
+
+export interface Entry { rule: Rule; target: string; item_id?: string; activity_id?: string; prompt_preview?: string; est_min: number; reason: string; evidence: string[]; method_id_step?: boolean }
+export interface Deferred { rule: Rule; target: string; deferred_reason: DeferReason; reason: string }
+export interface Block { kind: string; entries: Entry[]; mode?: "interleaved" | "blocked"; note?: string }
+export interface Day { date: string; study_day: boolean; est_min: number; reviews: number; new: string[]; note?: string }
+export interface Plan {
+  now: string; horizon: Horizon; budget_min: number; est_min: number; blocks: Block[]; deferred: Deferred[]; days?: Day[];
+  band: ReturnType<typeof band>; notes: string[];
+}
+export interface PlanOpts { now: Date; horizon: Horizon; goal_id?: string | undefined; budget_min?: number | undefined; session_id?: string | undefined }
+
+const WEIGHT: Record<Competency["importance"], number> = { core: 1, supporting: 0.7, optional: 0.4 };
+const DEFAULT_BUDGET = 20;
+const OPENING_MIN = 2;
+const CLOSING_MIN = 3;
+const NEW_MIN = 12;
+const ACTIVITY_MIN = 20;
+const LADDER_MIN = 15;
+const REVIEW_MIN = 2;
+const round1 = (x: number) => Math.round(x * 10) / 10;
+
+interface Ctx {
+  d: StudyData; now: Date; today: string; states: Map<string, MemoryState>; trials: Trial[]; prog: Map<string, CompetencyProgress>;
+  goals: Goal[]; scope: Set<string>; items: Item[]; comps: Record<string, Competency>; target?: number | undefined;
+}
+
+/** The item to put in front of the learner for a unit: vetted first, least recently tried, never `avoid`. */
+function pickItem(c: Ctx, competency: string, avoid?: string, family?: string): Item | undefined {
+  const last = new Map<string, number>();
+  for (const t of c.trials) if (t.item_id) last.set(t.item_id, t.t);
+  const pool = c.items.filter((i) => i.competency === competency && !i.retired && i.id !== avoid && i.kind !== "prequestion");
+  const pref = family ? pool.filter((i) => i.family === family) : [];
+  return (pref.length ? pref : pool).sort((a, b) => Number(b.vetted) - Number(a.vetted) || (last.get(a.id) ?? 0) - (last.get(b.id) ?? 0) || a.id.localeCompare(b.id))[0];
+}
+const minutes = (i: Item | undefined, fallback: number) => (i ? (i.est_minutes ?? ITEM_MINUTES[i.kind]) : fallback);
+const withItem = (e: Omit<Entry, "est_min">, i: Item | undefined, fallback: number): Entry =>
+  ({ ...e, ...(i ? { item_id: i.id, prompt_preview: i.prompt.slice(0, 120) } : {}), est_min: minutes(i, fallback) });
+
+/** Goal competencies in prerequisite order (prerequisites first), then the rest alphabetically. */
+function prerequisiteOrder(comps: Record<string, Competency>, scope: Iterable<string>): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const visit = (c: string, depth = 0) => {
+    if (seen.has(c) || depth > 50) return;
+    seen.add(c);
+    for (const p of comps[c]?.prerequisites ?? []) visit(p, depth + 1);
+    out.push(c);
+  };
+  for (const c of [...scope].sort()) visit(c);
+  return out;
+}
+
+const dependents = (comps: Record<string, Competency>, c: string) => Object.values(comps).filter((x) => x.prerequisites.includes(c)).length;
+/** Review priority (§7.3): forgetting risk × importance × how much builds on it × deadline urgency. */
+function priority(c: Ctx, s: MemoryState): number {
+  const w = WEIGHT[c.comps[s.competency]?.importance ?? "supporting"];
+  const days = c.target !== undefined ? (c.target - c.now.getTime()) / DAY : Infinity;
+  return (1 - (s.r_now ?? 0)) * w * (1 + 0.5 * dependents(c.comps, s.competency)) * (1 + 2 / Math.max(1, days));
+}
+
+function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: number })[]; deferred: Deferred[] } {
+  const list: (Entry & { priority: number })[] = [];
+  const deferred: Deferred[] = [];
+  const endOfDay = Date.parse(`${c.today}T00:00:00Z`) + 2 * DAY; // generous: anything due by tomorrow's study-day start
+  const sessionsToday = new Set([`day:${c.today}`, ...(sessionId ? [sessionId] : []), ...(c.d.sessions ?? []).filter((s) => studyDay(Date.parse(s.started_at), c.d.settings) === c.today).map((s) => s.id)]);
+  const lastItem = new Map<string, Trial>();
+  for (const t of c.trials) lastItem.set(t.unit, t);
+
+  for (const s of c.states.values()) {
+    const last = lastItem.get(s.unit);
+    if (s.requeue_sessions.some((x) => sessionsToday.has(x))) {
+      const fam = last?.item_id ? c.items.find((i) => i.id === last.item_id)?.family : undefined;
+      const it = s.kind === "item" ? c.items.find((i) => i.id === s.unit) : pickItem(c, s.competency, last?.item_id, fam);
+      list.push({ ...withItem({ rule: "requeue", target: s.competency, reason: `failed earlier in this session; retry until recalled (successive relearning)`, evidence: last ? [last.id] : [] }, it, REVIEW_MIN), priority: 10 });
+      continue;
+    }
+    if (s.due_at && Date.parse(s.due_at) <= c.now.getTime()) {
+      const it = s.kind === "item" ? c.items.find((i) => i.id === s.unit) : pickItem(c, s.competency, last?.item_id);
+      const r = s.r_now !== undefined ? `${Math.round(s.r_now * 100)}%` : "unknown";
+      list.push({ ...withItem({ rule: "due_review", target: s.competency, reason: `due since ${s.due_at.slice(0, 10)}; estimated recall now ${r}${s.lapsed ? " (lapsed)" : ""}`, evidence: last ? [last.id] : [] }, it, REVIEW_MIN), priority: priority(c, s) });
+    }
+  }
+  for (const f of pendingFollowups(c.trials, c.states)) {
+    if (Date.parse(f.due_at) > endOfDay || list.some((e) => e.rule === "requeue" && e.target === f.competency)) continue;
+    const it = pickItem(c, f.competency, f.different_variant ? lastItem.get(f.unit)?.item_id : undefined);
+    const i = list.findIndex((e) => e.rule === "due_review" && e.target === f.competency);
+    if (i >= 0) list.splice(i, 1);
+    list.push({ ...withItem({ rule: "hypercorrect", target: f.competency, reason: f.reason, evidence: [f.error_id] }, it, REVIEW_MIN), priority: 5 });
+  }
+  // Open activities: attempted or not, but never assessed or closed. Old untouched ones are listed as stale.
+  const assessed = new Set(effective(c.d.assessments).map((a) => a.activity_id));
+  const closed = new Set((c.d.activity_closes ?? []).map((x) => x.activity_id));
+  const staleDays = c.d.settings?.stale_activity_days ?? 14;
+  for (const a of c.d.activities) {
+    if (assessed.has(a.id) || closed.has(a.id) || a.role === "review") continue;
+    const lastTouch = Math.max(Date.parse(a.created_at), ...c.d.attempts.filter((x) => x.activity_id === a.id).map((x) => Date.parse(x.submitted_at)));
+    const target = compsOf(a)[0] ?? "uncategorized";
+    if (c.now.getTime() - lastTouch > staleDays * DAY) deferred.push({ rule: "open_activity", target, deferred_reason: "stale", reason: `"${a.title}" untouched for over ${staleDays} days; resume it or close it with activity_close` });
+    else list.push({ rule: "open_activity", target, activity_id: a.id, prompt_preview: a.title.slice(0, 120), est_min: ACTIVITY_MIN, reason: `open: "${a.title}" is not assessed yet`, evidence: [a.id], priority: 1 });
+  }
+  const order = prerequisiteOrder(c.comps, c.scope);
+  const acquired = (x: string) => { const s = c.states.get(x); return !!s && s.status !== "not_started" && s.status !== "learning"; };
+  for (const comp of order) {
+    const s = c.states.get(comp);
+    const status = s?.status ?? "not_started";
+    if (list.some((e) => e.target === comp && (e.rule === "requeue" || e.rule === "due_review" || e.rule === "hypercorrect"))) continue;
+    if (status === "learning") {
+      const it = pickItem(c, comp);
+      const need = Math.max(1, 3 - (s?.trials ?? 0));
+      list.push({ ...withItem({ rule: "drill", target: comp, reason: `practised but not yet acquired: aim for 3 correct retrievals spaced within the session (${need} more at least)`, evidence: [] }, it, 3 * REVIEW_MIN), priority: 0.5 });
+      continue;
+    }
+    if (status !== "not_started") {
+      const p = c.prog.get(comp);
+      if (p && !p.mastery_claim_supported && !/spaced retrieval review when due/.test(p.suggested_next) && c.scope.has(comp))
+        list.push({ rule: "ladder", target: comp, est_min: LADDER_MIN, reason: `${p.suggested_next} (${p.rationale})`, evidence: [], priority: 0.3 });
+      continue;
+    }
+    const missing = (c.comps[comp]?.prerequisites ?? []).filter((p) => !acquired(p));
+    if (missing.length) { deferred.push({ rule: "new", target: comp, deferred_reason: "blocked", reason: `waits for prerequisite(s) ${missing.join(", ")}` }); continue; }
+    const isPrereq = !c.scope.has(comp);
+    const prereqs = c.comps[comp]?.prerequisites ?? [];
+    const advanced = prereqs.length > 0 && prereqs.every((p) => c.states.get(p)?.durable);
+    const how = advanced ? "its prerequisites are durable, so try a full problem first and study the solution after" : "start with a prequestion, then a worked example and a completion problem";
+    const it = c.items.find((i) => i.competency === comp && i.kind === "prequestion" && !i.retired);
+    list.push({ rule: isPrereq ? "prerequisite" : "new", target: comp, ...(it ? { item_id: it.id, prompt_preview: it.prompt.slice(0, 120) } : {}), est_min: NEW_MIN, reason: `${isPrereq ? "prerequisite of a goal competency" : "new"}: ${how}`, evidence: [], priority: isPrereq ? 0.4 : 0.1 });
+  }
+  const rank = (e: Entry) => RULES.indexOf(e.rule);
+  list.sort((a, b) => rank(a) - rank(b) || b.priority - a.priority || a.target.localeCompare(b.target));
+  return { list, deferred };
+}
+
+function context(d: StudyData, o: PlanOpts): Ctx {
+  const trials = trialsOf(d);
+  const states = memoryStates(d, { now: o.now }, trials);
+  const goals = activeGoals(d.goals).filter((g) => !o.goal_id || g.id === o.goal_id);
+  const scope = new Set<string>(goals.length ? goals.flatMap((g) => g.competencies) : Object.keys(d.competencies));
+  const targets = goals.map((g) => g.target_date).filter((x): x is string => !!x).map((x) => Date.parse(`${x}T00:00:00Z`)).filter((t) => t > o.now.getTime());
+  return {
+    d, now: o.now, today: studyDay(o.now.getTime(), d.settings), states, trials, prog: new Map(progress(d, undefined, { trials, states }).map((p) => [p.competency, p])),
+    goals, scope, items: d.items ?? [], comps: d.competencies, target: targets.length ? Math.min(...targets) : undefined,
+  };
+}
+
+/** Plan the next step, today's session, or a week forecast (§7). Pure: same data and `now`, same plan. */
+export function plan(d: StudyData, o: PlanOpts): Plan {
+  const c = context(d, o);
+  const b = band(c.trials);
+  const budget = o.budget_min ?? (c.goals.length ? Math.min(...c.goals.map((g) => g.daily_budget_min)) : DEFAULT_BUDGET);
+  const { list, deferred } = candidates(c, o.session_id);
+  const notes: string[] = [];
+  const base = { now: o.now.toISOString(), horizon: o.horizon, budget_min: budget, band: b };
+  const strip = ({ priority: _p, ...e }: Entry & { priority: number }): Entry => e;
+  if (o.horizon === "next") {
+    const pick = list.slice(0, 3).map(strip);
+    if (!pick.length) notes.push("nothing is due and no goal names new material; set a goal with goal_set or add competencies");
+    return { ...base, est_min: pick[0]?.est_min ?? 0, blocks: pick.length ? [{ kind: "next", entries: pick.slice(0, 1) }, ...(pick.length > 1 ? [{ kind: "alternatives", entries: pick.slice(1) }] : [])] : [], deferred, notes };
+  }
+  if (o.horizon === "week") return { ...week(c, list, budget, b.state), deferred };
+  return today(c, list, deferred, budget, b, notes);
+}
+
+function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferred[], budget: number, b: ReturnType<typeof band>, notes: string[]): Plan {
+  const low = b.state === "low";
+  const cap = low ? Math.round(budget * 0.7) : budget;
+  if (low) notes.push(`first-try success is ${Math.round((b.first_try_success ?? 0) * 100)}% over the last ${b.n}: below the 70-85% band, so new material pauses, problems get more scaffolding and the plan uses 70% of the budget`);
+  if (b.state === "high") notes.push("first-try success is above 85%: items may be too easy; prefer far-transfer variants or longer gaps");
+  const reviews = list.filter((e) => e.rule === "requeue" || e.rule === "hypercorrect" || e.rule === "due_review");
+  const backlog = reviews.reduce((s, e) => s + e.est_min, 0);
+  const firsts = c.trials.filter((t) => t.counted).slice(-20);
+  const rate = firsts.length ? firsts.filter((t) => t.correct).length / firsts.length : 1;
+  let used = CLOSING_MIN + OPENING_MIN; // both bookends are reserved up front
+  const keep: Entry[] = [];
+  // Triage (§7.7): reviews by rule and priority first; then the rest. New material has its own gate.
+  for (const e of list) {
+    const fits = used + e.est_min <= cap;
+    if (e.rule === "new") {
+      const why: DeferReason | undefined = low ? "band" : rate < 0.65 && firsts.length >= 5 ? "band" : backlog > budget ? "backlog" : used + e.est_min + 5 > cap ? "budget" : undefined;
+      if (why) { deferred.push({ rule: e.rule, target: e.target, deferred_reason: why, reason: e.reason }); continue; }
+    } else if (!fits) { deferred.push({ rule: e.rule, target: e.target, deferred_reason: e.rule === "due_review" ? "backlog" : "budget", reason: e.reason }); continue; }
+    keep.push(e);
+    used += e.est_min;
+  }
+  const carried = deferred.filter((x) => x.rule === "due_review" && x.deferred_reason === "backlog").length;
+  if (carried) notes.push(`${carried} review(s) carried to tomorrow; at ${budget} min/day the backlog clears in about ${Math.max(1, Math.ceil(backlog / budget))} day(s).`);
+
+  const strip = ({ priority: _p, ...e }: Entry & { priority?: number }): Entry => e;
+  const blocks: Block[] = [];
+  const news = keep.filter((e) => e.rule === "new" || e.rule === "prerequisite");
+  const firstNew = news[0];
+  const lastStudied = c.trials.at(-1)?.competency;
+  if (firstNew) blocks.push({ kind: "opening_retrieval", entries: [{ rule: firstNew.rule, target: firstNew.target, est_min: OPENING_MIN, reason: `prequestion: try to answer before any explanation of ${firstNew.target}; guessing wrong now still helps it stick later`, evidence: [] }] });
+  else if (lastStudied && keep.length) blocks.push({ kind: "opening_retrieval", entries: [{ rule: "due_review", target: lastStudied, est_min: OPENING_MIN, reason: `free recall: without notes, list what you remember about ${lastStudied} from last time`, evidence: [] }] });
+  const rev = keep.filter((e) => e.rule === "requeue" || e.rule === "hypercorrect" || e.rule === "due_review").map(strip);
+  if (rev.length) {
+    const il = interleave(rev.map((e) => ({ ...e, competency: e.target })), confusableGroups(c.comps, c.d.reviews), c.states, c.now);
+    blocks.push({ kind: "reviews", entries: il.entries.map(({ competency: _c, ...e }) => e), mode: il.mode, note: il.reason });
+  }
+  const push = (kind: string, rules: Entry["rule"][]) => { const es = keep.filter((e) => rules.includes(e.rule)).map(strip); if (es.length) blocks.push({ kind, entries: es }); };
+  push("drills", ["drill"]);
+  push("open_work", ["open_activity", "ladder"]);
+  push("new", ["prerequisite", "new"]);
+  if (blocks.length) blocks.push({ kind: "closing_retrieval", entries: [{ rule: "due_review", target: [...new Set(keep.map((e) => e.target))].join(", "), est_min: CLOSING_MIN, reason: "closing retrieval: without notes, write the key ideas from today and one question you still have", evidence: [] }] });
+  else notes.push("nothing is due and nothing new fits; a rest day is fine");
+  const est = blocks.reduce((s, bl) => s + bl.entries.reduce((x, e) => x + e.est_min, 0), 0);
+  return { now: c.now.toISOString(), horizon: "today", budget_min: budget, est_min: round1(est), blocks, deferred, band: b, notes };
+}
+
+const WEEKDAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+/** A forecast, not a commitment (§7.8): due reviews land on study days; new material fills what is left, never in the last 2 days before the target. */
+function week(c: Ctx, list: Entry[], budget: number, bandState: string): Omit<Plan, "deferred"> {
+  const studyDays = new Set<string>(c.goals.flatMap((g) => g.study_days ?? []));
+  const isStudy = (t: number) => !studyDays.size || studyDays.has(WEEKDAY[new Date(t).getUTCDay()]!);
+  const queue = list.filter((e) => e.rule === "new" || e.rule === "prerequisite").map((e) => e.target);
+  const dueAt = [...c.states.values()].filter((s) => s.due_at).map((s) => Date.parse(s.due_at!));
+  const days: Day[] = [];
+  let carry = list.filter((e) => e.rule !== "new" && e.rule !== "prerequisite").length;
+  for (let i = 0; i < 7; i++) {
+    const t = c.now.getTime() + i * DAY;
+    const date = studyDay(t, c.d.settings);
+    const study = isStudy(t);
+    const due = i === 0 ? 0 : dueAt.filter((x) => x > c.now.getTime() + (i - 1) * DAY && x <= t).length;
+    carry += due;
+    const day: Day = { date, study_day: study, est_min: 0, reviews: 0, new: [] };
+    if (study) {
+      day.reviews = Math.min(carry, Math.floor((budget - CLOSING_MIN) / REVIEW_MIN));
+      carry -= day.reviews;
+      day.est_min = day.reviews * REVIEW_MIN + CLOSING_MIN;
+      const nearTarget = c.target !== undefined && c.target - t <= 2 * DAY && c.target > t;
+      if (nearTarget) day.note = "retrieval only: the target date is close";
+      else if (bandState !== "low") while (queue.length && day.est_min + NEW_MIN + OPENING_MIN <= budget) { day.new.push(queue.shift()!); day.est_min += NEW_MIN + (day.new.length === 1 ? OPENING_MIN : 0); }
+    }
+    days.push(day);
+  }
+  const est = days.reduce((s, d) => s + d.est_min, 0);
+  return { now: c.now.toISOString(), horizon: "week", budget_min: budget, est_min: est, blocks: [], days, band: band(c.trials), notes: ["forecast: assumes every review succeeds; the real plan is recomputed each day"] };
+}

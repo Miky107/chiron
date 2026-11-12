@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import { confusableGroups, interleave } from "../src/domain/interleave.js";
+import { memoryStates, trialsOf } from "../src/domain/memory.js";
+import { plan, RULES } from "../src/domain/planner.js";
+import type { Competency } from "../src/domain/schema.js";
+import { acquire, act, at, attempt, goal, item, now, rev, study } from "./helpers/fixtures.js";
+
+const comp = (over: Partial<Competency> = {}): Competency => ({ name: "n", prerequisites: [], importance: "core", confusable_with: [], external_refs: [], ...over });
+const three = { a: comp(), b: comp({ prerequisites: ["a"] }), c: comp({ prerequisites: ["b"] }) };
+const allEntries = (p: ReturnType<typeof plan>) => p.blocks.flatMap((b) => b.entries);
+
+describe("planner: today (§7, §20.3)", () => {
+  it("with a goal, 3 competencies and no history: prequestion, new in prerequisite order, closing retrieval, within budget", () => {
+    const d = study({ competencies: three, goals: [goal({ competencies: ["a", "b", "c"], daily_budget_min: 30 })] });
+    const p = plan(d, { now: now(0), horizon: "today" });
+    expect(p.blocks[0]!.kind).toBe("opening_retrieval");
+    expect(p.blocks[0]!.entries[0]!.reason).toMatch(/prequestion/);
+    expect(p.blocks.at(-1)!.kind).toBe("closing_retrieval");
+    const news = p.blocks.find((b) => b.kind === "new")!.entries;
+    expect(news.map((e) => e.target)).toEqual(["a"]);
+    expect(p.deferred.map((x) => [x.target, x.deferred_reason])).toEqual([["b", "blocked"], ["c", "blocked"]]);
+    expect(p.est_min).toBeLessThanOrEqual(p.budget_min);
+    for (const e of allEntries(p)) { expect(RULES).toContain(e.rule); expect(e.reason.length).toBeGreaterThan(0); }
+  });
+  it("is deterministic for the same data and time", () => {
+    const d = study({ competencies: three, goals: [goal({ competencies: ["a", "b", "c"] })] });
+    expect(plan(d, { now: now(0), horizon: "today" })).toEqual(plan(d, { now: now(0), horizon: "today" }));
+  });
+  it("puts due reviews before open activities (bug 4) and introduces new material only when the gate allows", () => {
+    const a = act({ competencies: ["x"], created_at: at(9) });
+    const d = study({ competencies: { c: comp(), x: comp() }, reviews: acquire(0), activities: [a], attempts: [attempt(a, at(9, 5))] });
+    const p = plan(d, { now: now(10), horizon: "next" });
+    expect(p.blocks[0]!.entries[0]).toMatchObject({ rule: "due_review", target: "c" });
+    expect(p.blocks[1]!.entries.map((e) => e.rule)).toContain("open_activity");
+  });
+  it("requeues a unit failed earlier in the same session", () => {
+    const d = study({ competencies: { c: comp() }, reviews: [...acquire(0), rev(at(5), "forgot", { session_id: "ses_x" })] });
+    const p = plan(d, { now: now(5, 10), horizon: "next", session_id: "ses_x" });
+    expect(p.blocks[0]!.entries[0]).toMatchObject({ rule: "requeue", target: "c" });
+  });
+  it("lists a stale open activity as deferred instead of planning it", () => {
+    const a = act({ competencies: ["c"], created_at: at(0) });
+    const p = plan(study({ competencies: { c: comp() }, activities: [a] }), { now: now(30), horizon: "today" });
+    expect(p.deferred).toContainEqual(expect.objectContaining({ rule: "open_activity", deferred_reason: "stale" }));
+  });
+  it("pauses new material when first-try success is below the band", () => {
+    const reviews = ["p", "q", "r", "s", "t", "u"].flatMap((c, i) => [rev(at(i), "forgot", { competency: c })]);
+    const comps = Object.fromEntries(["p", "q", "r", "s", "t", "u", "z"].map((c) => [c, comp()]));
+    const p = plan(study({ competencies: comps, reviews, goals: [goal({ competencies: ["z"] })] }), { now: now(6, 600), horizon: "today" });
+    expect(p.band.state).toBe("low");
+    expect(p.deferred).toContainEqual(expect.objectContaining({ target: "z", deferred_reason: "band" }));
+    expect(p.notes.join(" ")).toMatch(/70%/);
+  });
+  it("triages a backlog: new material waits, low-priority reviews carry over with a neutral note", () => {
+    const names = Array.from({ length: 15 }, (_, i) => `k${i}`);
+    const comps = Object.fromEntries([...names, "fresh"].map((c) => [c, comp()]));
+    const reviews = names.flatMap((c) => acquire(0, c, `ses_${c}`));
+    const p = plan(study({ competencies: comps, reviews, goals: [goal({ competencies: ["fresh"], daily_budget_min: 10 })] }), { now: now(40), horizon: "today" });
+    expect(p.deferred).toContainEqual(expect.objectContaining({ target: "fresh", deferred_reason: "backlog" }));
+    expect(p.deferred.filter((x) => x.rule === "due_review").length).toBeGreaterThan(0);
+    expect(p.notes.join(" ")).toMatch(/carried to tomorrow/);
+    expect(p.est_min).toBeLessThanOrEqual(10);
+  });
+  it("plans a hypercorrection follow-up for a confident error", () => {
+    const d = study({ competencies: { c: comp() }, reviews: [...acquire(0), rev(at(3), "forgot", { confidence_pct: 95, misconception_tag: "m" })] });
+    const p = plan(d, { now: now(5), horizon: "next" });
+    expect(p.blocks[0]!.entries[0]).toMatchObject({ rule: "hypercorrect", target: "c" });
+  });
+  it("prefers a vetted item for a due review and shows its prompt", () => {
+    const it1 = item({ competency: "c", prompt: "What is c?" });
+    const p = plan(study({ competencies: { c: comp() }, reviews: acquire(0), items: [it1] }), { now: now(10), horizon: "next" });
+    expect(p.blocks[0]!.entries[0]).toMatchObject({ item_id: it1.id, prompt_preview: "What is c?", est_min: 1.5 });
+  });
+});
+
+describe("planner: week (§7.8)", () => {
+  it("forecasts 7 days, honours study days and keeps the last days before the target for retrieval", () => {
+    const g = goal({ competencies: ["a", "b", "c"], study_days: ["mon", "wed", "fri"], target_date: at(4).slice(0, 10), daily_budget_min: 30 });
+    const p = plan(study({ competencies: three, goals: [g] }), { now: now(0), horizon: "week" });
+    expect(p.days).toHaveLength(7);
+    expect(p.days!.map((x) => x.study_day)).toEqual([true, false, true, false, true, false, false]);
+    expect(p.days![2]!.note).toMatch(/retrieval only/);
+    expect(p.days![0]!.new).toEqual(["a"]);
+  });
+});
+
+describe("interleaving (§7.5)", () => {
+  const comps = { a: comp({ confusable_with: ["b"] }), b: comp(), c: comp() };
+  it("groups confusables symmetrically and from method mix-ups", () => {
+    const g = confusableGroups(comps, [rev(at(0), "forgot", { competency: "c", method_chosen: "a" } as never)]);
+    expect([...g.get("b")!].sort()).toEqual(["a", "b", "c"]);
+  });
+  it("blocks units acquired less than a day ago, interleaves known ones with a method-id step", () => {
+    const d = study({ competencies: comps, reviews: [...acquire(0, "a"), ...acquire(0, "b")] });
+    const st = memoryStates(d, { now: now(0, 30) }, trialsOf(d));
+    const es = [{ competency: "a" }, { competency: "a" }, { competency: "b" }];
+    expect(interleave(es, confusableGroups(comps), st, now(0, 30)).mode).toBe("blocked");
+    const later = memoryStates(d, { now: now(3) }, trialsOf(d));
+    const r = interleave(es, confusableGroups(comps), later, now(3));
+    expect(r.mode).toBe("interleaved");
+    expect(r.entries.map((e) => e.competency)).toEqual(["a", "b", "a"]);
+    expect(r.entries.every((e) => e.method_id_step)).toBe(true);
+  });
+});
