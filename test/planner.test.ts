@@ -3,7 +3,7 @@ import { confusableGroups, interleave } from "../src/domain/interleave.js";
 import { memoryStates, trialsOf } from "../src/domain/memory.js";
 import { plan, RULES } from "../src/domain/planner.js";
 import type { Competency } from "../src/domain/schema.js";
-import { acquire, act, at, attempt, goal, item, now, rev, study } from "./helpers/fixtures.js";
+import { acquire, act, asm, at, attempt, goal, item, now, rev, study } from "./helpers/fixtures.js";
 
 const comp = (over: Partial<Competency> = {}): Competency => ({ name: "n", prerequisites: [], importance: "core", confusable_with: [], external_refs: [], ...over });
 const three = { a: comp(), b: comp({ prerequisites: ["a"] }), c: comp({ prerequisites: ["b"] }) };
@@ -70,6 +70,32 @@ describe("planner: today (§7, §20.3)", () => {
     const it1 = item({ competency: "c", prompt: "What is c?" });
     const p = plan(study({ competencies: { c: comp() }, reviews: acquire(0), items: [it1] }), { now: now(10), horizon: "next" });
     expect(p.blocks[0]!.entries[0]).toMatchObject({ item_id: it1.id, prompt_preview: "What is c?", est_min: 1.5 });
+  });
+  it("fits a new unit into a 20-minute day: the bookends are the gate's 5 minutes, not counted twice", () => {
+    const p = plan(study({ competencies: { a: comp() }, goals: [goal({ competencies: ["a"], daily_budget_min: 20 })] }), { now: now(0), horizon: "today" });
+    expect(p.blocks.find((b) => b.kind === "new")?.entries.map((e) => e.target)).toEqual(["a"]);
+    expect(p.est_min).toBe(17);
+  });
+  it("keeps room for the day's first new unit before any ladder step", () => {
+    const a = act({ competencies: ["a"], created_at: at(0) });
+    const t = attempt(a, at(0, 10));
+    const d = study({ competencies: { a: comp(), b: comp() }, activities: [a], attempts: [t], assessments: [asm(a, at(0, 12), { attempt_ids: [t.id] })], goals: [goal({ competencies: ["a", "b"], daily_budget_min: 20 })] });
+    const p = plan(d, { now: now(1), horizon: "today" });
+    expect(allEntries(p).map((e) => e.rule)).toContain("new");
+    expect(p.deferred).toContainEqual(expect.objectContaining({ rule: "ladder", target: "a", deferred_reason: "budget" }));
+    expect(plan(d, { now: now(1), horizon: "today", budget_min: 40 }).blocks.some((b) => b.entries.some((e) => e.rule === "ladder"))).toBe(true);
+  });
+  it("starts no more units before a target date than the last two days can retrieve", () => {
+    const names = Array.from({ length: 20 }, (_, i) => `k${String(i).padStart(2, "0")}`);
+    const comps = Object.fromEntries(names.map((c) => [c, comp()]));
+    const reviews = names.slice(0, 14).flatMap((c) => acquire(13, c, `ses_${c}`)); // nothing due yet: no backlog
+    const g = goal({ competencies: names, daily_budget_min: 20, target_date: at(60).slice(0, 10) });
+    const p = plan(study({ competencies: comps, reviews, goals: [g] }), { now: now(14), horizon: "today" });
+    expect(allEntries(p).some((e) => e.rule === "new")).toBe(false);
+    expect(p.deferred).toContainEqual(expect.objectContaining({ rule: "new", target: "k14", deferred_reason: "budget" }));
+    expect(p.notes.join(" ")).toMatch(/14 units are started; .* about 14/);
+    const after = plan(study({ competencies: comps, reviews, goals: [{ ...g, target_date: undefined } as typeof g] }), { now: now(14), horizon: "today" });
+    expect(after.notes.join(" ")).not.toMatch(/units are started/);
   });
 });
 

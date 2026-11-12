@@ -373,6 +373,10 @@ The order is lexicographic. Hard constraints come first, then a score.
 
    The band check (§7.6) can further restrict new material.
 
+   The "plus 5 minutes" is the opening and closing retrieval (2 + 3 minutes), reserved up front, not a second margin; otherwise a 20-minute day never fits a 12-minute new unit. Two more rules keep a small budget moving, and both came out of the simulation (§20.2):
+   - A `ladder` step may not take the room the day's first `new` unit needs when the gate above allows new material. Otherwise one started competency's ladder fills every day and the goal never reaches its second competency.
+   - With a target date, a new unit is started only while every started goal unit still fits one retrieval in the last two days before the target: about `2 × (budget − 5) / 2` units. Past that, `new` is deferred with reason `budget` and a note that names the limit. The gate lifts after the target date.
+
 Every candidate that is not taken is still reported, with a `deferred_reason`: `budget`, `band`, `backlog`, `blocked`, or `stale`. A deferral is never silent.
 
 ### 7.3 Horizons
@@ -1245,7 +1249,7 @@ src/cli/
 | --- | --- |
 | **Unit (domain)** | `fsrs.ts` against 50 pinned vectors produced once with the reference implementation, to within 1e-6. Grade mapping. Acquisition and relearning counters. Deadline cap. Calibration math. Interleave ordering. Assistance derivation from hints. Level caps. |
 | **Property** | Seeded and hand-rolled, with no new dependency. (a) A recalled outcome never decreases S, and a forgotten one never increases it. (b) Due dates fall within [1, 365] days and before the deadline cap. (c) Shuffling the order in which records are loaded never changes any derived view. (d) A self-rating can never remove a due unit. (e) Every plan entry has a non-empty `reason` and `rule`. (f) `today` never exceeds its budget except for `requeue` and `hypercorrect`, which are always reported. |
-| **Simulation** | A simulated learner with a known forgetting curve and 60 units, 90 days, 20 minutes a day, following `plan today`. Acceptance: measured retention at review is between 0.85 and 0.93 at the 0.9 target. The daily load never exceeds the budget by more than 10% outside triage days. With an exam set at day 45, every unit gets at least one retrieval in days 43–44. |
+| **Simulation** | A simulated learner with a known forgetting curve and 60 units, 90 days, 20 minutes a day, following `plan today`. Acceptance: measured retention at review is between 0.85 and 0.93 at the 0.9 target. The daily load never exceeds the budget by more than 10% outside triage days. With an exam set at day 45, every unit gets at least one retrieval in days 43–44. "Every unit" means every started unit: at 20 minutes a day the learner can start about 14 of the 60 before the exam (the coverage gate in §7.2). Retention is measured on reviews the scheduler timed itself; reviews pulled early by the deadline cap land above the target by design and are reported separately (`test/simulation.test.ts`). |
 | **Storage and integrity** | Atomic writes, locks, a corrupt file reported and skipped, an index cache rebuilt after deletion or corruption, the union of two concurrent writers. |
 | **MCP** | Every tool lists. Schemas validate with ajv. Annotations match behavior: tools marked idempotent really are idempotent when called twice. Errors keep the `{code, message, hint}` shape. Outputs stay under 8,000 characters at a 10,000-record scale. |
 | **CLI** | Name mapping and aliases. Resolution order (§15.1). `doctor` exit codes. `hook session-start` output, timing and exit 0. |

@@ -181,13 +181,26 @@ function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferre
   const backlog = reviews.reduce((s, e) => s + e.est_min, 0);
   const firsts = c.trials.filter((t) => t.counted).slice(-20);
   const rate = firsts.length ? firsts.filter((t) => t.correct).length / firsts.length : 1;
-  let used = CLOSING_MIN + OPENING_MIN; // both bookends are reserved up front
+  // The bookends (opening 2 + closing 3 minutes) are reserved up front: they are the "+5 minutes" of the new-material gate (§7.2).
+  let used = CLOSING_MIN + OPENING_MIN;
   const keep: Entry[] = [];
+  // Coverage (§7.3, §20.2): before a target date, every started unit needs one retrieval in the last two days, which hold
+  // about 2 × (budget − bookends) / REVIEW_MIN reviews. New material waits rather than start a unit the exam window cannot cover.
+  const started = [...c.scope].filter((x) => (c.states.get(x)?.status ?? "not_started") !== "not_started").length;
+  const windowCap = 2 * Math.floor((budget - OPENING_MIN - CLOSING_MIN) / REVIEW_MIN);
+  const full = c.target !== undefined && started + 1 > windowCap;
+  const newGate = (): DeferReason | undefined => (low ? "band" : rate < 0.65 && firsts.length >= 5 ? "band" : backlog > budget ? "backlog" : full ? "budget" : undefined);
+  if (full && list.some((e) => e.rule === "new")) notes.push(`${started} units are started; at ${budget} min/day the two days before the target date can retrieve about ${windowCap}, so new material waits until after the target date (or raise the budget)`);
+  // Ladder steps deepen what is started; they may not crowd out the day's first new unit when new material is allowed,
+  // or a goal never gets past its first competency on a small budget.
+  const pendingNew = list.find((e) => e.rule === "new");
+  let reserve = pendingNew && !newGate() ? pendingNew.est_min : 0;
   // Triage (§7.7): reviews by rule and priority first; then the rest. New material has its own gate.
   for (const e of list) {
-    const fits = used + e.est_min <= cap;
+    const fits = used + e.est_min + (e.rule === "ladder" ? reserve : 0) <= cap;
     if (e.rule === "new") {
-      const why: DeferReason | undefined = low ? "band" : rate < 0.65 && firsts.length >= 5 ? "band" : backlog > budget ? "backlog" : used + e.est_min + 5 > cap ? "budget" : undefined;
+      reserve = 0;
+      const why = newGate() ?? (used + e.est_min > cap ? "budget" : undefined);
       if (why) { deferred.push({ rule: e.rule, target: e.target, deferred_reason: why, reason: e.reason }); continue; }
     } else if (!fits) { deferred.push({ rule: e.rule, target: e.target, deferred_reason: e.rule === "due_review" ? "backlog" : "budget", reason: e.reason }); continue; }
     keep.push(e);
