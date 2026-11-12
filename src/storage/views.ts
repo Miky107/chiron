@@ -1,7 +1,8 @@
 import { calibrationReport, pendingFollowups } from "../domain/calibration.js";
-import { activeGoals, band, memoryStates, trialsOf } from "../domain/memory.js";
+import { activeGoals, band } from "../domain/memory.js";
 import { progress as progressOf } from "../domain/progress.js";
 import { timeline } from "../domain/timeline.js";
+import { derivedViews } from "./memo.js";
 import { listKind, type Ctx } from "./records.js";
 import { citesSuperseded, loadStudy } from "./study.js";
 
@@ -19,8 +20,8 @@ const SCHEDULER_ROWS = 20;
 export async function progressView(ctx: Ctx, i: { competency?: string | undefined; view: ProgressView; limit?: number | undefined; weeks?: number | undefined }) {
   const { d, problems, raw } = await loadStudy(ctx);
   const now = ctx.rt.clock.now();
-  const trials = trialsOf(d);
-  const states = memoryStates(d, { now }, trials);
+  const views = derivedViews(d, now);
+  const { trials, states } = views;
   const scope = (c: string) => !i.competency || c === i.competency;
   const head = { project_id: ctx.project.meta.id, view: i.view, problems };
   if (i.view === "calibration") {
@@ -49,7 +50,7 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
     return { ...head, ...timeline(d, trials, states, now, i.weeks ?? 1), events: shown, ...(shown.length < evs.length ? { events_total: evs.length } : {}) };
   }
   const flagged = citesSuperseded(d.assessments, raw.supersededAttempts);
-  const all = progressOf(d, i.competency, { now, trials, states });
+  const all = i.competency ? progressOf(d, i.competency, { now, trials, states }) : views.progress;
   const summary = !i.competency && all.length > FULL_DETAIL_MAX;
   const rows = summary ? all.slice(0, i.limit ?? SUMMARY_ROWS).map(summaryRow) : all;
   return {

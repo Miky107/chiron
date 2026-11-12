@@ -3,6 +3,7 @@ import * as path from "node:path";
 import type { z } from "zod";
 import { iso } from "../core/clock.js";
 import { ChironError } from "../core/errors.js";
+import { deepFreeze } from "../core/freeze.js";
 import { CHIRON_DIR, LEGACY_SCHEMAS, SCHEMAS, VERSION } from "../core/version.js";
 import {
   activityCloseSchema, activityFromV1, activitySchema, activityV1Schema, assessmentFromV1, assessmentSchema, assessmentV1Schema,
@@ -73,6 +74,28 @@ export function decode<K extends Kind>(kind: K, raw: unknown, label: string): Re
   return spec.adapt(r.data) as RecordOf<K>;
 }
 
+/**
+ * Decoded records keyed by the parsed YAML they came from (§15.2). The record index hands out the same parsed object
+ * until the file's (mtime, size) changes, so an unchanged file is validated once per process. Shared records are
+ * frozen: a caller that tried to modify one would otherwise change every later read.
+ */
+const decoded = new WeakMap<object, Map<Kind, unknown>>();
+/** A process-unique number per shared record: two loads that return the same serials returned the same records. */
+const serials = new WeakMap<object, number>();
+let lastSerial = 0;
+export const recordSerial = (rec: object): number | undefined => serials.get(rec);
+function decodeShared<K extends Kind>(kind: K, raw: unknown, label: string): RecordOf<K> {
+  if (!raw || typeof raw !== "object") return decode(kind, raw, label);
+  let byKind = decoded.get(raw);
+  const hit = byKind?.get(kind);
+  if (hit) return hit as RecordOf<K>;
+  const rec = deepFreeze(decode(kind, raw, label));
+  if (rec && typeof rec === "object") serials.set(rec, ++lastSerial);
+  if (!byKind) decoded.set(raw, (byKind = new Map()));
+  byKind.set(kind, rec);
+  return rec;
+}
+
 /** Append one line to the month's audit log. Best effort: the record itself is the source of truth. */
 export async function audit(ctx: Ctx, action: string, id: string): Promise<void> {
   const at = iso(ctx.rt.clock.now());
@@ -119,7 +142,7 @@ export async function listKind<K extends Kind>(ctx: Ctx, kind: K, idx?: RecordIn
   const results = await Promise.all(files.map(async ({ n, expect }) => {
     const rel = `${dirRel}/${n}`;
     try {
-      const rec = decode(kind, await index.read(path.join(dir, n), rel), rel) as Record<string, unknown>;
+      const rec = decodeShared(kind, await index.read(path.join(dir, n), rel), rel) as Record<string, unknown>;
       if (ownerId(kind, rec) !== expect) throw new ChironError("CORRUPT_RECORD", `${rel}: id ${ownerId(kind, rec)} does not match the file name`);
       if (rec["project_id"] !== ctx.project.meta.id) throw new ChironError("CORRUPT_RECORD", `${rel}: belongs to another project (${String(rec["project_id"])})`);
       return { rec: rec as RecordOf<K> };

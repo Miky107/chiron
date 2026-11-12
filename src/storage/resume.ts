@@ -1,9 +1,9 @@
 import { iso } from "../core/clock.js";
 import { DAY } from "../domain/evidence.js";
-import { activeGoals, dueUnits, memoryStates, trialsOf } from "../domain/memory.js";
+import { activeGoals, dueUnits } from "../domain/memory.js";
 import { plan, type Entry } from "../domain/planner.js";
-import { progress as progressOf } from "../domain/progress.js";
 import { viewArtifact } from "./artifacts.js";
+import { derivedViews } from "./memo.js";
 import type { Ctx } from "./records.js";
 import { lastActivityIn, loadStudy, openSessions } from "./study.js";
 
@@ -24,9 +24,8 @@ export async function resume(ctx: Ctx) {
   const { d, problems } = await loadStudy(ctx);
   const now = ctx.rt.clock.now();
   const nowMs = now.getTime();
-  const trials = trialsOf(d);
-  const states = memoryStates(d, { now }, trials);
-  const prog = progressOf(d, undefined, { now, trials, states });
+  const views = derivedViews(d, now);
+  const { trials, states, progress: prog } = views;
 
   const times = [...trials.map((t) => t.t), ...d.attempts.map((a) => Date.parse(a.submitted_at)), ...(d.session_ends ?? []).map((e) => Date.parse(e.ended_at))].filter((t) => t <= nowMs);
   const last = times.length ? Math.max(...times) : undefined;
@@ -39,10 +38,10 @@ export async function resume(ctx: Ctx) {
     return { id: s.id, started_at: s.started_at, ...(s.host ? { host: s.host } : {}), interrupted: idle > INTERRUPTED_MS, idle_min: Math.round(idle / 60_000) };
   });
 
-  const next = plan(d, { now, horizon: "next" });
+  const next = plan(d, { now, horizon: "next" }, views);
   const nextEntries = next.blocks.flatMap((b) => b.entries).map(entry);
   const stale = next.deferred.filter((x) => x.deferred_reason === "stale").map((x) => ({ target: x.target, ...(x.activity_id ? { activity_id: x.activity_id } : {}), reason: x.reason, suggestion: "resume it, or close it with chiron_activity_close (abandoned or superseded)" }));
-  const today = plan(d, { now, horizon: "today" });
+  const today = plan(d, { now, horizon: "today" }, views);
   const todayReviews = today.blocks.filter((b) => b.kind !== "opening_retrieval" && b.kind !== "closing_retrieval").flatMap((b) => b.entries).filter((e) => e.rule === "due_review" || e.rule === "requeue" || e.rule === "hypercorrect");
 
   let opening: string;

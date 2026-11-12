@@ -5,11 +5,12 @@ import { compsOf, DAY, effective } from "../domain/evidence.js";
 import { assistanceForRung, checkItem, revealKey, PASSIVE_SHARE, RUNG_NAMES } from "../domain/hints.js";
 import { confusableGroups, interleave } from "../domain/interleave.js";
 import { variantGap } from "../domain/mastery.js";
-import { activeGoals, memoryStates, trialsOf, type StudyData } from "../domain/memory.js";
+import { activeGoals, type StudyData } from "../domain/memory.js";
 import { plan, type Horizon } from "../domain/planner.js";
 import { ITEM_MINUTES, type ActivityClose, type AttemptSupersede, type Goal, type Hint, type Item, type Lab, type Session, type SessionEnd } from "../domain/schema.js";
 import { newId, PREFIX } from "./ids.js";
 import { loadState } from "./load.js";
+import { derivedViews, tagStudy } from "./memo.js";
 import { persist, type Ctx, type Kind, type Problem } from "./records.js";
 import { readCompetencies } from "./store.js";
 
@@ -31,7 +32,9 @@ export async function loadStudy(ctx: Ctx, only?: Kind[]): Promise<{ d: StudyData
     items: liveItems(st.items), hints: st.hints, goals: st.goals, sessions: st.sessions, session_ends: st.session_ends, activity_closes: st.activity_closes,
     ...(ctx.project.meta.settings ? { settings: ctx.project.meta.settings } : {}),
   };
-  return { d, problems: st.problems, raw: st };
+  // The memo key covers everything `d` is built from: the record set, the competencies file and the settings.
+  const key = st.index_tag === undefined ? undefined : `${ctx.project.root}|${ctx.project.meta.id}|${st.index_tag}|${JSON.stringify(competencies)}|${JSON.stringify(d.settings ?? null)}`;
+  return { d: tagStudy(d, key), problems: st.problems, raw: st };
 }
 
 // ───────── goals ─────────
@@ -78,7 +81,7 @@ export async function startSession(ctx: Ctx, i: { goal_id?: string | undefined; 
   let closed: string | undefined;
   for (const s of openSessions(d).filter((x) => (x.host ?? "") === (i.host ?? ""))) {
     const last = lastActivityIn(d, s);
-    if (now.getTime() - last < SESSION_IDLE_MS) return { session: s, resumed: true, plan: plan(d, { now, horizon: "today", goal_id: s.goal_id, session_id: s.id }) };
+    if (now.getTime() - last < SESSION_IDLE_MS) return { session: s, resumed: true, plan: plan(d, { now, horizon: "today", goal_id: s.goal_id, session_id: s.id }, derivedViews(d, now)) };
     const end: SessionEnd = { schema: SCHEMAS.session_end, ...base(ctx, PREFIX.session), session_id: s.id, ended_at: iso(new Date(last)), minutes: Math.round((last - Date.parse(s.started_at)) / 60_000), end_reason: "inferred" };
     await persist(ctx, "session_end", end);
     closed = s.id;
@@ -203,7 +206,7 @@ export async function checkItemResponse(ctx: Ctx, i: { item_id: string; response
 export async function practiceSet(ctx: Ctx, i: { competencies?: string[] | undefined; goal_id?: string | undefined; size: number; mode: "interleaved" | "blocked" | "auto" }) {
   const { d } = await loadStudy(ctx);
   const now = ctx.rt.clock.now();
-  const states = memoryStates(d, { now }, trialsOf(d));
+  const { states } = derivedViews(d, now);
   const goals = activeGoals(d.goals).filter((g) => !i.goal_id || g.id === i.goal_id);
   const scope = new Set(i.competencies?.length ? i.competencies : goals.length ? goals.flatMap((g) => g.competencies) : Object.keys(d.competencies));
   const urgency = (c: string) => { const s = states.get(c); return s?.due_at ? Date.parse(s.due_at) : Infinity; };
@@ -222,7 +225,8 @@ export async function practiceSet(ctx: Ctx, i: { competencies?: string[] | undef
 export async function getPlan(ctx: Ctx, i: { horizon: Horizon; goal_id?: string | undefined; budget_min?: number | undefined; session_id?: string | undefined }) {
   const { d, problems } = await loadStudy(ctx);
   if (i.goal_id) need(activeGoals(d.goals).find((g) => g.id === i.goal_id), `active goal ${i.goal_id}`, "GOAL_NOT_FOUND");
-  return { ...plan(d, { now: ctx.rt.clock.now(), ...i }), problems };
+  const now = ctx.rt.clock.now();
+  return { ...plan(d, { now, ...i }, derivedViews(d, now)), problems };
 }
 
 /** Assessments citing a superseded attempt (bug 6): still read, but flagged. */

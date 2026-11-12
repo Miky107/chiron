@@ -298,6 +298,19 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
   return out;
 }
 
+/**
+ * The same states seen at another moment. Only `r_now` depends on the clock in `memoryStates`, so this equals
+ * `memoryStates(d, { now, model }, trials)` without replaying the trials. New state objects; the input is untouched.
+ */
+export function statesAt(states: ReadonlyMap<string, MemoryState>, now: Date, model: Fsrs = DEFAULT_MODEL): Map<string, MemoryState> {
+  const out = new Map<string, MemoryState>();
+  for (const [unit, s] of states) {
+    const last = s.last_first_try_at !== undefined ? Date.parse(s.last_first_try_at) : undefined;
+    out.set(unit, last !== undefined && s.s !== undefined ? { ...s, r_now: retrievability(model, Math.max(0, (now.getTime() - last) / DAY), s.s) } : { ...s });
+  }
+  return out;
+}
+
 /** First-try success rate over the last `n` counted trials (the success band, §7.6). */
 export function band(trials: Trial[], n = 20): { first_try_success: number | null; n: number; state: "low" | "in_band" | "high" | "unknown" } {
   const firsts = trials.filter((t) => t.counted && t.unit === t.competency).slice(-n);

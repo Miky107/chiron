@@ -864,7 +864,11 @@ If none of these resolves, the error is `NO_PROJECT`. Its hint names the options
 ### 15.2 Performance (bug 12)
 
 - `.chiron/cache/index.json` maps each record path to `{mtime_ms, size, sha256, parsed}`. `loadAll` re-parses only files whose `(mtime, size)` changed. The cache is never authoritative: if it is missing or corrupt, Chiron rebuilds it silently.
-- Derived views are memoized per `(index generation, now rounded down to the minute)` within a process.
+- Derived views are memoized within a process. As built:
+  - Each file version decodes once into a shared, frozen record. A load is identified by the records it returned (a digest of their process-unique serials), not by the generation counter alone. Concurrent reads therefore cannot attribute one load's records to another load's state.
+  - The FSRS replay (trials and memory states) is kept per record set, together with the competencies and settings it was combined with. Up to four sets are kept.
+  - Only `r_now` depends on the clock, so each call re-evaluates `r_now` and progress at its own exact `now` (`statesAt`). Nothing is rounded to the minute, and the result equals an uncached computation.
+  - `plan`, `resume`, `session_start`, `practice_set` and `chiron_progress` read through the memo.
 - **Targets on a laptop-class machine, with 10,000 records:**
   - cold `plan today` under 1.5 s;
   - warm under 300 ms;

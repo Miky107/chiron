@@ -20,6 +20,8 @@ export interface Plan {
   band: ReturnType<typeof band>; notes: string[];
 }
 export interface PlanOpts { now: Date; horizon: Horizon; goal_id?: string | undefined; budget_min?: number | undefined; session_id?: string | undefined }
+/** Views already derived from the same data at the same `now` (a memo, §15.2). The plan is identical with or without them. */
+export interface Precomputed { trials: Trial[]; states: Map<string, MemoryState>; progress: CompetencyProgress[] }
 
 const WEIGHT: Record<Competency["importance"], number> = { core: 1, supporting: 0.7, optional: 0.4 };
 const DEFAULT_BUDGET = 20;
@@ -142,21 +144,22 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
   return { list, deferred };
 }
 
-function context(d: StudyData, o: PlanOpts): Ctx {
-  const trials = trialsOf(d);
-  const states = memoryStates(d, { now: o.now }, trials);
+function context(d: StudyData, o: PlanOpts, pre?: Precomputed): Ctx {
+  const trials = pre?.trials ?? trialsOf(d);
+  const states = pre?.states ?? memoryStates(d, { now: o.now }, trials);
+  const prog = pre?.progress ?? progress(d, undefined, { trials, states });
   const goals = activeGoals(d.goals).filter((g) => !o.goal_id || g.id === o.goal_id);
   const scope = new Set<string>(goals.length ? goals.flatMap((g) => g.competencies) : Object.keys(d.competencies));
   const targets = goals.map((g) => g.target_date).filter((x): x is string => !!x).map((x) => Date.parse(`${x}T00:00:00Z`)).filter((t) => t > o.now.getTime());
   return {
-    d, now: o.now, today: studyDay(o.now.getTime(), d.settings), states, trials, prog: new Map(progress(d, undefined, { trials, states }).map((p) => [p.competency, p])),
+    d, now: o.now, today: studyDay(o.now.getTime(), d.settings), states, trials, prog: new Map(prog.map((p) => [p.competency, p])),
     goals, scope, items: d.items ?? [], comps: d.competencies, target: targets.length ? Math.min(...targets) : undefined,
   };
 }
 
 /** Plan the next step, today's session, or a week forecast (§7). Pure: same data and `now`, same plan. */
-export function plan(d: StudyData, o: PlanOpts): Plan {
-  const c = context(d, o);
+export function plan(d: StudyData, o: PlanOpts, pre?: Precomputed): Plan {
+  const c = context(d, o, pre);
   const b = band(c.trials);
   const budget = o.budget_min ?? (c.goals.length ? Math.min(...c.goals.map((g) => g.daily_budget_min)) : DEFAULT_BUDGET);
   const { list, deferred } = candidates(c, o.session_id);
