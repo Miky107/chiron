@@ -75,10 +75,10 @@ This table maps the audit's scorecard to the parts of this design that close eac
   competencies.yaml       # unchanged shape; adds importance, confusable_with, external_refs
   .gitattributes          # written by init: "*.jsonl merge=union"
   goals/       gol_*.yaml   (revisions: one file per revision, latest wins)
-  sessions/    ses_*.yaml   (start record; end appended as ses_*.end.yaml)
+  sessions/    ses_*.yaml   (start record; end appended as ses_*.end.<id>.yaml)
   items/       itm_*.yaml   (probe bank; revisions via supersedes)
-  activities/  act_*.yaml   (+ act_*.close.yaml for close/abandon)
-  attempts/    att_*.yaml   (+ att_*.supersede.yaml)
+  activities/  act_*.yaml   (+ act_*.close.<id>.yaml for close/abandon)
+  attempts/    att_*.yaml   (+ att_*.supersede.<id>.yaml)
   hints/       hnt_*.yaml
   evidence/    evd_*.yaml
   assessments/ asm_*.yaml

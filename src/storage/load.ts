@@ -38,11 +38,27 @@ export async function loadState(ctx: Ctx, only: Kind[] = ALL): Promise<Loaded> {
     out.problems.push(...l.problems);
   }
   const loaded = out as unknown as Loaded;
+  loaded.activity_closes = onePerOwner(loaded.activity_closes, "activity_id", "first");
+  loaded.session_ends = onePerOwner(loaded.session_ends, "session_id", "first");
+  loaded.attempt_supersedes = onePerOwner(loaded.attempt_supersedes, "attempt_id", "last");
   loaded.supersededAttempts = new Set(loaded.attempt_supersedes.map((s) => s.attempt_id));
   loaded.attempts = loaded.attempts.filter((a) => !loaded.supersededAttempts.has(a.id));
   const tag = recordSetTag(lists.flatMap(([, l]) => l.records as object[]));
   if (tag !== undefined) loaded.index_tag = `${[...kinds].sort().join(",")}|${tag}`;
   return loaded;
+}
+
+/**
+ * Two writers can annotate the same record (each file carries its own id, so git merges both). Apply them in
+ * (time, id) order and keep one per owner: the first close or end, which fixed the outcome, and the last supersede,
+ * which carries the latest reason. Input is already sorted by time; ties are broken by id here.
+ */
+function onePerOwner<R extends { id: string }>(recs: R[], owner: keyof R, keep: "first" | "last"): R[] {
+  const ordered = recs.map((r, i) => ({ r, t: at(r as unknown as Record<string, unknown>), i })).sort((p, q) => p.t - q.t || (p.r.id < q.r.id ? -1 : p.r.id > q.r.id ? 1 : 0) || p.i - q.i);
+  const win = new Map<unknown, R>();
+  for (const { r } of ordered) if (keep === "last" || !win.has(r[owner])) win.set(r[owner], r);
+  const kept = new Set(win.values());
+  return kept.size === recs.length ? recs : ordered.map((e) => e.r).filter((r) => kept.has(r));
 }
 
 /** A digest of the record serials in load order, or undefined if any record has none. */

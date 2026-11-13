@@ -48,14 +48,21 @@ export type RecordOf<K extends Kind> = z.infer<(typeof KINDS)[K]["schema"]>;
 
 /**
  * Records that annotate another record share its directory with a suffix, so the original file is never
- * rewritten: `<activity>.close.yaml`, `<attempt>.supersede.yaml`, `<session>.end.yaml`.
+ * rewritten: `<activity>.close.<id>.yaml`, `<attempt>.supersede.<id>.yaml`, `<session>.end.<id>.yaml`. The
+ * annotation's own id in the name lets two writers annotate the same record without colliding; files written before
+ * that (`<owner>.<suffix>.yaml`) are still read. `loadState` keeps one annotation per owner.
  */
 const SUFFIX: Partial<Record<Kind, string>> = { activity_close: ".close", attempt_supersede: ".supersede", session_end: ".end" };
-const fileId = (kind: Kind, name: string): string | undefined => {
+/** What a file name promises: the owner id it must match and, for a per-writer annotation, the record's own id. */
+const fileId = (kind: Kind, name: string): { owner: string; id?: string } | undefined => {
   const base = name.slice(0, -5);
   const suf = SUFFIX[kind];
-  if (suf) return base.endsWith(suf) ? base.slice(0, -suf.length) : undefined;
-  return base.includes(".") ? undefined : base;
+  if (!suf) return base.includes(".") ? undefined : { owner: base };
+  if (base.endsWith(suf)) return { owner: base.slice(0, -suf.length) };
+  const at = base.indexOf(`${suf}.`);
+  if (at <= 0) return undefined;
+  const id = base.slice(at + suf.length + 1);
+  return id && !id.includes(".") ? { owner: base.slice(0, at), id } : undefined;
 };
 /** The id a file name must match: the record's own id, or for a suffix record the record it annotates. */
 const ownerId = (kind: Kind, rec: Record<string, unknown>): string =>
@@ -110,7 +117,8 @@ export async function audit(ctx: Ctx, action: string, id: string): Promise<void>
 export async function persist<K extends Kind>(ctx: Ctx, kind: K, rec: RecordOf<K>): Promise<RecordOf<K>> {
   const k = KINDS[kind];
   const owner = ownerId(kind, rec as Record<string, unknown>);
-  const rel = `${CHIRON_DIR}/${k.dir}/${owner}${SUFFIX[kind] ?? ""}.yaml`;
+  const suf = SUFFIX[kind];
+  const rel = `${CHIRON_DIR}/${k.dir}/${owner}${suf ? `${suf}.${(rec as { id: string }).id}` : ""}.yaml`;
   const check = k.schema.safeParse(rec); // fail before touching disk
   if (!check.success) throw new ChironError("INVALID_INPUT", check.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; "));
   const parsed = check.data as RecordOf<K>;
@@ -143,7 +151,7 @@ export async function listKind<K extends Kind>(ctx: Ctx, kind: K, idx?: RecordIn
     const rel = `${dirRel}/${n}`;
     try {
       const rec = decodeShared(kind, await index.read(path.join(dir, n), rel), rel) as Record<string, unknown>;
-      if (ownerId(kind, rec) !== expect) throw new ChironError("CORRUPT_RECORD", `${rel}: id ${ownerId(kind, rec)} does not match the file name`);
+      if (ownerId(kind, rec) !== expect.owner || (expect.id !== undefined && rec["id"] !== expect.id)) throw new ChironError("CORRUPT_RECORD", `${rel}: id ${expect.id !== undefined ? String(rec["id"]) : ownerId(kind, rec)} does not match the file name`);
       if (rec["project_id"] !== ctx.project.meta.id) throw new ChironError("CORRUPT_RECORD", `${rel}: belongs to another project (${String(rec["project_id"])})`);
       return { rec: rec as RecordOf<K> };
     } catch (e) {
