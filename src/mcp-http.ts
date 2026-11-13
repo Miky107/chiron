@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { ChironError } from "./core/errors.js";
-import { loadParts, runStdio, serve, type ServerParts } from "./mcp.js";
+import { TOOL_PROFILES, loadParts, runStdio, serve, withProfile, type ServerParts, type ToolProfile } from "./mcp.js";
 import { configDirOf } from "./storage/project.js";
 
 // MCP over Streamable HTTP, stateless: every POST /mcp gets its own server and transport, so nothing is kept
@@ -51,6 +51,8 @@ export interface HttpOptions {
   port: number;
   token: string;
   allowOrigins: string[];
+  /** Which tools to serve; `review` unless asked otherwise. */
+  tools?: ToolProfile;
   load?: () => Promise<ServerParts>;
   env?: Env;
   /** One line per call; never the token or the arguments. */
@@ -88,7 +90,7 @@ function describeCall(body: unknown): string {
 /** Start listening; resolves once bound, with the URL actually served (port 0 picks a free one). */
 export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; url: string }> {
   const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
-  const parts = (o.load ?? loadParts)();
+  const parts = (o.load ?? loadParts)().then((p) => withProfile(p, o.tools ?? "review"));
   parts.catch(() => undefined); // serve() reports a failed load to each client.
   const expected = digest(o.token);
   const log = o.log ?? ((l: string) => void process.stderr.write(l + "\n"));
@@ -130,14 +132,14 @@ export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; 
   return { server, url: `http://${host}:${port}/mcp` };
 }
 
-/** `chiron mcp [token [--rotate]] [--http [--host h] [--port n] [--allow-origin o] [--public]]`. Results are one JSON line. */
+/** `chiron mcp [--tools review|all] [token [--rotate]] [--http [--host h] [--port n] [--allow-origin o] [--public]]`. Results are one JSON line. */
 export async function runMcp(argv: string[], env: Env = process.env): Promise<void> {
   const say = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\n");
   const fail = (code: string, message: string, hint?: string): never => {
     say({ ok: false, error: { code, message, ...(hint ? { hint } : {}) } });
     process.exit(1);
   };
-  const VALUE = new Set(["--host", "--port", "--allow-origin"]);
+  const VALUE = new Set(["--host", "--port", "--allow-origin", "--tools"]);
   const BOOL = new Set(["--http", "--public", "--rotate"]);
   const flags = new Map<string, string>();
   const origins: string[] = [];
@@ -164,9 +166,11 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     }
     if (pos.length) fail("INVALID_INPUT", `unexpected argument ${pos[0]}`, "chiron mcp [token [--rotate]] [--http ...]");
     if (flags.has("--rotate")) fail("INVALID_INPUT", "--rotate goes with chiron mcp token");
+    const tools = flags.get("--tools");
+    if (tools !== undefined && !(TOOL_PROFILES as readonly string[]).includes(tools)) fail("INVALID_INPUT", `--tools must be ${TOOL_PROFILES.join(" or ")}, got ${tools}`);
     if (!flags.has("--http")) {
-      if (flags.size || origins.length) fail("INVALID_INPUT", "--host, --port, --allow-origin and --public need --http");
-      return runStdio();
+      if ([...flags.keys()].some((f) => f !== "--tools") || origins.length) fail("INVALID_INPUT", "--host, --port, --allow-origin and --public need --http");
+      return runStdio((tools as ToolProfile | undefined) ?? "all");
     }
     const host = flags.get("--host") ?? "127.0.0.1";
     const portText = flags.get("--port") ?? "8765";
@@ -176,8 +180,9 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
       fail("INVALID_INPUT", `refusing to listen on ${host}: it is reachable from other machines`, "keep the default 127.0.0.1, or put a TLS reverse proxy in front and pass --public --allow-origin");
     }
     const token = ensureToken(file);
-    const { server, url } = await startHttp({ host, port, token, allowOrigins: origins, env });
-    say({ ok: true, data: { url, health: url.replace(/\/mcp$/, "/healthz"), token_file: file, public: !isLoopback(host), allow_origins: origins } });
+    const profile = (tools as ToolProfile | undefined) ?? "review";
+    const { server, url } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env });
+    say({ ok: true, data: { url, tools: profile, health: url.replace(/\/mcp$/, "/healthz"), token_file: file, public: !isLoopback(host), allow_origins: origins } });
     const stop = () => server.close(() => process.exit(0));
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);

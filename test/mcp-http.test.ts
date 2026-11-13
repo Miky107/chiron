@@ -6,6 +6,7 @@ import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { REVIEW_TOOLS } from "../src/mcp.js";
 import { startHttp } from "../src/mcp-http.js";
 import { TOOLS } from "../src/tools/registry.js";
 
@@ -23,6 +24,11 @@ function chiron(args: string[], cfg: string): Promise<{ code: number | null; jso
     const timer = setTimeout(() => { p.kill(); reject(new Error(`timed out: ${args.join(" ")}`)); }, 10000);
     p.on("close", (code) => { clearTimeout(timer); resolve({ code, json: JSON.parse(out.split("\n")[0]!) }); });
   });
+}
+async function connect(at: string): Promise<Client> {
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(at), { requestInit: { headers: { authorization: `Bearer ${TOKEN}` } } }));
+  return client;
 }
 const cfgDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "chiron-httpcfg-"));
 const post = (headers: Record<string, string>) =>
@@ -54,16 +60,50 @@ describe("MCP over Streamable HTTP", () => {
   });
 
   it("serves the tools to an MCP client that sends the token, statelessly, and logs the call without the token", async () => {
-    const client = new Client({ name: "test", version: "0" });
-    await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { authorization: `Bearer ${TOKEN}` } } }));
+    const client = await connect(url);
     expect(client.getServerVersion()?.name).toBe("chiron");
-    expect((await client.listTools()).tools).toHaveLength(TOOLS.length);
-    const r: any = await client.callTool({ name: "chiron_project_status", arguments: {} });
+    const r: any = await client.callTool({ name: "chiron_resume", arguments: {} });
     expect(r.isError).toBe(true);
     expect(JSON.parse(r.content[0].text).error.code).toBe("NO_PROJECT");
     await client.close();
-    expect(lines.some((l) => / 200 POST \/mcp tools\/call chiron_project_status$/.test(l))).toBe(true);
+    expect(lines.some((l) => / 200 POST \/mcp tools\/call chiron_resume$/.test(l))).toBe(true);
     expect(lines.join("\n")).not.toContain(TOKEN);
+  });
+});
+
+describe("the review tool profile", () => {
+  it("lists exactly the review tools by default, and every tool with --tools all", async () => {
+    const review = await connect(url);
+    expect((await review.listTools()).tools.map((t) => t.name).sort()).toEqual([...REVIEW_TOOLS].sort());
+    const r: any = await review.callTool({ name: "chiron_project_init", arguments: { project_root: os.tmpdir(), name: "P", objective: "o" } });
+    expect(r.isError).toBe(true);
+    await review.close();
+    const all = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], tools: "all", log: () => undefined });
+    const full = await connect(all.url);
+    expect((await full.listTools()).tools).toHaveLength(TOOLS.length);
+    await full.close();
+    await new Promise<void>((res) => all.server.close(() => res()));
+  });
+
+  it("round-trips a review: recorded over the review profile, then read back in progress", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-httpproj-"));
+    const all = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], tools: "all", log: () => undefined });
+    const setup = await connect(all.url);
+    const call = async (c: Client, name: string, args: Record<string, unknown>) => {
+      const r: any = await c.callTool({ name, arguments: { project_root: dir, ...args } });
+      expect(r.isError, `${name}: ${r.content[0].text}`).toBeFalsy();
+      return JSON.parse(r.content[0].text).data;
+    };
+    await call(setup, "chiron_project_init", { name: "P", objective: "o" });
+    await call(setup, "chiron_competency_upsert", { id: "c", name: "C" });
+    await setup.close();
+    await new Promise<void>((res) => all.server.close(() => res()));
+    const review = await connect(url);
+    expect((await call(review, "chiron_review_record", { competency: "c", outcome: "recalled" })).created).toBe(true);
+    const row = (await call(review, "chiron_progress", { competency: "c" })).competencies[0];
+    expect(row.memory.first_tries).toBe(1);
+    await review.close();
+    expect(fs.readdirSync(path.join(dir, ".chiron", "reviews"))).toHaveLength(1);
   });
 });
 

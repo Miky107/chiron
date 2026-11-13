@@ -18,6 +18,25 @@ export interface ServerParts {
 
 type Env = Record<string, string | undefined>;
 
+/** Tool profiles. `review` is what a session away from the project needs: review, practice, plan and progress; no project, registry or export tools. */
+export const REVIEW_TOOLS = [
+  "chiron_review_queue", "chiron_review_record", "chiron_item_check", "chiron_attempt_record", "chiron_hint_record",
+  "chiron_plan", "chiron_progress", "chiron_resume", "chiron_session_start", "chiron_session_end",
+] as const;
+export type ToolProfile = "review" | "all";
+export const TOOL_PROFILES: readonly ToolProfile[] = ["review", "all"];
+
+/** Keep only the profile's tools; a call to any other is refused, not just hidden. */
+export function withProfile(parts: ServerParts, profile: ToolProfile): ServerParts {
+  if (profile === "all") return parts;
+  const keep = new Set<string>(REVIEW_TOOLS);
+  return {
+    ...parts,
+    tools: parts.tools.filter((t) => keep.has(t.name)),
+    call: (name, args) => (keep.has(name) ? parts.call(name, args) : Promise.resolve({ ok: false, error: { code: "NOT_FOUND", message: `${name} is not in the ${profile} tool profile` } } as Outcome)),
+  };
+}
+
 /** Load the tools lazily, so a failure while they initialize is caught here instead of killing the process. */
 export async function loadParts(): Promise<ServerParts> {
   const [{ TOOLS, invoke }, { SERVER_INSTRUCTIONS }, { defaultRuntime }] = await Promise.all([
@@ -77,9 +96,9 @@ export async function serve(transport: Transport, load: () => Promise<ServerPart
 }
 
 /** Serve over stdio; errors after start-up are logged instead of ending the session. */
-export async function runStdio(): Promise<void> {
+export async function runStdio(profile: ToolProfile = "all"): Promise<void> {
   const { StdioServerTransport } = await import("@modelcontextprotocol/sdk/server/stdio.js");
   process.on("uncaughtException", (e) => void logLine(process.env, "uncaught exception", e));
   process.on("unhandledRejection", (e) => void logLine(process.env, "unhandled rejection", e));
-  await serve(new StdioServerTransport());
+  await serve(new StdioServerTransport(), async () => withProfile(await loadParts(), profile));
 }

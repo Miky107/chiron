@@ -42,8 +42,9 @@ Usage:
                                                  manage a short Chiron block in AGENTS.md (or --file); --check
                                                  writes nothing and exits 1 if a change is due; --remove restores the file
   chiron mcp                                     serve the tools over MCP on stdio
-  chiron mcp --http [--host 127.0.0.1] [--port 8765] [--allow-origin <o>] [--public]
-                                                 serve MCP over Streamable HTTP; every request needs the bearer token
+  chiron mcp --http [--host 127.0.0.1] [--port 8765] [--allow-origin <o>] [--public] [--tools review|all]
+                                                 serve MCP over Streamable HTTP; every request needs the bearer token;
+                                                 only the review tools unless --tools all (stdio serves all by default)
   chiron mcp token [--rotate]                    print (or replace) the HTTP bearer token, kept in a 0600 file
 
 Project: --project <path|alias>, otherwise the nearest .chiron/project.yaml above the
