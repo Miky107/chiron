@@ -136,8 +136,17 @@ export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; 
   return { server, url: `http://${host}:${port}/mcp` };
 }
 
+const MCP_USAGE = `Usage:
+  chiron mcp [--tools review|all]                serve the tools over MCP on stdio (all tools by default)
+  chiron mcp --http [--host 127.0.0.1] [--port 8765] [--allow-origin <o>] [--public] [--tools review|all]
+                                                 serve MCP over Streamable HTTP; every request needs the bearer token;
+                                                 only the review tools unless --tools all
+  chiron mcp token [--rotate]                    print (or replace) the HTTP bearer token, kept in a 0600 file
+`;
+
 /** `chiron mcp [--tools review|all] [token [--rotate]] [--http [--host h] [--port n] [--allow-origin o] [--public]]`. Results are one JSON line. */
 export async function runMcp(argv: string[], env: Env = process.env): Promise<void> {
+  if (argv.includes("--help") || argv.includes("-h")) { process.stdout.write(MCP_USAGE); return; }
   const say = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\n");
   const fail = (code: string, message: string, hint?: string): never => {
     say({ ok: false, error: { code, message, ...(hint ? { hint } : {}) } });

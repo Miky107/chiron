@@ -139,6 +139,20 @@ describe("chiron mcp --http refusals and the token file", () => {
     expect(fs.statSync(first.json.data.file).mode & 0o777).toBe(0o600);
   });
 
+  it("prints its usage and exits 0 on --help, starting nothing", async () => {
+    const cfg = cfgDir();
+    const out = await new Promise<{ code: number | null; text: string }>((resolve) => {
+      const p = spawn(path.resolve("bin/chiron"), ["mcp", "--http", "--help"], { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, CHIRON_CONFIG_DIR: cfg }, stdio: ["ignore", "pipe", "pipe"] });
+      let text = "";
+      p.stdout.on("data", (c) => (text += c));
+      p.on("close", (code) => resolve({ code, text }));
+    });
+    expect(out.code).toBe(0);
+    expect(out.text).toContain("chiron mcp --http");
+    expect(out.text).toContain("--tools review|all");
+    expect(fs.readdirSync(cfg)).toEqual([]);
+  });
+
   it("rejects HTTP flags without --http", async () => {
     const r = await chiron(["mcp", "--port", "9"], cfgDir());
     expect(r.code).toBe(1);
