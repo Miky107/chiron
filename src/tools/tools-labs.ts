@@ -51,7 +51,7 @@ export const LAB_TOOLS: Tool[] = [
     description: "Use when the learner's work is a PDF, a photo of handwriting, a notebook or audio. Pins the file by hash, counts PDF pages, rejects a fake PDF, and stores your transcription with its fidelity and unreadable regions. Adding the same file again returns the existing record. Transcribe before assessing; never guess at illegible marks.",
     shape: withSel({
       path: z.string().min(1).max(1024), kind: z.enum(EVIDENCE_KINDS).optional(), attempt_id: recordId.optional(), activity_id: recordId.optional(),
-      allow_external: z.boolean().optional().describe("Permit a file outside the project, only with the user's permission."),
+      allow_external: z.boolean().optional().describe("Permit a file outside the project, only with the user's permission; refused over HTTP."),
       preserve: z.boolean().optional().describe("Keep a read-only copy under .chiron/snapshots."),
       accept_unverified: z.boolean().optional().describe("Store a file that failed validation (e.g. a broken PDF), with a warning."),
       allow_large: z.boolean().optional().describe("Accept a file over 50 MB (a scanned book, a long recording); 1 GB is the hard limit."),

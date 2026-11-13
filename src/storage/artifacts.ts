@@ -41,6 +41,7 @@ export async function captureArtifact(rt: Runtime, p: Project, spec: ArtifactSpe
       abs = await resolveInside(p.root, recorded);
       if ((await fs.lstat(spec.path)).isSymbolicLink()) throw new ChironError("SYMLINK_REFUSED", `refusing to follow a symlink: ${spec.path}`);
     } else {
+      if (rt.projectFilesOnly) throw new ChironError("EXTERNAL_NOT_ALLOWED", `this server reads only files inside the project: ${spec.path}`, "Copy the file into the project and pass that path, or record it from a local session.");
       if (!spec.allow_external) throw new ChironError("EXTERNAL_NOT_ALLOWED", `file is outside the project root: ${spec.path}`, "Only read it if the user explicitly approved this file: pass allow_external=true.");
       if ((await fs.lstat(spec.path)).isSymbolicLink()) throw new ChironError("SYMLINK_REFUSED", `refusing to follow a symlink: ${spec.path}`);
       external = true;

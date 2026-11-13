@@ -38,13 +38,13 @@ export function withProfile(parts: ServerParts, profile: ToolProfile): ServerPar
 }
 
 /** Load the tools lazily, so a failure while they initialize is caught here instead of killing the process. */
-export async function loadParts(): Promise<ServerParts> {
+export async function loadParts(o: { projectFilesOnly?: boolean } = {}): Promise<ServerParts> {
   const [{ TOOLS, invoke }, { SERVER_INSTRUCTIONS }, { defaultRuntime }] = await Promise.all([
     import("./tools/registry.js"),
     import("./tools/instructions.js"),
     import("./runtime.js"),
   ]);
-  const rt = defaultRuntime("mcp");
+  const rt = { ...defaultRuntime("mcp"), ...(o.projectFilesOnly ? { projectFilesOnly: true } : {}) };
   // The server never derives the project from its own working directory.
   return { tools: TOOLS, instructions: SERVER_INSTRUCTIONS, call: (name, args) => invoke(rt, name, args, { discover: false }) };
 }

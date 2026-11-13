@@ -98,7 +98,8 @@ function describeCall(body: unknown): string {
 /** Start listening; resolves once bound, with the URL actually served (port 0 picks a free one). */
 export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; url: string }> {
   const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
-  const parts = (o.load ?? loadParts)().then((p) => withProfile(p, o.tools ?? "review"));
+  // Over HTTP a caller is not at this machine: it never gets a file from outside the project (allow_external is refused).
+  const parts = (o.load ?? (() => loadParts({ projectFilesOnly: true })))().then((p) => withProfile(p, o.tools ?? "review"));
   parts.catch(() => undefined); // serve() reports a failed load to each client.
   const expected = digest(o.token);
   const log = o.log ?? ((l: string) => void process.stderr.write(l + "\n"));

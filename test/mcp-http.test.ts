@@ -114,6 +114,34 @@ describe("the review tool profile", () => {
   });
 });
 
+describe("files outside the project over HTTP", () => {
+  it("refuses allow_external and preserve of an outside file, and still records and preserves a file inside the project", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-httpext-"));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-httpout-"));
+    fs.writeFileSync(path.join(outside, "notes.txt"), "outside\n");
+    fs.writeFileSync(path.join(dir, "work.txt"), "inside\n");
+    const all = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], tools: "all", log: () => undefined });
+    const c = await connect(all.url);
+    const call = async (name: string, args: Record<string, unknown>) => { const t = ((await c.callTool({ name, arguments: { project_root: dir, ...args } })) as any).content[0].text; try { return JSON.parse(t); } catch { throw new Error(`${name}: ${t}`); } };
+    await call("chiron_project_init", { name: "P", objective: "o" });
+    await call("chiron_competency_upsert", { id: "c", name: "C" });
+    const act = (await call("chiron_activity_create", { title: "t", kind: "writing", goal: "g", success_condition: "s", competencies: ["c"] })).data.activity.id;
+    const attempt = (artifacts: unknown[]) => call("chiron_attempt_record", { activity_id: act, type: "solution", summary: "s", fidelity: "summary", assistance_level: "none", assistance_evidence: "observed", artifacts });
+    const ext = path.join(outside, "notes.txt");
+    for (const spec of [{ path: ext, allow_external: true }, { path: ext, allow_external: true, preserve: true }, { path: ext, preserve: true }]) {
+      const r = await attempt([spec]);
+      expect(r.ok, JSON.stringify(spec)).toBe(false);
+      expect(r.error.code).toBe("EXTERNAL_NOT_ALLOWED");
+      expect(r.error.hint ?? "").not.toContain("allow_external=true");
+    }
+    const ok = await attempt([{ path: path.join(dir, "work.txt"), preserve: true }]);
+    expect(ok.ok, JSON.stringify(ok)).toBe(true);
+    expect(fs.readdirSync(path.join(dir, ".chiron", "snapshots")).filter((n) => !n.startsWith("."))).toHaveLength(1);
+    await c.close();
+    await new Promise<void>((res) => all.server.close(() => res()));
+  });
+});
+
 describe("chiron mcp --http refusals and the token file", () => {
   it("refuses a non-loopback host without --public", async () => {
     const r = await chiron(["mcp", "--http", "--host", "0.0.0.0", "--port", "0"], cfgDir());

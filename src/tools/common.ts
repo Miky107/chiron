@@ -24,7 +24,7 @@ export const selector = {
 };
 export const artifactSpec = z.object({
   path: z.string().min(1).describe("File path, relative to the project root or absolute. The file is hashed in place, never moved."),
-  allow_external: z.boolean().optional().describe("Permit a path outside the project root. Only with the user's explicit permission."),
+  allow_external: z.boolean().optional().describe("Permit a path outside the project root. Only with the user's explicit permission; refused over HTTP."),
   preserve: z.boolean().optional().describe("Also keep a read-only content-addressed copy under .chiron/snapshots (opt-in)."),
   git_commit: z.string().optional(),
   mime_type: z.string().optional(),

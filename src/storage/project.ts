@@ -17,6 +17,8 @@ export interface Runtime {
   configDir?: string;
   host?: string;
   platform?: string;
+  /** Set for a remote transport: artifacts must live inside the project, whatever a caller passes. */
+  projectFilesOnly?: boolean;
 }
 export interface Project { root: string; meta: ProjectMeta }
 
