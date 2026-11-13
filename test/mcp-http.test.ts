@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
-import type * as http from "node:http";
+import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -34,6 +34,15 @@ const cfgDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "chiron-httpcfg-"));
 const post = (headers: Record<string, string>) =>
   fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) });
 
+/** POST tools/list with a chosen Host header, which fetch does not let a caller set. */
+const postWithHost = (at: string, host: string, auth = `Bearer ${TOKEN}`) =>
+  new Promise<number>((resolve, reject) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+    const req = http.request(at, { method: "POST", headers: { host, authorization: auth, "content-type": "application/json", accept: "application/json, text/event-stream" } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+    req.on("error", reject);
+    req.end(body);
+  });
+
 beforeAll(async () => {
   ({ server, url } = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [ORIGIN], log: (l) => lines.push(l) }));
 });
@@ -57,6 +66,27 @@ describe("MCP over Streamable HTTP", () => {
   it("answers 403 to a foreign Origin even with the token, and serves an allowed one", async () => {
     expect((await post({ authorization: `Bearer ${TOKEN}`, origin: "https://elsewhere.example.invalid" })).status).toBe(403);
     expect((await post({ authorization: `Bearer ${TOKEN}`, origin: ORIGIN })).status).toBe(200);
+  });
+
+  it("accepts the Bearer scheme in any case (RFC 7235), never another scheme", async () => {
+    for (const scheme of ["bearer", "BEARER", "BeArEr"]) expect((await post({ authorization: `${scheme} ${TOKEN}` })).status, scheme).toBe(200);
+    expect((await post({ authorization: `Bearer  ${TOKEN}` })).status).toBe(200);
+    expect((await post({ authorization: `Bearers ${TOKEN}` })).status).toBe(401);
+  });
+
+  it("answers 403 to a Host that is not a loopback name, even with the token, and serves loopback ones", async () => {
+    const port = new URL(url).port;
+    for (const h of [`evil.example.invalid:${port}`, "evil.example.invalid", `localhost.evil.example.invalid:${port}`, `10.0.0.1:${port}`, "[bad"]) {
+      expect(await postWithHost(url, h), h).toBe(403);
+    }
+    for (const h of [`127.0.0.1:${port}`, `localhost:${port}`, "LOCALHOST", `[::1]:${port}`]) expect(await postWithHost(url, h), h).toBe(200);
+    expect(await postWithHost(url.replace(/\/mcp$/, "/healthz"), "evil.example.invalid", "")).toBe(403);
+  });
+
+  it("leaves the Host to the reverse proxy with --public", async () => {
+    const pub = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], public: true, log: () => undefined });
+    expect(await postWithHost(pub.url, "study.example.invalid")).toBe(200);
+    await new Promise<void>((res) => pub.server.close(() => res()));
   });
 
   it("answers 413 to a body over 4 MiB instead of dropping the connection", async () => {

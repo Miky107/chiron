@@ -55,6 +55,8 @@ export interface HttpOptions {
   port: number;
   token: string;
   allowOrigins: string[];
+  /** Behind a reverse proxy: the Host header is the proxy's to check, so any is accepted. */
+  public?: boolean;
   /** Which tools to serve; `review` unless asked otherwise. */
   tools?: ToolProfile;
   load?: () => Promise<ServerParts>;
@@ -95,6 +97,12 @@ function describeCall(body: unknown): string {
   return Array.isArray(body) ? body.map(one).join(",") : one(body);
 }
 
+/** The host name in a Host header, lowercased and without port or IPv6 brackets; undefined when it does not parse. */
+function hostName(header: string | undefined): string | undefined {
+  if (!header) return undefined;
+  try { return new URL(`http://${header}`).hostname.replace(/^\[(.*)\]$/, "$1").toLowerCase(); } catch { return undefined; }
+}
+
 /** Start listening; resolves once bound, with the URL actually served (port 0 picks a free one). */
 export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; url: string }> {
   const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
@@ -110,12 +118,17 @@ export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; 
     let what = `${req.method} ${url.pathname}`;
     res.on("finish", () => log(`${new Date().toISOString()} ${res.statusCode} ${what}`));
     try {
+      // DNS rebinding: a page on another name that resolves to 127.0.0.1 still sends its own Host, so only loopback names pass.
+      if (!o.public) {
+        const name = hostName(req.headers.host);
+        if (name === undefined || !isLoopback(name)) return send(res, 403, "host not allowed");
+      }
       if (url.pathname === "/healthz" && req.method === "GET") return send(res, 200, "ok");
       if (url.pathname !== "/mcp") return send(res, 404, "not found");
       const origin = req.headers.origin;
       if (origin !== undefined && !origins.has(origin)) return send(res, 403, "origin not allowed");
       const auth = req.headers.authorization ?? "";
-      const given = /^Bearer (\S+)$/.exec(auth)?.[1];
+      const given = /^bearer +(\S+)$/i.exec(auth)?.[1]; // the scheme is case-insensitive (RFC 7235 §2.1)
       if (!given || !timingSafeEqual(digest(given), expected)) return send(res, 401, "unauthorized", { "www-authenticate": "Bearer" });
       if (req.method !== "POST") return send(res, 405, "method not allowed", { allow: "POST" });
       const text = await readBody(req);
@@ -148,7 +161,8 @@ const MCP_USAGE = `Usage:
   chiron mcp [--tools review|all]                serve the tools over MCP on stdio (all tools by default)
   chiron mcp --http [--host 127.0.0.1] [--port 8765] [--allow-origin <o>] [--public] [--tools review|all]
                                                  serve MCP over Streamable HTTP; every request needs the bearer token;
-                                                 only the review tools unless --tools all
+                                                 only the review tools unless --tools all; without --public, a Host
+                                                 header that is not a loopback name gets 403
   chiron mcp token [--rotate]                    print (or replace) the HTTP bearer token, kept in a 0600 file
 `;
 
@@ -202,7 +216,7 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     }
     const token = ensureToken(file);
     const profile = (tools as ToolProfile | undefined) ?? "review";
-    const { server, url } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env });
+    const { server, url } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env, public: flags.has("--public") });
     // Record the listener before announcing it, so whoever reads the URL also finds the record (and a failed write is the only line).
     const listener = listenerPath({ env });
     const record: Listener = { url, pid: process.pid, started_at: new Date().toISOString(), tools: profile, public: !isLoopback(host) };
