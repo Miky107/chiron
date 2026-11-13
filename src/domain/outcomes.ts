@@ -1,6 +1,6 @@
 import { DAY } from "./evidence.js";
 import { activeGoals, bandTarget, wilsonLow, type MemoryState, type StudyData, type Trial } from "./memory.js";
-import { ratio, type Ratio } from "./timeline.js";
+import { ratio, statesAt, type Ratio } from "./timeline.js";
 
 // Is the learner actually learning? (LEARNING_SCIENCE.md §3, §15.) Outcomes come from the learner's own trials only:
 // first tries a day or more after the last one, compared with the recall the model predicted for them and with the
@@ -59,5 +59,30 @@ export function retention(d: StudyData, trials: Trial[], states: Map<string, Mem
     observed: ratio(k, set.length),
     predicted: set.length ? r2(mean(set.map((t) => t.r_pred!))) : null,
     target, verdict: retentionVerdict(k, set.length, target), calibration_4w: calibration(trials, to),
+  };
+}
+
+export interface Transfer { all: Ratio; near: Ratio; far: Ratio; probes: Ratio }
+/**
+ * Tries on near or far items, and reviews flagged as transfer probes, in (from, to] (§11). Each try counts once
+ * (an item with its own schedule also feeds its competency). Every rate carries its denominator; under 5 it is a count.
+ */
+export function transfer(trials: Trial[], from: number, to: number): Transfer {
+  const seen = new Set<string>();
+  const tries = trials.filter((t) => t.transfer && t.t > from && t.t <= to && !seen.has(t.id) && !!seen.add(t.id));
+  const of = (keep: (t: Trial) => boolean) => { const xs = tries.filter(keep); return ratio(xs.filter((t) => t.correct).length, xs.length); };
+  return { all: of(() => true), near: of((t) => t.transfer!.distance === "near"), far: of((t) => t.transfer!.distance === "far"), probes: of((t) => t.transfer!.probe) };
+}
+
+export interface Leeches { open: { competency: string; since: string; lapses: number }[]; new: string[]; cleared: string[] }
+/** Units that keep slipping (successive relearning, LEARNING_SCIENCE.md §3; design §9.5): open at `to`, and those that became or stopped being one in (from, to]. */
+export function leeches(d: StudyData, trials: Trial[], states: Map<string, MemoryState>, from: number, to: number): Leeches {
+  const at = (m: Map<string, MemoryState>) => new Set([...m.values()].filter((s) => s.leech_since).map((s) => s.unit));
+  const before = at(statesAt(d, trials, from)), after = at(statesAt(d, trials, to));
+  const open = [...states.values()].filter((s) => s.leech_since).sort((a, b) => a.unit.localeCompare(b.unit));
+  return {
+    open: open.map((s) => ({ competency: s.competency, ...(s.kind === "item" ? { item: s.unit } : {}), since: s.leech_since!, lapses: s.lapses })),
+    new: [...after].filter((u) => !before.has(u)).sort(),
+    cleared: [...before].filter((u) => !after.has(u)).sort(),
   };
 }

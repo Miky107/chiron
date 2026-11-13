@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Trial } from "../src/domain/memory.js";
-import { calibration, retentionVerdict } from "../src/domain/outcomes.js";
+import { memoryStates, trialsOf, type Trial } from "../src/domain/memory.js";
+import { calibration, leeches, retentionVerdict, transfer } from "../src/domain/outcomes.js";
+import { acquire, act, asm, at, item, now, rev, study, T0 } from "./helpers/fixtures.js";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 2, 30, 12);
@@ -42,5 +43,39 @@ describe("binned calibration over four weeks", () => {
       { bin: "0.9-1.0", n: 20, predicted: 0.95, observed: 1 },
     ]);
     expect(c.rmse_bins).toBeCloseTo(Math.sqrt((30 * 0.05 ** 2 + 20 * 0.05 ** 2) / 50), 3);
+  });
+});
+
+describe("transfer with its denominator", () => {
+  it("counts near, far and probe tries once each, as counts under 5 and as a rate from 5", () => {
+    const near = item({ transfer_distance: "near" }), far = item({ transfer_distance: "far" }), own = item({ transfer_distance: "far", schedule: "own" }), same = item();
+    const reviews = [
+      ...[0, 1, 2, 3, 4].map((d) => rev(at(d), d < 4 ? "recalled" : "forgot", { item_id: near.id })),
+      rev(at(5), "recalled", { item_id: far.id }), rev(at(6), "forgot", { item_id: own.id }),
+      rev(at(7), "recalled", { item_id: same.id, transfer_probe: true }), rev(at(8), "recalled", { item_id: same.id }),
+    ];
+    const t = transfer(trialsOf(study({ items: [near, far, own, same], reviews })), T0 - 1, T0 + 9 * DAY);
+    expect(t.near).toMatchObject({ k: 4, n: 5, rate: 0.8 });
+    expect(t.far).toMatchObject({ k: 1, n: 2, rate: null, text: "1 of 2" });
+    expect(t.probes).toMatchObject({ k: 1, n: 1, rate: null, text: "1 of 1" });
+    expect(t.all).toMatchObject({ k: 6, n: 8, rate: 0.75 });
+  });
+});
+
+describe("leeches opened or cleared in the window", () => {
+  const a = act();
+  const reviews = [...acquire(0), rev(at(3), "forgot"), rev(at(3, 10), "recalled"), rev(at(5), "recalled"), rev(at(9), "forgot")];
+  it("lists an open leech with its lapses, and as new when it became one in the window", () => {
+    const d = study({ activities: [a], reviews });
+    const trials = trialsOf(d);
+    const states = memoryStates(d, { now: now(10) }, trials);
+    expect(leeches(d, trials, states, T0 + 7 * DAY, T0 + 10 * DAY)).toEqual({ open: [{ competency: "c", since: at(9), lapses: 2 }], new: ["c"], cleared: [] });
+    expect(leeches(d, trials, states, T0 + 9.5 * DAY, T0 + 10 * DAY).new).toEqual([]);
+  });
+  it("lists a leech cleared by a met re-teach assessment in the window", () => {
+    const d = study({ activities: [a], reviews, assessments: [asm(a, at(11))] });
+    const trials = trialsOf(d);
+    const states = memoryStates(d, { now: now(12) }, trials);
+    expect(leeches(d, trials, states, T0 + 10 * DAY, T0 + 12 * DAY)).toEqual({ open: [], new: [], cleared: ["c"] });
   });
 });

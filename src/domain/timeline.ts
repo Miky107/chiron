@@ -40,7 +40,7 @@ export interface Window {
 const RANK: Record<MemoryState["status"], number> = { not_started: 0, learning: 1, acquired: 2, retained: 3, durable: 4 };
 const WEEKDAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 
-function statesAt(d: StudyData, trials: Trial[], t: number): Map<string, MemoryState> {
+export function statesAt(d: StudyData, trials: Trial[], t: number): Map<string, MemoryState> {
   // memoryStates sets `counted` on the trials it replays; replay copies so the caller's trials stay intact.
   return memoryStates(d, { now: new Date(t) }, trials.filter((x) => x.t <= t).map((x) => ({ ...x })));
 }
