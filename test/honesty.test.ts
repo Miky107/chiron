@@ -189,3 +189,19 @@ describe("project selection", () => {
     expect(e).toMatchObject({ code: "PROJECT_NOT_FOUND", hint: expect.stringMatching(/Ask the learner which existing folder.*never default to the current directory/) });
   });
 });
+
+describe("outcomes say only what was measured", () => {
+  it("uses no streak wording, and leaves minutes null rather than 0 while no session has an end", async () => {
+    await h.data("chiron_goal_set", { title: "g", competencies: ["c"], target_date: "2026-04-30" });
+    const ses = (await h.data("chiron_session_start", { planned_min: 20 })).session.id as string;
+    for (const t of [0, 0.01, 0.02]) { h.at(t); await h.data("chiron_review_record", { competency: "c", outcome: "recalled", session_id: ses }); }
+    h.at(2); await h.data("chiron_review_record", { competency: "c", outcome: "recalled" });
+    const open = await h.data("chiron_progress", { view: "outcomes" });
+    expect(open.effort).toMatchObject({ minutes: null, planned_minutes: 20, min_per_retained: null });
+    expect(open.summary).not.toMatch(/\d+ min/);
+    await h.data("chiron_session_end", { session_id: ses });
+    const ended = await h.data("chiron_progress", { view: "outcomes" });
+    expect(typeof ended.effort.minutes).toBe("number");
+    for (const o of [open, ended]) expect(JSON.stringify(o)).not.toMatch(/streak|in a row|days running|points|\bXP\b|grade [A-F]\b/i);
+  });
+});

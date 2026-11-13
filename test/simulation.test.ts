@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_MODEL, retrievability } from "../src/domain/fsrs.js";
 import { ENCOMPASS, memoryStates, trialsOf, type StudyData } from "../src/domain/memory.js";
+import { outcomes } from "../src/domain/outcomes.js";
 import { plan, type Entry, type Plan } from "../src/domain/planner.js";
 import { progress } from "../src/domain/progress.js";
 import type { Competency } from "../src/domain/schema.js";
@@ -165,5 +166,19 @@ describe("simulation (§20.2)", () => {
     expect(on).toBeLessThan(off);
     expect(kept.p / kept.n).toBeGreaterThanOrEqual(0.85);
     expect(kept.p / kept.n).toBeGreaterThanOrEqual(base.p / base.n - 0.03);
+  });
+
+  it("a learner whose forgetting follows the default weights reads as calibrated and on target in the outcomes view", () => {
+    for (const r of runs) {
+      // The four weeks to day 35: the busiest stretch of reviews before the exam date starts pulling them early.
+      const end = new Date(at(35));
+      const trials = trialsOf(r.d);
+      const o = outcomes(r.d, trials, memoryStates(r.d, { now: end }, trials), end, 4, () => undefined);
+      const cal = o.retention.calibration_4w;
+      console.log(`outcomes: retention ${o.retention.observed.text} (predicted ${o.retention.predicted}, ${o.retention.verdict}); rmse_bins ${cal?.rmse_bins} over ${cal?.bins.reduce((s, b) => s + b.n, 0)}`);
+      expect(cal).not.toBeNull();
+      expect(cal!.rmse_bins).toBeLessThan(0.1);
+      expect(o.retention.verdict).toBe("on_target");
+    }
   });
 });
