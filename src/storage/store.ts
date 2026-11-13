@@ -184,6 +184,8 @@ export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
       if (prev && prev.sha256 !== ref.sha256) changed.push(ref.path);
     } catch (e) {
       if (e instanceof ChironError && e.code === "NOT_FOUND") changed.push(`${s.path} (missing)`);
+      // An attempt's own file outside the project, on a server that reads only project files: assess without it rather than refuse.
+      else if (e instanceof ChironError && e.code === "EXTERNAL_NOT_ALLOWED" && !i.artifacts?.length) warnings.push(`${s.path} is outside the project and was not read here, so this assessment does not pin it`);
       else throw e;
     }
   }

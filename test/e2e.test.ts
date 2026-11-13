@@ -110,6 +110,19 @@ describe("safety and failure modes", () => {
     expect(await code("link.txt")).toBe("SYMLINK_REFUSED");
     expect(await code(path.join(outside, "x.txt"), { allow_external: true })).toBe("ok");
   });
+  it("assesses over a project-files-only server an attempt whose file lives outside, without reading that file", async () => {
+    await data("chiron_project_init", { name: "P", objective: "o" });
+    const act = (await data("chiron_activity_create", { title: "t", kind: "other", goal: "g", success_condition: "s", competencies: ["c"] })).activity;
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "chiron-out-"));
+    await fs.writeFile(path.join(outside, "x.txt"), "x");
+    await fs.writeFile(path.join(dir, "in.txt"), "in");
+    const att = (await data("chiron_attempt_record", { activity_id: act.id, type: "code", summary: "s", fidelity: "files_only", assistance_level: "none", assistance_evidence: "observed", artifacts: [{ path: "in.txt" }, { path: path.join(outside, "x.txt"), allow_external: true }] })).attempt;
+    const remote = await invoke({ ...rt, projectFilesOnly: true }, "chiron_assessment_record", { project_root: dir, activity_id: act.id, attempt_ids: [att.id], assessment: body() }, { discover: false });
+    expect(remote.ok, JSON.stringify(remote)).toBe(true);
+    const r = remote.ok ? (remote.data as any) : undefined;
+    expect(r.assessment.artifacts.map((a: any) => a.path)).toEqual(["in.txt"]);
+    expect(r.warnings.join("\n")).toContain(await fs.realpath(path.join(outside, "x.txt")));
+  });
   it("reports corrupt YAML and unsupported schema without crashing", async () => {
     await data("chiron_project_init", { name: "P", objective: "o" });
     const act = (await data("chiron_activity_create", { title: "t", kind: "other", goal: "g", success_condition: "s", competencies: ["c"] })).activity;
