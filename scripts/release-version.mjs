@@ -66,19 +66,32 @@ export function publishedVersion(git, rev) {
   try { return JSON.parse(git(["show", `${rev}:${PLUGIN_MANIFEST}`])).version; } catch { return undefined; }
 }
 
+/**
+ * The published `branch` on `remote`, fetched into refs/remotes/<remote>/<branch>: its tree and version, or undefined
+ * only when the remote answers that it has no such branch. Any other failure (an unreachable remote, bad credentials)
+ * throws, so an unknown published version never reads as "nothing published yet" and the rule fails closed.
+ */
+export function fetchPublished(git, remote, branch = "marketplace") {
+  try {
+    git(["ls-remote", "--exit-code", "--heads", remote, `refs/heads/${branch}`]);
+  } catch (e) {
+    if (e?.status === 2) return undefined; // git ls-remote --exit-code: no matching ref
+    throw new Error(`cannot read ${remote}/${branch}: ${String(e?.stderr ?? e?.message ?? e).trim()}`);
+  }
+  const ref = `refs/remotes/${remote}/${branch}`;
+  git(["fetch", "--quiet", remote, `+refs/heads/${branch}:${ref}`]);
+  return { ref, tree: git(["rev-parse", `${ref}^{tree}`]), version: publishedVersion(git, ref) };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const args = process.argv.slice(2);
   const remote = args.includes("--remote") ? args[args.indexOf("--remote") + 1] : "origin";
   const git = (a, env) => execFileSync("git", a, { cwd: root, env: { ...process.env, ...env }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  const ref = `refs/remotes/${remote}/marketplace`;
-  let remoteTree = "";
-  try {
-    git(["fetch", "--quiet", remote, `+refs/heads/marketplace:${ref}`]);
-    remoteTree = git(["rev-parse", `${ref}^{tree}`]);
-  } catch { /* nothing published yet */ }
-  const why = versionVerdict({ version, published: remoteTree ? publishedVersion(git, ref) : undefined, sameTree: remoteTree === treeOf(git, join(root, "build", "marketplace")) });
+  let pub;
+  try { pub = fetchPublished(git, remote); } catch (e) { console.error(`release-version: ${e.message}`); process.exit(1); }
+  const why = versionVerdict({ version, published: pub?.version, sameTree: pub?.tree === treeOf(git, join(root, "build", "marketplace")) });
   if (why) { console.error(`release-version: ${why}`); process.exit(1); }
   console.log(`release-version: v${version} may be published`);
 }

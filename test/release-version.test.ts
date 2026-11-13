@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain ESM script without types
-import { compareSemver, isSemver, publishedVersion, treeOf, versionVerdict } from "../scripts/release-version.mjs";
+import { compareSemver, fetchPublished, isSemver, publishedVersion, treeOf, versionVerdict } from "../scripts/release-version.mjs";
 
 describe("the release version rule", () => {
   it("orders versions by semver precedence, prereleases below their release", () => {
@@ -40,5 +40,31 @@ describe("the release version rule", () => {
     expect(git(["status", "--porcelain"])).toBe("?? build/");
     expect(publishedVersion(git, tree)).toBe("0.3.1");
     expect(publishedVersion(git, "refs/heads/none")).toBeUndefined();
+  });
+
+  it("reads nothing published only when the remote says so, and fails on a remote it cannot read", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-relpub-"));
+    // A throwaway git config, as in the sync tests: the commit below needs an identity and must not touch the user's.
+    const cfg = path.join(dir, "gitconfig");
+    fs.writeFileSync(cfg, "[user]\n\tname = Test\n\temail = test@example.invalid\n");
+    const base = { PATH: process.env["PATH"], HOME: dir, GIT_CONFIG_GLOBAL: cfg, GIT_CONFIG_NOSYSTEM: "1" };
+    const run = (cwd: string) => (a: string[], env: Record<string, string> = {}) => execFileSync("git", a, { cwd, env: { ...base, ...env }, encoding: "utf8", stdio: "pipe" }).trim();
+    const bare = path.join(dir, "remote.git"), local = path.join(dir, "local");
+    fs.mkdirSync(local);
+    run(dir)(["init", "--quiet", "--bare", bare]);
+    const git = run(local);
+    git(["init", "--quiet"]);
+    git(["remote", "add", "origin", bare]);
+    git(["remote", "add", "gone", path.join(dir, "missing.git")]);
+    expect(fetchPublished(git, "origin")).toBeUndefined();
+    expect(() => fetchPublished(git, "gone")).toThrow(/cannot read gone\/marketplace/);
+
+    const work = path.join(dir, "build");
+    fs.mkdirSync(path.join(work, "plugins", "chiron", ".claude-plugin"), { recursive: true });
+    fs.writeFileSync(path.join(work, "plugins", "chiron", ".claude-plugin", "plugin.json"), JSON.stringify({ name: "chiron", version: "0.4.0" }));
+    const tree = treeOf(git, work);
+    const commit = git(["commit-tree", tree, "-m", "m"]);
+    git(["push", "--quiet", "origin", `${commit}:refs/heads/marketplace`]);
+    expect(fetchPublished(git, "origin")).toEqual({ ref: "refs/remotes/origin/marketplace", tree, version: "0.4.0" });
   });
 });

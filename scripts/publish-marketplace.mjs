@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { publishedVersion, treeOf, versionVerdict } from "./release-version.mjs";
+import { fetchPublished, treeOf, versionVerdict } from "./release-version.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -25,15 +25,12 @@ for (const s of ["release.mjs", "smoke.mjs"]) execFileSync(process.execPath, [jo
 
 const tree = treeOf(git, join(root, "build", BRANCH));
 
-let remoteTree = "";
-try {
-  git(["fetch", "--quiet", remote, `+refs/heads/${BRANCH}:refs/remotes/${remote}/${BRANCH}`]);
-  remoteTree = git(["rev-parse", `refs/remotes/${remote}/${BRANCH}^{tree}`]);
-} catch {
-  // No published branch yet.
-}
+// Undefined only when the remote has no such branch yet; a remote that cannot be read stops the publish.
+let pub;
+try { pub = fetchPublished(git, remote, BRANCH); } catch (e) { die(e.message); }
+const remoteTree = pub?.tree ?? "";
 // Hosts update only when the version changes, so changed code needs a higher version; --force does not bypass this.
-const why = versionVerdict({ version, published: remoteTree ? publishedVersion(git, `refs/remotes/${remote}/${BRANCH}`) : undefined, sameTree: remoteTree === tree });
+const why = versionVerdict({ version, published: pub?.version, sameTree: remoteTree === tree });
 if (why) die(why);
 if (remoteTree === tree && !force) {
   console.log(`${remote}/${BRANCH} already holds this build (tree ${tree.slice(0, 12)}); nothing to publish`);
