@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
+import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -87,6 +88,17 @@ describe("MCP over Streamable HTTP", () => {
     const pub = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], public: true, log: () => undefined });
     expect(await postWithHost(pub.url, "study.example.invalid")).toBe(200);
     await new Promise<void>((res) => pub.server.close(() => res()));
+  });
+
+  it("answers 404 to a request target that is not a path, and keeps serving", async () => {
+    const { port } = new URL(url);
+    const status = await new Promise<string>((resolve, reject) => {
+      const s = net.connect(Number(port), "127.0.0.1", () => s.end("GET // HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+      let out = "";
+      s.on("data", (c) => (out += c)).on("end", () => resolve(out.split("\r\n")[0]!)).on("error", reject);
+    });
+    expect(status).toBe("HTTP/1.1 404 Not Found");
+    expect((await fetch(url.replace(/\/mcp$/, "/healthz"))).status).toBe(200);
   });
 
   it("answers 413 to a body over 4 MiB instead of dropping the connection", async () => {

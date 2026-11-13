@@ -116,8 +116,10 @@ export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; 
   const origins = new Set(o.allowOrigins);
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    let what = `${req.method} ${url.pathname}`;
+    // A target such as `//` is not a URL path; it must answer 404, not throw out of this handler and stop the process.
+    let pathname = "";
+    try { pathname = new URL(req.url ?? "/", "http://localhost").pathname; } catch { /* not a path: falls through to 404 */ }
+    let what = `${req.method} ${pathname || "(not a path)"}`;
     res.on("finish", () => log(`${new Date().toISOString()} ${res.statusCode} ${what}`));
     try {
       // DNS rebinding: a page on another name that resolves to 127.0.0.1 still sends its own Host, so only loopback names pass.
@@ -125,8 +127,8 @@ export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; 
         const name = hostName(req.headers.host);
         if (name === undefined || !isLoopback(name)) return send(res, 403, "host not allowed");
       }
-      if (url.pathname === "/healthz" && req.method === "GET") return send(res, 200, "ok");
-      if (url.pathname !== "/mcp") return send(res, 404, "not found");
+      if (pathname === "/healthz" && req.method === "GET") return send(res, 200, "ok");
+      if (pathname !== "/mcp") return send(res, 404, "not found");
       const origin = req.headers.origin;
       if (origin !== undefined && !origins.has(origin)) return send(res, 403, "origin not allowed");
       const auth = req.headers.authorization ?? "";
