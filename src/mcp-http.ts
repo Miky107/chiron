@@ -118,8 +118,8 @@ function hostName(header: string | undefined): string | undefined {
   try { return new URL(`http://${header}`).hostname.replace(/^\[(.*)\]$/, "$1").toLowerCase(); } catch { return undefined; }
 }
 
-/** Start listening; resolves once bound, with the URL actually served (port 0 picks a free one). */
-export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; url: string }> {
+/** Start listening; resolves once bound, with the port and URL actually served (port 0 picks a free one). */
+export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; url: string; port: number }> {
   const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
   // Over HTTP a caller is not at this machine: it never gets a file from outside the project (allow_external is refused).
   const parts = (o.load ?? (() => loadParts({ projectFilesOnly: true })))().then((p) => withProfile(p, o.tools ?? "review"));
@@ -168,10 +168,11 @@ export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; 
     server.once("error", reject);
     server.listen(o.port, o.host, () => { server.off("error", reject); resolve(); });
   });
+  // The bound port comes from the socket, never from a URL: WHATWG URL drops a scheme-default port (80), which would read back as 0.
   const addr = server.address();
   const port = addr && typeof addr === "object" ? addr.port : o.port;
   const host = o.host.includes(":") ? `[${o.host}]` : o.host;
-  return { server, url: `http://${host}:${port}/mcp` };
+  return { server, url: `http://${host}:${port}/mcp`, port };
 }
 
 const MCP_USAGE = `Usage:
@@ -233,13 +234,13 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     }
     const token = ensureToken(file);
     const profile = (tools as ToolProfile | undefined) ?? "review";
-    const { server, url } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env, public: flags.has("--public") });
+    const { server, url, port: bound } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env, public: flags.has("--public") });
     // Record the listener before announcing it, so whoever reads the URL also finds the record (and a failed write is the only line).
     const record: Listener = { url, pid: process.pid, started_at: new Date().toISOString(), tools: profile, public: !isLoopback(host) };
     let listener: string;
-    try { listener = writeListener({ env }, Number(new URL(url).port), record); } catch (e) { server.close(); throw e; }
+    try { listener = writeListener({ env }, bound, record); } catch (e) { server.close(); throw e; }
     process.on("exit", () => { try { fs.unlinkSync(listener); } catch { /* already gone */ } });
-    say({ ok: true, data: { url, tools: profile, health: url.replace(/\/mcp$/, "/healthz"), token_file: file, public: !isLoopback(host), allow_origins: origins } });
+    say({ ok: true, data: { url, port: bound, tools: profile, health: url.replace(/\/mcp$/, "/healthz"), token_file: file, public: !isLoopback(host), allow_origins: origins } });
     const stop = () => server.close(() => process.exit(0));
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);

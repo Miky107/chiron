@@ -50,6 +50,14 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
 describe("MCP over Streamable HTTP", () => {
+  it("reports the port the socket is bound to, not one parsed back from the URL", async () => {
+    const one = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], log: () => undefined });
+    expect(one.port).toBe((one.server.address() as net.AddressInfo).port);
+    expect(one.port).toBeGreaterThan(0);
+    expect(one.url).toBe(`http://127.0.0.1:${one.port}/mcp`);
+    await new Promise<void>((res) => one.server.close(() => res()));
+  });
+
   it("answers the health check without a token", async () => {
     const r = await fetch(url.replace(/\/mcp$/, "/healthz"));
     expect(r.status).toBe(200);
@@ -273,7 +281,8 @@ describe("doctor on the HTTP transport", () => {
     const cfg = cfgDir();
     const one = listen(cfg);
     const started = await one.started;
-    expect(fs.existsSync(path.join(cfg, recordOf(started.data.url)))).toBe(true);
+    expect(started.data.port).toBe(Number(new URL(started.data.url).port));
+    expect(fs.existsSync(path.join(cfg, `http-listener-${started.data.port}.json`))).toBe(true);
     let c = await checksOf(cfg);
     expect(c.http_listener.status).toBe("pass");
     expect(c.http_listener.detail).toContain(started.data.url);
