@@ -17,3 +17,8 @@ must(run(["attempt-record", "--json", JSON.stringify({ activity_id: act.id, type
 const r = must(run(["resume"]), "resume");
 if (r.last_attempt?.activity_id !== act.id) { console.error("FAIL resume did not recover the attempt"); process.exit(1); }
 console.log("smoke ok:", dir);
+
+// The assembled plugin must answer initialize and tools/list over stdio, started the way its .mcp.json says.
+const { stdioCheck } = await import("./stdio-check.mjs");
+const mcp = await stdioCheck("build/marketplace/plugins/chiron", { env: { PATH: process.env.PATH, CHIRON_CONFIG_DIR: cfg } }).catch((e) => { console.error("FAIL stdio", e.message); process.exit(1); });
+console.log(`stdio ok: ${mcp.tools} tools over ${mcp.protocol}`);

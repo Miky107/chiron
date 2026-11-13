@@ -81,7 +81,7 @@ Customize → Plugins → Add marketplace, then enter `miguelcsx/chiron`.
 
 ### Other MCP-compatible clients
 
-Build with `pnpm install && pnpm build`, then run `node server/main.js` as a stdio MCP server. Every call needs `project_root` or a registered alias.
+Build with `pnpm install && pnpm build`, then run `bin/chiron mcp` (or `node server/main.js`) as a stdio MCP server; `bin/chiron` checks for Node 22 and prints one line on stderr when it cannot start. Every call needs `project_root` or a registered alias.
 
 ## What's inside
 

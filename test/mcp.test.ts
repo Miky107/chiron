@@ -15,11 +15,11 @@ beforeAll(async () => {
   cfg = await fs.mkdtemp(path.join(os.tmpdir(), "chiron-mcpcfg-"));
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "chiron-mcpcwd-"));
   client = new Client({ name: "test", version: "0" });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve("server/main.js")], cwd, env: { PATH: process.env["PATH"] ?? "", CHIRON_CONFIG_DIR: cfg } }));
+  await client.connect(new StdioClientTransport({ command: path.resolve("bin/chiron"), args: ["mcp"], cwd, env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, CHIRON_CONFIG_DIR: cfg } }));
 });
 afterAll(async () => { await client.close(); });
 
-describe("MCP server over stdio (real SDK client)", () => {
+describe("MCP server over stdio through bin/chiron (real SDK client)", () => {
   it("lists tools with honest annotations", async () => {
     const { tools } = await client.listTools();
     const by = Object.fromEntries(tools.map((t) => [t.name, t]));

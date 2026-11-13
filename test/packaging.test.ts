@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
@@ -22,7 +22,8 @@ describe("packaging", () => {
     expect(mcp(rd("mcp.json")), JSON.stringify(mcp.errors)).toBe(true);
     expect(JSON.stringify(rd("mcp.json"))).not.toContain('"cwd"');
     expect(rd("mcp.json").mcpServers.chiron.args[0]).toContain("${PLUGIN_ROOT}");
-    expect(rd(".mcp.json").mcpServers.chiron.args[0]).toContain("${CLAUDE_PLUGIN_ROOT}");
+    // The checkout's own .mcp.json is for development: the launcher runs the freshly built server.
+    expect(rd(".mcp.json").mcpServers.chiron).toEqual({ command: "./bin/chiron", args: ["mcp"] });
   });
   it("versions agree", () => {
     const v = rd("package.json").version;
@@ -115,6 +116,33 @@ describe("packaging", () => {
   });
   it("src never spawns processes or evals", () => {
     for (const f of walk("src")) expect(fs.readFileSync(f, "utf8"), f).not.toMatch(/child_process|\beval\(|new Function\(/);
+  });
+  describe("bin/chiron launcher", () => {
+    const sh = (env: Record<string, string>, args: string[]) => spawnSync("/bin/sh", [path.resolve("bin/chiron"), ...args], { env, encoding: "utf8" });
+    const lines = (s: string) => s.trim().split("\n").filter(Boolean);
+    it("is a stable POSIX sh script with the executable bit", () => {
+      expect(fs.readFileSync("bin/chiron", "utf8").startsWith("#!/bin/sh\n")).toBe(true);
+      expect(fs.statSync("bin/chiron").mode & 0o111).not.toBe(0);
+    });
+    it("prints exactly one stderr line when node is missing", () => {
+      const r = sh({ PATH: fs.mkdtempSync(path.join(os.tmpdir(), "chiron-nonode-")) }, ["mcp"]);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toBe("");
+      expect(lines(r.stderr)).toHaveLength(1);
+      expect(r.stderr).toMatch(/^chiron: .*Node\.js 22/);
+    });
+    it("prints exactly one stderr line when node is too old", () => {
+      const bin = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-oldnode-"));
+      fs.writeFileSync(path.join(bin, "node"), "#!/bin/sh\necho v18.19.0\n", { mode: 0o755 });
+      const r = sh({ PATH: `${bin}:/usr/bin:/bin` }, ["mcp"]);
+      expect(r.status).toBe(1);
+      expect(lines(r.stderr)).toEqual(["chiron: Node.js 22 or newer is required (found v18.19.0)"]);
+    });
+    it("runs the CLI with the current node", () => {
+      const r = sh({ PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin` }, ["--version"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout.trim()).toBe(rd("package.json").version);
+    });
   });
   it("bundles run from an empty directory (no runtime node_modules)", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-bundle-"));
