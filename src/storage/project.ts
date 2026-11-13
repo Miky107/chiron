@@ -19,6 +19,8 @@ export interface Runtime {
   platform?: string;
   /** Set for a remote transport: artifacts must live inside the project, whatever a caller passes. */
   projectFilesOnly?: boolean;
+  /** Set for a remote transport: the project roots it serves besides registered ones (see assertServed). */
+  servedRoots?: readonly string[];
 }
 export interface Project { root: string; meta: ProjectMeta }
 
@@ -109,6 +111,27 @@ export async function resolveProject(rt: Runtime, sel: { project_root?: string |
     opts.discover ? `no project selected and no ${CHIRON_DIR}/project.yaml found above ${rt.cwd}` : "no project selected: pass project_root (absolute path) or a registered project id/alias",
     "Chiron never guesses the workspace from the server's working directory. Ask the user which folder to use, or set a default with chiron_project_register (default: true) or CHIRON_PROJECT_ROOT.",
   );
+}
+
+/** Tools a remote transport never serves: creating a project would pick a directory on this machine for the caller. */
+export const NOT_SERVED_REMOTELY: readonly string[] = ["chiron_project_init"];
+
+/**
+ * Over a remote transport (`rt.servedRoots` set), a caller may name only the projects this machine already serves:
+ * the registered ones and those given at server start. It runs before the tool touches the project, and a path
+ * outside the list gets the same answer whether it exists or not, so nothing about this machine's disk leaks.
+ */
+export async function assertServed(rt: Runtime, tool: string, a: { project_root?: unknown }): Promise<void> {
+  if (!rt.servedRoots) return;
+  const hint = "Initialize or register the project on this machine (chiron init <dir>, chiron project-register <dir>), or start the server with --project <dir>.";
+  if (NOT_SERVED_REMOTELY.includes(tool)) throw new ChironError("NOT_SERVED", `${tool} is not served over a remote transport`, hint);
+  if (typeof a.project_root !== "string") return;
+  const want = path.resolve(rt.cwd, a.project_root);
+  const reg = await readRegistry(rt);
+  const served = new Set([...rt.servedRoots, ...reg.projects.map((p) => p.root)].map((r) => path.resolve(r)));
+  // Registered roots are real paths; a caller may name one through a symlinked prefix (macOS /var is /private/var).
+  if (served.has(want) || served.has(await fsp.realpath(want).catch(() => ""))) return;
+  throw new ChironError("NOT_SERVED", "project_root is not a project this server serves", hint);
 }
 
 /**

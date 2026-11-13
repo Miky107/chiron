@@ -38,15 +38,18 @@ export function withProfile(parts: ServerParts, profile: ToolProfile): ServerPar
 }
 
 /** Load the tools lazily, so a failure while they initialize is caught here instead of killing the process. */
-export async function loadParts(o: { projectFilesOnly?: boolean } = {}): Promise<ServerParts> {
-  const [{ TOOLS, invoke }, { SERVER_INSTRUCTIONS }, { defaultRuntime }] = await Promise.all([
+export async function loadParts(o: { projectFilesOnly?: boolean; servedRoots?: readonly string[] } = {}): Promise<ServerParts> {
+  const [{ TOOLS, invoke }, { SERVER_INSTRUCTIONS }, { defaultRuntime }, { NOT_SERVED_REMOTELY }] = await Promise.all([
     import("./tools/registry.js"),
     import("./tools/instructions.js"),
     import("./runtime.js"),
+    import("./storage/project.js"),
   ]);
-  const rt = { ...defaultRuntime("mcp"), ...(o.projectFilesOnly ? { projectFilesOnly: true } : {}) };
+  const rt = { ...defaultRuntime("mcp"), ...(o.projectFilesOnly ? { projectFilesOnly: true } : {}), ...(o.servedRoots ? { servedRoots: o.servedRoots } : {}) };
+  // Tools a remote transport refuses are not listed either (invoke refuses them too).
+  const tools = o.servedRoots ? TOOLS.filter((t) => !NOT_SERVED_REMOTELY.includes(t.name)) : TOOLS;
   // The server never derives the project from its own working directory.
-  return { tools: TOOLS, instructions: SERVER_INSTRUCTIONS, call: (name, args) => invoke(rt, name, args, { discover: false }) };
+  return { tools, instructions: SERVER_INSTRUCTIONS, call: (name, args) => invoke(rt, name, args, { discover: false }) };
 }
 
 /** Append one line; logging must never be the thing that stops the server. */

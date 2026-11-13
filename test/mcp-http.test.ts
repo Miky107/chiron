@@ -31,6 +31,13 @@ async function connect(at: string): Promise<Client> {
   await client.connect(new StreamableHTTPClientTransport(new URL(at), { requestInit: { headers: { authorization: `Bearer ${TOKEN}` } } }));
   return client;
 }
+/** A project initialized on this machine, as a remote caller cannot create one. */
+async function localProject(): Promise<string> {
+  const { harness } = await import("./helpers/harness.js");
+  const h = await harness();
+  await h.data("chiron_project_init", { name: "P", objective: "o" });
+  return h.dir;
+}
 const cfgDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "chiron-httpcfg-"));
 const post = (headers: Record<string, string>) =>
   fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) });
@@ -129,7 +136,7 @@ describe("MCP over Streamable HTTP", () => {
 });
 
 describe("the review tool profile", () => {
-  it("lists exactly the review tools by default, and every tool with --tools all", async () => {
+  it("lists exactly the review tools by default, and every tool but project init with --tools all", async () => {
     const review = await connect(url);
     expect((await review.listTools()).tools.map((t) => t.name).sort()).toEqual([...REVIEW_TOOLS].sort());
     const r: any = await review.callTool({ name: "chiron_project_init", arguments: { project_root: os.tmpdir(), name: "P", objective: "o" } });
@@ -137,43 +144,44 @@ describe("the review tool profile", () => {
     await review.close();
     const all = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], tools: "all", log: () => undefined });
     const full = await connect(all.url);
-    expect((await full.listTools()).tools).toHaveLength(TOOLS.length);
+    // Every tool, except the one that creates a project: a remote caller cannot pick a new directory.
+    expect((await full.listTools()).tools.map((t) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).filter((n) => n !== "chiron_project_init").sort());
     await full.close();
     await new Promise<void>((res) => all.server.close(() => res()));
   });
 
   it("round-trips a review: recorded over the review profile, then read back in progress", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-httpproj-"));
-    const all = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], tools: "all", log: () => undefined });
+    const dir = await localProject();
+    const all = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], tools: "all", projects: [dir], log: () => undefined });
     const setup = await connect(all.url);
     const call = async (c: Client, name: string, args: Record<string, unknown>) => {
       const r: any = await c.callTool({ name, arguments: { project_root: dir, ...args } });
       expect(r.isError, `${name}: ${r.content[0].text}`).toBeFalsy();
       return JSON.parse(r.content[0].text).data;
     };
-    await call(setup, "chiron_project_init", { name: "P", objective: "o" });
     await call(setup, "chiron_competency_upsert", { id: "c", name: "C" });
     await setup.close();
     await new Promise<void>((res) => all.server.close(() => res()));
-    const review = await connect(url);
+    const rev = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], projects: [dir], log: () => undefined });
+    const review = await connect(rev.url);
     expect((await call(review, "chiron_review_record", { competency: "c", outcome: "recalled" })).created).toBe(true);
     const row = (await call(review, "chiron_progress", { competency: "c" })).competencies[0];
     expect(row.memory.first_tries).toBe(1);
     await review.close();
+    await new Promise<void>((res) => rev.server.close(() => res()));
     expect(fs.readdirSync(path.join(dir, ".chiron", "reviews"))).toHaveLength(1);
   });
 });
 
 describe("files outside the project over HTTP", () => {
   it("refuses allow_external and preserve of an outside file, and still records and preserves a file inside the project", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-httpext-"));
+    const dir = await localProject();
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-httpout-"));
     fs.writeFileSync(path.join(outside, "notes.txt"), "outside\n");
     fs.writeFileSync(path.join(dir, "work.txt"), "inside\n");
-    const all = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], tools: "all", log: () => undefined });
+    const all = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [], tools: "all", projects: [dir], log: () => undefined });
     const c = await connect(all.url);
     const call = async (name: string, args: Record<string, unknown>) => { const t = ((await c.callTool({ name, arguments: { project_root: dir, ...args } })) as any).content[0].text; try { return JSON.parse(t); } catch { throw new Error(`${name}: ${t}`); } };
-    await call("chiron_project_init", { name: "P", objective: "o" });
     await call("chiron_competency_upsert", { id: "c", name: "C" });
     const act = (await call("chiron_activity_create", { title: "t", kind: "writing", goal: "g", success_condition: "s", competencies: ["c"] })).data.activity.id;
     const attempt = (artifacts: unknown[]) => call("chiron_attempt_record", { activity_id: act, type: "solution", summary: "s", fidelity: "summary", assistance_level: "none", assistance_evidence: "observed", artifacts });

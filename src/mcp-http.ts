@@ -4,7 +4,7 @@ import * as http from "node:http";
 import * as path from "node:path";
 import { ChironError } from "./core/errors.js";
 import { TOOL_PROFILES, loadParts, runStdio, serve, withProfile, type ServerParts, type ToolProfile } from "./mcp.js";
-import { configDirOf, type Runtime } from "./storage/project.js";
+import { configDirOf, loadProject, type Runtime } from "./storage/project.js";
 
 // MCP over Streamable HTTP, stateless: every POST /mcp gets its own server and transport, so nothing is kept
 // between requests and writes take the same per-record locks as stdio. It binds loopback unless told otherwise,
@@ -74,6 +74,8 @@ export interface HttpOptions {
   public?: boolean;
   /** Which tools to serve; `review` unless asked otherwise. */
   tools?: ToolProfile;
+  /** Project roots served besides the registered ones (`--project`); a call naming any other project_root is refused. */
+  projects?: readonly string[];
   load?: () => Promise<ServerParts>;
   env?: Env;
   /** One line per call; never the token or the arguments. */
@@ -121,8 +123,9 @@ function hostName(header: string | undefined): string | undefined {
 /** Start listening; resolves once bound, with the port and URL actually served (port 0 picks a free one). */
 export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; url: string; port: number }> {
   const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
-  // Over HTTP a caller is not at this machine: it never gets a file from outside the project (allow_external is refused).
-  const parts = (o.load ?? (() => loadParts({ projectFilesOnly: true })))().then((p) => withProfile(p, o.tools ?? "review"));
+  // Over HTTP a caller is not at this machine: it never gets a file from outside the project (allow_external is refused),
+  // never creates a project, and names only projects this machine serves (registered, or --project at start).
+  const parts = (o.load ?? (() => loadParts({ projectFilesOnly: true, servedRoots: o.projects ?? [] })))().then((p) => withProfile(p, o.tools ?? "review"));
   parts.catch(() => undefined); // serve() reports a failed load to each client.
   const expected = digest(o.token);
   const log = o.log ?? ((l: string) => void process.stderr.write(l + "\n"));
@@ -177,14 +180,16 @@ export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; 
 
 const MCP_USAGE = `Usage:
   chiron mcp [--tools review|all]                serve the tools over MCP on stdio (all tools by default)
-  chiron mcp --http [--host 127.0.0.1] [--port 8765] [--allow-origin <o>] [--public] [--tools review|all]
+  chiron mcp --http [--host 127.0.0.1] [--port 8765] [--allow-origin <o>] [--public] [--tools review|all] [--project <dir>]...
                                                  serve MCP over Streamable HTTP; every request needs the bearer token;
                                                  only the review tools unless --tools all; without --public, a Host
-                                                 header that is not a loopback name gets 403
+                                                 header that is not a loopback name gets 403; calls may name only
+                                                 registered projects and those given with --project, and never
+                                                 initialize one
   chiron mcp token [--rotate]                    print (or replace) the HTTP bearer token, kept in a 0600 file
 `;
 
-/** `chiron mcp [--tools review|all] [token [--rotate]] [--http [--host h] [--port n] [--allow-origin o] [--public]]`. Results are one JSON line. */
+/** `chiron mcp [--tools review|all] [token [--rotate]] [--http [--host h] [--port n] [--allow-origin o] [--public] [--project dir]...]`. Results are one JSON line. */
 export async function runMcp(argv: string[], env: Env = process.env): Promise<void> {
   if (argv.includes("--help") || argv.includes("-h")) { process.stdout.write(MCP_USAGE); return; }
   const say = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\n");
@@ -192,10 +197,11 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     say({ ok: false, error: { code, message, ...(hint ? { hint } : {}) } });
     process.exit(1);
   };
-  const VALUE = new Set(["--host", "--port", "--allow-origin", "--tools"]);
+  const VALUE = new Set(["--host", "--port", "--allow-origin", "--tools", "--project"]);
   const BOOL = new Set(["--http", "--public", "--rotate"]);
   const flags = new Map<string, string>();
   const origins: string[] = [];
+  const projects: string[] = [];
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -204,6 +210,7 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
       const v = argv[++i];
       if (v === undefined || v.startsWith("--")) fail("INVALID_INPUT", `${a} needs a value`);
       if (a === "--allow-origin") origins.push(...v!.split(",").map((s) => s.trim()).filter(Boolean));
+      else if (a === "--project") projects.push(v!);
       else if (flags.has(a)) fail("INVALID_INPUT", `${a} given twice`);
       else flags.set(a, v!);
     } else if (a.startsWith("-")) fail("INVALID_INPUT", `unknown flag ${a}`, `flags: ${[...VALUE, ...BOOL].join(", ")}`);
@@ -212,7 +219,7 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
   const file = tokenPath({ env });
   try {
     if (pos[0] === "token") {
-      if (pos.length > 1 || [...flags.keys()].some((f) => f !== "--rotate") || origins.length) fail("INVALID_INPUT", "chiron mcp token takes only --rotate");
+      if (pos.length > 1 || [...flags.keys()].some((f) => f !== "--rotate") || origins.length || projects.length) fail("INVALID_INPUT", "chiron mcp token takes only --rotate");
       const token = flags.has("--rotate") ? writeToken(file) : ensureToken(file);
       say({ ok: true, data: { token, file, rotated: flags.has("--rotate") } });
       return;
@@ -222,7 +229,7 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     const tools = flags.get("--tools");
     if (tools !== undefined && !(TOOL_PROFILES as readonly string[]).includes(tools)) fail("INVALID_INPUT", `--tools must be ${TOOL_PROFILES.join(" or ")}, got ${tools}`);
     if (!flags.has("--http")) {
-      if ([...flags.keys()].some((f) => f !== "--tools") || origins.length) fail("INVALID_INPUT", "--host, --port, --allow-origin and --public need --http");
+      if ([...flags.keys()].some((f) => f !== "--tools") || origins.length || projects.length) fail("INVALID_INPUT", "--host, --port, --allow-origin, --project and --public need --http");
       return runStdio((tools as ToolProfile | undefined) ?? "all");
     }
     const host = flags.get("--host") ?? "127.0.0.1";
@@ -232,9 +239,12 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     if (!isLoopback(host) && !flags.has("--public")) {
       fail("INVALID_INPUT", `refusing to listen on ${host}: it is reachable from other machines`, "keep the default 127.0.0.1, or put a TLS reverse proxy in front and pass --public --allow-origin");
     }
+    // Each --project must already be a Chiron project here; it is served by the path given and by its real path.
+    const served: string[] = [];
+    for (const p of projects) served.push(path.resolve(p), (await loadProject(path.resolve(p))).root);
     const token = ensureToken(file);
     const profile = (tools as ToolProfile | undefined) ?? "review";
-    const { server, url, port: bound } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env, public: flags.has("--public") });
+    const { server, url, port: bound } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env, public: flags.has("--public"), projects: served });
     // Record the listener before announcing it, so whoever reads the URL also finds the record (and a failed write is the only line).
     const record: Listener = { url, pid: process.pid, started_at: new Date().toISOString(), tools: profile, public: !isLoopback(host) };
     let listener: string;

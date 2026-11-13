@@ -9,7 +9,7 @@ import { STUDY_TOOLS } from "./tools-study.js";
 
 export type { Annotations, InvokeOpts, Tool } from "./common.js";
 import type { InvokeOpts } from "./common.js";
-import type { Runtime } from "../storage/project.js";
+import { assertServed, type Runtime } from "../storage/project.js";
 
 export const TOOLS: Tool[] = [...PROJECT_TOOLS, ...STUDY_TOOLS, ...ITEM_TOOLS, ...LAB_TOOLS, ...PROGRESS_TOOLS];
 
@@ -23,6 +23,7 @@ export async function invoke(rt: Runtime, name: string, raw: unknown, opts: Invo
   try {
     const parsed = z.object(t.shape).strict().safeParse(raw ?? {});
     if (!parsed.success) throw new ChironError("INVALID_INPUT", parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "));
+    await assertServed(rt, t.name, parsed.data);
     return { ok: true, data: boundProblems(await t.run(rt, parsed.data, opts)) };
   } catch (e) {
     if (e instanceof ChironError) return { ok: false, error: { code: e.code, message: e.message, ...(e.hint ? { hint: e.hint } : {}) } };
