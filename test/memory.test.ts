@@ -222,3 +222,24 @@ describe("implicit credit through prerequisites (FIRe, §9.7)", () => {
     expect(failed.suspect_since).toBe(at(5));
   });
 });
+
+describe("predicted recall and transfer on each trial", () => {
+  it("stamps the recall the model predicted on a counted trial a day or more after the last one", () => {
+    const d = study({ reviews: [...acquire(0), rev(at(3), "recalled"), rev(at(3, 5), "recalled"), rev(at(3, 600), "recalled")] });
+    const trials = trialsOf(d);
+    memoryStates(d, { now: now(4) }, trials);
+    const later = trials.filter((t) => t.day >= "2026-01-08");
+    expect(trials.filter((t) => t.day < "2026-01-08").every((t) => t.r_pred === undefined)).toBe(true);
+    expect(later[0]!.counted).toBe(true);
+    expect(later[0]!.r_pred).toBeGreaterThan(0.5);
+    expect(later[0]!.r_pred).toBeLessThan(1);
+    expect(later.slice(1).every((t) => t.r_pred === undefined)).toBe(true);
+  });
+
+  it("marks a trial on a near or far item, or flagged as a transfer probe", () => {
+    const far = item({ transfer_distance: "far" });
+    const same = item();
+    const d = study({ items: [far, same], reviews: [rev(at(0), "recalled", { item_id: far.id }), rev(at(1), "forgot", { item_id: same.id, transfer_probe: true }), rev(at(2), "recalled", { item_id: same.id })] });
+    expect(trialsOf(d).map((t) => t.transfer)).toEqual([{ distance: "far", probe: false }, { distance: "same", probe: true }, undefined]);
+  });
+});

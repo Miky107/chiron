@@ -71,7 +71,14 @@ export interface Trial {
   elaboration?: "met" | "missed";
   /** Set by memoryStates: this trial was the first try of its study day for the unit. */
   counted?: boolean;
+  /** Set by memoryStates on a counted trial a day or more after the last one: the recall the model predicted. */
+  r_pred?: number;
+  /** A near or far item, or a review flagged as a transfer probe (LEARNING_SCIENCE.md §11). Absent for plain practice. */
+  transfer?: { distance: "same" | "near" | "far"; probe: boolean };
 }
+
+const transferOf = (distance: "same" | "near" | "far" = "same", probe = false): Pick<Trial, "transfer"> =>
+  distance === "same" && !probe ? {} : { transfer: { distance, probe } };
 
 /** FSRS grade of a review (§9.2). Easy only when the learner accepted it on a confident, unaided recall. */
 export function reviewGrade(r: Pick<Review, "outcome" | "assistance" | "hint_rung" | "confidence_pct" | "easy_accepted">): Grade {
@@ -122,6 +129,7 @@ export function trialsOf(d: StudyData): Trial[] {
     const eligible = cited.length === 0 || cited.some((x) => x.first_try);
     const conf = first?.self_assessment?.confidence_pct;
     const item = first?.item_id;
+    const transfer = transferOf(item ? items.get(item)?.transfer_distance : undefined);
     for (const c of comps) {
       const grade = assessmentGrade(a, rung, failed.has(c));
       if (grade === undefined) continue;
@@ -129,7 +137,7 @@ export function trialsOf(d: StudyData): Trial[] {
         unit: c, competency: c, ...base(ts(a.assessed_at), first?.session_id), source: "assessment", id: a.id, activity_id: a.activity_id,
         ...(item ? { item_id: item } : {}), grade, correct: a.outcome === "meets", unaided: rung === 0 && a.assistance === "none", eligible,
         ...(conf !== undefined ? { confidence: conf } : {}), full_problem: (act?.scaffold ?? "full_problem") === "full_problem",
-        ...(a.level_demonstrated ? { level: a.level_demonstrated } : {}),
+        ...(a.level_demonstrated ? { level: a.level_demonstrated } : {}), ...transfer,
       });
     }
   }
@@ -141,6 +149,7 @@ export function trialsOf(d: StudyData): Trial[] {
       competency: r.competency, ...base(t, r.session_id), source: "review" as const, id: r.id, ...(r.activity_id ? { activity_id: r.activity_id } : {}),
       ...(r.item_id ? { item_id: r.item_id } : {}), grade, correct: r.outcome === "recalled" && grade !== AGAIN, unaided: r.hint_rung === 0 && r.assistance === "none",
       ...(r.confidence_pct !== undefined ? { confidence: r.confidence_pct } : {}), ...(r.elaboration ? { elaboration: r.elaboration } : {}), full_problem: (item?.scaffold ?? "full_problem") === "full_problem",
+      ...transferOf(item?.transfer_distance, r.transfer_probe),
     };
     if (item?.schedule === "own") {
       out.push({ ...common, unit: item.id, eligible: true });
@@ -299,10 +308,12 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
     run.trials++;
     const day = run.days.get(tr.day);
     tr.counted = tr.eligible && !day;
+    delete tr.r_pred;
     if (!day) run.days.set(tr.day, { failed: false, boosted: false });
     const today = run.days.get(tr.day)!;
     if (tr.counted) {
       const elapsed = run.lastFirst === undefined ? 0 : Math.max(0, (tr.t - run.lastFirst) / DAY);
+      if (run.core && elapsed >= 1) tr.r_pred = retrievability(m, elapsed, run.core.s);
       run.core = fsrsReview(m, run.core, elapsed, tr.grade);
       run.firsts++;
       if (tr.grade === AGAIN) { today.failed = true; if (run.acquired !== undefined) { run.lapses++; run.lapsed = true; lapse(run, tr.t); } }
