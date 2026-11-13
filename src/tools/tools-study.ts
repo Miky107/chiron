@@ -137,6 +137,7 @@ export const STUDY_TOOLS: Tool[] = [
       accept_easy: z.boolean().optional().describe("The learner judged it easy; honoured only for unaided recall."),
       misconception_tag: z.string().regex(/^[a-z0-9][a-z0-9_.-]{1,60}$/).optional(), no_misconception_reason: z.string().min(1).max(500).optional(),
       transfer_probe: z.boolean().default(false), notes: z.string().max(2000).optional(), artifacts,
+      elaboration: z.enum(["met", "missed"]).optional().describe("For a plan entry with elaborate: true, whether the learner's why/when-it-fails answer covered the key ideas. It does not change the grade."),
     }),
     run: async (rt, a, o) => {
       const c = await ctx(rt, a, o);

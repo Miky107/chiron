@@ -51,10 +51,10 @@ describe("diagnostic placement (§9.8)", () => {
     const dg = act({ competencies: ["c"], role: "diagnostic" });
     const d = study({ competencies: chain, activities: [dg], assessments: [asm(dg, at(0, 10), { outcome: "does_not_meet" })], goals: [goal({ competencies: ["c"] })] });
     const p = plan(d, { now: now(1), horizon: "today" });
-    expect(p.deferred).toContainEqual(expect.objectContaining({ target: "c", deferred_reason: "blocked", reason: expect.stringMatching(/diagnostic was missed/) }));
+    expect(p.deferred).toContainEqual(expect.objectContaining({ target: "c", deferred_reason: "blocked", reason: expect.stringMatching(/diagnostic was not met/) }));
     expect(entries(p).some((e) => e.target === "c")).toBe(false);
     const probe = entries(p).find((e) => e.target === "b" && e.rule !== "prequestion")!;
-    expect(probe.reason).toMatch(/unaided diagnostic first \(c was missed/);
+    expect(probe.reason).toMatch(/unaided diagnostic first \(the diagnostic of c was not met/);
     expect(p.deferred).toContainEqual(expect.objectContaining({ target: "a", reason: "waits for the diagnostic of b" }));
   });
 

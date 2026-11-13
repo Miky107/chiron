@@ -67,6 +67,8 @@ export interface Trial {
   confidence?: number;
   full_problem: boolean;
   level?: Level;
+  /** A planned self-explanation followed this review (§6); it never changes the grade. */
+  elaboration?: "met" | "missed";
   /** Set by memoryStates: this trial was the first try of its study day for the unit. */
   counted?: boolean;
 }
@@ -138,7 +140,7 @@ export function trialsOf(d: StudyData): Trial[] {
     const common = {
       competency: r.competency, ...base(t, r.session_id), source: "review" as const, id: r.id, ...(r.activity_id ? { activity_id: r.activity_id } : {}),
       ...(r.item_id ? { item_id: r.item_id } : {}), grade, correct: r.outcome === "recalled" && grade !== AGAIN, unaided: r.hint_rung === 0 && r.assistance === "none",
-      ...(r.confidence_pct !== undefined ? { confidence: r.confidence_pct } : {}), full_problem: (item?.scaffold ?? "full_problem") === "full_problem",
+      ...(r.confidence_pct !== undefined ? { confidence: r.confidence_pct } : {}), ...(r.elaboration ? { elaboration: r.elaboration } : {}), full_problem: (item?.scaffold ?? "full_problem") === "full_problem",
     };
     if (item?.schedule === "own") {
       out.push({ ...common, unit: item.id, eligible: true });

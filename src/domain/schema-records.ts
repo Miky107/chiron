@@ -241,6 +241,8 @@ export const reviewSchema = z
     easy_accepted: z.boolean().default(false),
     misconception_tag: tag.optional(),
     no_misconception_reason: z.string().min(1).max(500).optional(),
+    /** A planned self-explanation (§6): the answer to "why does this hold, and when would it fail?" against the key ideas. */
+    elaboration: z.enum(["met", "missed"]).optional(),
   })
   .strict();
 export type Review = z.infer<typeof reviewSchema>;

@@ -1,6 +1,7 @@
 import { pendingFollowups } from "./calibration.js";
 import { compsOf, DAY, effective } from "./evidence.js";
 import { coverage, week } from "./forecast.js";
+import { hash32 } from "./fsrs.js";
 import { confusableGroups, interleave } from "./interleave.js";
 import { activeGoals, band, bandTarget, memoryStates, studyDay, trialsOf, type MemoryState, type StudyData, type Trial } from "./memory.js";
 import { CLOSING_MIN, coverageNote, dependents, examWindowCap, NEW_MIN, OPENING_MIN, PART1_MIN, REVIEW_MIN, round1, RULES, startedUnits, WEIGHT, type Block, type Ctx, type Deferred, type DeferReason, type Entry, type Plan, type PlanOpts, type Precomputed } from "./plan-core.js";
@@ -77,7 +78,10 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
     if (s.due_at && Date.parse(s.due_at) <= c.now.getTime() && !leeches.has(s.competency)) {
       const it = s.kind === "item" ? c.items.find((i) => i.id === s.unit) : pickItem(c, s.competency, last?.item_id);
       const r = s.r_now !== undefined ? `${Math.round(s.r_now * 100)}%` : "unknown";
-      list.push({ ...withItem({ rule: "due_review", target: s.competency, reason: `due since ${s.due_at.slice(0, 10)}; estimated recall now ${r}${s.lapsed ? " (lapsed)" : ""}`, evidence: last ? [last.id] : [] }, it, REVIEW_MIN), priority: priority(c, s) });
+      // Self-explanation (§6): a deterministic third of reviews of units not yet durable add one why/when-it-fails prompt.
+      const why = !s.durable && hash32(`${s.unit}:${s.last_first_try_at ?? ""}`) % 3 === 0;
+      const ask = why ? "; after a correct answer ask: why does this hold, and when would it fail? Judge the answer against the item's key ideas and record whether it covered them as the review's elaboration" : "";
+      list.push({ ...withItem({ rule: "due_review", target: s.competency, reason: `due since ${s.due_at.slice(0, 10)}; estimated recall now ${r}${s.lapsed ? " (lapsed)" : ""}${ask}`, evidence: last ? [last.id] : [] }, it, REVIEW_MIN), ...(why ? { elaborate: true as const } : {}), priority: priority(c, s) });
     }
   }
   for (const f of pendingFollowups(c.trials, c.states)) {
@@ -115,7 +119,7 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
     const status = s?.status ?? "not_started";
     if (list.some((e) => e.target === comp && (e.rule === "requeue" || e.rule === "due_review" || e.rule === "hypercorrect" || e.rule === "reteach"))) continue;
     const below = missedDiagnostic(comp) ? untried(comp) : [];
-    if (below.length) { deferred.push({ rule: "new", target: comp, deferred_reason: "blocked", reason: `its diagnostic was missed, so diagnose prerequisite(s) ${below.join(", ")} first` }); continue; }
+    if (below.length) { deferred.push({ rule: "new", target: comp, deferred_reason: "blocked", reason: `its diagnostic was not met, so diagnose prerequisite(s) ${below.join(", ")} first` }); continue; }
     if (waits.has(comp)) { deferred.push({ rule: "new", target: comp, deferred_reason: "blocked", reason: `waits for the diagnostic of ${waits.get(comp)}` }); continue; }
     const mine = c.trials.filter((t) => t.unit === comp);
     if (status === "learning" && c.scope.has(comp) && mine.length === 1 && mine[0]!.day < c.today) {
@@ -141,7 +145,7 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
     const isPrereq = !c.scope.has(comp);
     const prereqs = c.comps[comp]?.prerequisites ?? [];
     const advanced = prereqs.length > 0 && prereqs.every((p) => c.states.get(p)?.durable);
-    const how = probe.has(comp) ? `a short unaided diagnostic first (${probe.get(comp)} was missed on its diagnostic): if it is met, this unit and what lies below it are placed; if not, keep walking down` : advanced ? "its prerequisites are durable, so try a full problem first and study the solution after" : "start with a prequestion, then a worked example and a completion problem";
+    const how = probe.has(comp) ? `a short unaided diagnostic first (the diagnostic of ${probe.get(comp)} was not met): if it is met, this unit and what lies below it are placed; if not, keep walking down` : advanced ? "its prerequisites are durable, so try a full problem first and study the solution after" : "start with a prequestion, then a worked example and a completion problem";
     const it = c.items.find((i) => i.competency === comp && i.kind === "prequestion" && !i.retired);
     // Interleaving (§7.5) needs an item bank: ask for variants while the unit is being acquired, not at review time.
     const bank = c.items.filter((i) => i.competency === comp && i.kind !== "prequestion" && !i.retired).length;

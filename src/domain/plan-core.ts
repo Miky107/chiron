@@ -9,7 +9,7 @@ export type Horizon = "next" | "today" | "week";
 export type DeferReason = "budget" | "band" | "backlog" | "blocked" | "stale";
 
 /** `part: 1` marks the first half of a split new unit (§7.3): the prequestion and a worked example, the rest next study day. */
-export interface Entry { rule: Rule; target: string; item_id?: string; activity_id?: string; prompt_preview?: string; est_min: number; reason: string; evidence: string[]; method_id_step?: boolean; part?: 1 }
+export interface Entry { rule: Rule; target: string; item_id?: string; activity_id?: string; prompt_preview?: string; est_min: number; reason: string; evidence: string[]; method_id_step?: boolean; part?: 1; elaborate?: true }
 /** reason says why it waits; step is what to do when it is taken up. */
 export interface Deferred { rule: Rule; target: string; activity_id?: string; deferred_reason: DeferReason; reason: string; step?: string }
 export interface Block { kind: string; entries: Entry[]; mode?: "interleaved" | "blocked"; note?: string }

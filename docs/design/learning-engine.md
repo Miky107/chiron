@@ -333,7 +333,7 @@ The agent runs the flows, following the skills in §17. The engine provides the 
 | **Prequestion** | New competency, no attempts yet | 2–4 `prequestion` items. Ungraded, with confidence recorded. Revisited after instruction as an `explain_why` item. |
 | **Productive failure** | New *conceptual* competency, learner not frustrated (no 2 failed first tries on any item in this session), `importance != optional` | A 10–20 minute `compare_cases` or open problem with several approaches. Only rung L0–L1 hints are allowed. The skill tells the learner up front that the problem is meant to be hard. Consolidation compares the canonical solution with the learner's attempts. |
 | **Worked example → fade** | Expertise is `novice` | A `worked_example` scaffold, then a paired `problem`. Then `completion`, fading the step the learner has shown on their own. Then `full_problem`. |
-| **Self-explanation** | Sampled: 1 in 3 correct first tries for novice and intermediate learners, never for advanced | A focused `explain_why` prompt ("which line justifies…"), graded against the key ideas. |
+| **Self-explanation** | Planned: a deterministic third of `due_review` entries for units that are not `durable` carry `elaborate: true` (chosen by a hash of the unit and its last first try, so the same plan flags the same entries) | After a correct answer: "why does this hold, and when would it fail?", judged against the item's key ideas. `chiron_review_record` stores the result as `elaboration: "met" \| "missed"`, which reaches the trial and never changes the grade. |
 | **Closing retrieval** | Every session | One unaided retrieval item covering the session's content. `session_end` warns when it is missing. |
 
 ## 7. The planner
