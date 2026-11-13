@@ -1,3 +1,3 @@
-import { runStdio } from "./mcp.js";
+import { runMcp } from "./mcp-http.js";
 
-await runStdio();
+await runMcp(process.argv.slice(2));

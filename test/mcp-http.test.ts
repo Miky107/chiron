@@ -1,0 +1,107 @@
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import type * as http from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { startHttp } from "../src/mcp-http.js";
+import { TOOLS } from "../src/tools/registry.js";
+
+const TOKEN = "t".repeat(43);
+const ORIGIN = "https://study.example.invalid";
+let server: http.Server, url: string;
+const lines: string[] = [];
+
+/** Run bin/chiron with its own config dir; resolves on exit with the one JSON line it printed. */
+function chiron(args: string[], cfg: string): Promise<{ code: number | null; json: any }> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(path.resolve("bin/chiron"), args, { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, CHIRON_CONFIG_DIR: cfg }, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    p.stdout.on("data", (c) => (out += c));
+    const timer = setTimeout(() => { p.kill(); reject(new Error(`timed out: ${args.join(" ")}`)); }, 10000);
+    p.on("close", (code) => { clearTimeout(timer); resolve({ code, json: JSON.parse(out.split("\n")[0]!) }); });
+  });
+}
+const cfgDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "chiron-httpcfg-"));
+const post = (headers: Record<string, string>) =>
+  fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) });
+
+beforeAll(async () => {
+  ({ server, url } = await startHttp({ host: "127.0.0.1", port: 0, token: TOKEN, allowOrigins: [ORIGIN], log: (l) => lines.push(l) }));
+});
+afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+describe("MCP over Streamable HTTP", () => {
+  it("answers the health check without a token", async () => {
+    const r = await fetch(url.replace(/\/mcp$/, "/healthz"));
+    expect(r.status).toBe(200);
+    expect((await r.text()).trim()).toBe("ok");
+  });
+
+  it("answers 401 with a Bearer challenge when the token is missing or wrong", async () => {
+    for (const h of [{} as Record<string, string>, { authorization: "Bearer nope" }, { authorization: `Basic ${TOKEN}` }, { authorization: `Bearer ${TOKEN}x` }]) {
+      const r = await post(h);
+      expect(r.status, JSON.stringify(h)).toBe(401);
+      expect(r.headers.get("www-authenticate")).toBe("Bearer");
+    }
+  });
+
+  it("answers 403 to a foreign Origin even with the token, and serves an allowed one", async () => {
+    expect((await post({ authorization: `Bearer ${TOKEN}`, origin: "https://elsewhere.example.invalid" })).status).toBe(403);
+    expect((await post({ authorization: `Bearer ${TOKEN}`, origin: ORIGIN })).status).toBe(200);
+  });
+
+  it("serves the tools to an MCP client that sends the token, statelessly, and logs the call without the token", async () => {
+    const client = new Client({ name: "test", version: "0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { authorization: `Bearer ${TOKEN}` } } }));
+    expect(client.getServerVersion()?.name).toBe("chiron");
+    expect((await client.listTools()).tools).toHaveLength(TOOLS.length);
+    const r: any = await client.callTool({ name: "chiron_project_status", arguments: {} });
+    expect(r.isError).toBe(true);
+    expect(JSON.parse(r.content[0].text).error.code).toBe("NO_PROJECT");
+    await client.close();
+    expect(lines.some((l) => / 200 POST \/mcp tools\/call chiron_project_status$/.test(l))).toBe(true);
+    expect(lines.join("\n")).not.toContain(TOKEN);
+  });
+});
+
+describe("chiron mcp --http refusals and the token file", () => {
+  it("refuses a non-loopback host without --public", async () => {
+    const r = await chiron(["mcp", "--http", "--host", "0.0.0.0", "--port", "0"], cfgDir());
+    expect(r.code).toBe(1);
+    expect(r.json.error.code).toBe("INVALID_INPUT");
+    expect(r.json.error.message).toContain("0.0.0.0");
+    expect(r.json.error.hint).toContain("--public --allow-origin");
+  });
+
+  it("refuses a token file that group or others can read", async () => {
+    const cfg = cfgDir();
+    fs.writeFileSync(path.join(cfg, "http-token"), "x".repeat(43) + "\n");
+    fs.chmodSync(path.join(cfg, "http-token"), 0o644);
+    const r = await chiron(["mcp", "--http", "--port", "0"], cfg);
+    expect(r.code).toBe(1);
+    expect(r.json.error.code).toBe("INVALID_CONFIG");
+    expect(r.json.error.message).toContain("644");
+  });
+
+  it("creates the token with mode 0600, prints it again, and rotates it", async () => {
+    const cfg = cfgDir();
+    const first = await chiron(["mcp", "token"], cfg);
+    expect(first.code).toBe(0);
+    expect(first.json.data.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(fs.statSync(first.json.data.file).mode & 0o777).toBe(0o600);
+    expect((await chiron(["mcp", "token"], cfg)).json.data.token).toBe(first.json.data.token);
+    const rotated = await chiron(["mcp", "token", "--rotate"], cfg);
+    expect(rotated.json.data.token).not.toBe(first.json.data.token);
+    expect(fs.readFileSync(first.json.data.file, "utf8").trim()).toBe(rotated.json.data.token);
+    expect(fs.statSync(first.json.data.file).mode & 0o777).toBe(0o600);
+  });
+
+  it("rejects HTTP flags without --http", async () => {
+    const r = await chiron(["mcp", "--port", "9"], cfgDir());
+    expect(r.code).toBe(1);
+    expect(r.json.error.code).toBe("INVALID_INPUT");
+  });
+});

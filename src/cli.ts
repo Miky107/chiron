@@ -42,6 +42,9 @@ Usage:
                                                  manage a short Chiron block in AGENTS.md (or --file); --check
                                                  writes nothing and exits 1 if a change is due; --remove restores the file
   chiron mcp                                     serve the tools over MCP on stdio
+  chiron mcp --http [--host 127.0.0.1] [--port 8765] [--allow-origin <o>] [--public]
+                                                 serve MCP over Streamable HTTP; every request needs the bearer token
+  chiron mcp token [--rotate]                    print (or replace) the HTTP bearer token, kept in a 0600 file
 
 Project: --project <path|alias>, otherwise the nearest .chiron/project.yaml above the
 current directory. Chiron never creates a project implicitly and never runs submitted code.
@@ -137,9 +140,8 @@ async function main(argv: string[]) {
 
   if (cmd === "hook") return hook(rest);
   if (cmd === "mcp") {
-    parse(rest, 0, { value: new Set(), bool: new Set() });
-    const { runStdio } = await import("./mcp.js");
-    return runStdio();
+    const { runMcp } = await import("./mcp-http.js");
+    return runMcp(rest);
   }
   if (cmd === "setup") {
     const { flags, pos } = parse(rest, 1, SETUP_FLAGS);

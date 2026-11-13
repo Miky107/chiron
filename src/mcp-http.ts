@@ -1,0 +1,188 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as path from "node:path";
+import { ChironError } from "./core/errors.js";
+import { loadParts, runStdio, serve, type ServerParts } from "./mcp.js";
+import { configDirOf } from "./storage/project.js";
+
+// MCP over Streamable HTTP, stateless: every POST /mcp gets its own server and transport, so nothing is kept
+// between requests and writes take the same per-record locks as stdio. It binds loopback unless told otherwise,
+// and every request needs the bearer token kept in a 0600 file in Chiron's config dir.
+
+type Env = Record<string, string | undefined>;
+
+/** The bearer token file: `$XDG_CONFIG_HOME/chiron/http-token` (or Chiron's config dir), mode 0600. */
+export const tokenPath = (env: Env): string => path.join(configDirOf({ env }), "http-token");
+
+const newToken = () => randomBytes(32).toString("base64url");
+
+/** Write a fresh token with mode 0600; the file is replaced in one rename, never left half-written. */
+export function writeToken(file: string): string {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const token = newToken();
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, token + "\n", { mode: 0o600, flag: "wx" });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, file);
+  return token;
+}
+
+/** Read the token, refusing a file others can read: whoever reads it can act as the learner. */
+export function readToken(file: string): string {
+  let st: fs.Stats;
+  try { st = fs.statSync(file); } catch { throw new ChironError("NOT_FOUND", `no token file at ${file}`, "chiron mcp token creates one"); }
+  if (!st.isFile()) throw new ChironError("INVALID_CONFIG", `${file} is not a regular file`);
+  if (st.mode & 0o077) throw new ChironError("INVALID_CONFIG", `token file ${file} is readable by group or others (mode ${(st.mode & 0o777).toString(8)})`, `chmod 600 ${file}, or chiron mcp token --rotate`);
+  const token = fs.readFileSync(file, "utf8").trim();
+  if (token.length < 32) throw new ChironError("INVALID_CONFIG", `token in ${file} is too short`, "chiron mcp token --rotate");
+  return token;
+}
+
+/** The token, creating the file on first use. */
+export function ensureToken(file: string): string {
+  return fs.existsSync(file) ? readToken(file) : writeToken(file);
+}
+
+export const isLoopback = (host: string) => host === "localhost" || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
+
+export interface HttpOptions {
+  host: string;
+  port: number;
+  token: string;
+  allowOrigins: string[];
+  load?: () => Promise<ServerParts>;
+  env?: Env;
+  /** One line per call; never the token or the arguments. */
+  log?: (line: string) => void;
+}
+
+const MAX_BODY = 4 * 1024 * 1024;
+const digest = (s: string) => createHash("sha256").update(s).digest();
+
+function send(res: http.ServerResponse, status: number, body: string, headers: Record<string, string> = {}) {
+  res.writeHead(status, { "content-type": "text/plain; charset=utf-8", ...headers }).end(body + "\n");
+}
+const rpcError = (res: http.ServerResponse, status: number, code: number, message: string) =>
+  send(res, status, JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: null }), { "content-type": "application/json" });
+
+function readBody(req: http.IncomingMessage): Promise<string | undefined> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_BODY) { resolve(undefined); req.destroy(); } else chunks.push(c);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+/** What a call was, for the log: the JSON-RPC method, and the tool for tools/call. */
+function describeCall(body: unknown): string {
+  const one = (m: any) => (m && typeof m === "object" ? `${m.method ?? "response"}${m.method === "tools/call" && typeof m.params?.name === "string" ? ` ${m.params.name}` : ""}` : "?");
+  return Array.isArray(body) ? body.map(one).join(",") : one(body);
+}
+
+/** Start listening; resolves once bound, with the URL actually served (port 0 picks a free one). */
+export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; url: string }> {
+  const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
+  const parts = (o.load ?? loadParts)();
+  parts.catch(() => undefined); // serve() reports a failed load to each client.
+  const expected = digest(o.token);
+  const log = o.log ?? ((l: string) => void process.stderr.write(l + "\n"));
+  const origins = new Set(o.allowOrigins);
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    let what = `${req.method} ${url.pathname}`;
+    res.on("finish", () => log(`${new Date().toISOString()} ${res.statusCode} ${what}`));
+    try {
+      if (url.pathname === "/healthz" && req.method === "GET") return send(res, 200, "ok");
+      if (url.pathname !== "/mcp") return send(res, 404, "not found");
+      const origin = req.headers.origin;
+      if (origin !== undefined && !origins.has(origin)) return send(res, 403, "origin not allowed");
+      const auth = req.headers.authorization ?? "";
+      const given = /^Bearer (\S+)$/.exec(auth)?.[1];
+      if (!given || !timingSafeEqual(digest(given), expected)) return send(res, 401, "unauthorized", { "www-authenticate": "Bearer" });
+      if (req.method !== "POST") return send(res, 405, "method not allowed", { allow: "POST" });
+      const text = await readBody(req);
+      if (text === undefined) return rpcError(res, 413, -32600, "request too large");
+      let body: unknown;
+      try { body = JSON.parse(text); } catch { return rpcError(res, 400, -32700, "parse error"); }
+      what = `POST /mcp ${describeCall(body)}`;
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      const mcp = await serve(transport, () => parts, o.env ?? process.env);
+      res.on("close", () => { void transport.close(); void mcp.close(); });
+      await transport.handleRequest(req, res, body);
+    } catch (e) {
+      if (!res.headersSent) rpcError(res, 500, -32603, e instanceof Error ? e.message : String(e));
+    }
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(o.port, o.host, () => { server.off("error", reject); resolve(); });
+  });
+  const addr = server.address();
+  const port = addr && typeof addr === "object" ? addr.port : o.port;
+  const host = o.host.includes(":") ? `[${o.host}]` : o.host;
+  return { server, url: `http://${host}:${port}/mcp` };
+}
+
+/** `chiron mcp [token [--rotate]] [--http [--host h] [--port n] [--allow-origin o] [--public]]`. Results are one JSON line. */
+export async function runMcp(argv: string[], env: Env = process.env): Promise<void> {
+  const say = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\n");
+  const fail = (code: string, message: string, hint?: string): never => {
+    say({ ok: false, error: { code, message, ...(hint ? { hint } : {}) } });
+    process.exit(1);
+  };
+  const VALUE = new Set(["--host", "--port", "--allow-origin"]);
+  const BOOL = new Set(["--http", "--public", "--rotate"]);
+  const flags = new Map<string, string>();
+  const origins: string[] = [];
+  const pos: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (BOOL.has(a)) flags.set(a, "true");
+    else if (VALUE.has(a)) {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("--")) fail("INVALID_INPUT", `${a} needs a value`);
+      if (a === "--allow-origin") origins.push(...v!.split(",").map((s) => s.trim()).filter(Boolean));
+      else if (flags.has(a)) fail("INVALID_INPUT", `${a} given twice`);
+      else flags.set(a, v!);
+    } else if (a.startsWith("-")) fail("INVALID_INPUT", `unknown flag ${a}`, `flags: ${[...VALUE, ...BOOL].join(", ")}`);
+    else pos.push(a);
+  }
+  const file = tokenPath(env);
+  try {
+    if (pos[0] === "token") {
+      if (pos.length > 1 || [...flags.keys()].some((f) => f !== "--rotate") || origins.length) fail("INVALID_INPUT", "chiron mcp token takes only --rotate");
+      const token = flags.has("--rotate") ? writeToken(file) : ensureToken(file);
+      say({ ok: true, data: { token, file, rotated: flags.has("--rotate") } });
+      return;
+    }
+    if (pos.length) fail("INVALID_INPUT", `unexpected argument ${pos[0]}`, "chiron mcp [token [--rotate]] [--http ...]");
+    if (flags.has("--rotate")) fail("INVALID_INPUT", "--rotate goes with chiron mcp token");
+    if (!flags.has("--http")) {
+      if (flags.size || origins.length) fail("INVALID_INPUT", "--host, --port, --allow-origin and --public need --http");
+      return runStdio();
+    }
+    const host = flags.get("--host") ?? "127.0.0.1";
+    const portText = flags.get("--port") ?? "8765";
+    const port = Number(portText);
+    if (!/^\d+$/.test(portText) || port > 65535) fail("INVALID_INPUT", `--port must be 0-65535, got ${portText}`);
+    if (!isLoopback(host) && !flags.has("--public")) {
+      fail("INVALID_INPUT", `refusing to listen on ${host}: it is reachable from other machines`, "keep the default 127.0.0.1, or put a TLS reverse proxy in front and pass --public --allow-origin");
+    }
+    const token = ensureToken(file);
+    const { server, url } = await startHttp({ host, port, token, allowOrigins: origins, env });
+    say({ ok: true, data: { url, health: url.replace(/\/mcp$/, "/healthz"), token_file: file, public: !isLoopback(host), allow_origins: origins } });
+    const stop = () => server.close(() => process.exit(0));
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
+  } catch (e) {
+    if (e instanceof ChironError) fail(e.code, e.message, e.hint);
+    fail("IO_ERROR", e instanceof Error ? e.message : String(e));
+  }
+}

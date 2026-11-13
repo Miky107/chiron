@@ -83,6 +83,8 @@ Customize → Plugins → Add marketplace, then enter `miguelcsx/chiron`.
 
 Build with `pnpm install && pnpm build`, then run `bin/chiron mcp` (or `node server/main.js`) as a stdio MCP server; `bin/chiron` checks for Node 22 and prints one line on stderr when it cannot start. Every call needs `project_root` or a registered alias.
 
+To reach the same tools from another device, `chiron mcp --http` serves MCP over Streamable HTTP on `127.0.0.1:8765`. It is stateless, answers `GET /healthz` without auth, and needs `Authorization: Bearer <token>` on every `POST /mcp`. The token lives in `$XDG_CONFIG_HOME/chiron/http-token` (Chiron's config directory), mode 0600; `chiron mcp token` prints it and `--rotate` replaces it, and the server refuses a token file that others can read. A request with an `Origin` header not listed in `--allow-origin` gets 403. Any host other than loopback needs `--public`: put a TLS reverse proxy in front and pass `--public --allow-origin`. The server never runs git, and its writes take the same locks as stdio.
+
 ## What's inside
 
 | Component | What it is |
