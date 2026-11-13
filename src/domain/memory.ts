@@ -409,7 +409,7 @@ export function statesAt(states: ReadonlyMap<string, MemoryState>, now: Date, mo
 export type BandState = "low" | "in_band" | "high" | "unknown";
 export interface Band { first_try_success: number | null; n: number; target: number; state: BandState }
 /** Lower bound of the Wilson score interval (z = 1, about 84% one-sided) for `k` successes in `n`. */
-const wilsonLow = (k: number, n: number, z = 1): number => {
+export const wilsonLow = (k: number, n: number, z = 1): number => {
   const p = k / n, z2 = z * z;
   return (p + z2 / (2 * n) - z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / (1 + z2 / n);
 };
