@@ -15,8 +15,10 @@ type Env = Record<string, string | undefined>;
 type Where = Pick<Runtime, "env" | "configDir">;
 /** The bearer token file: `$XDG_CONFIG_HOME/chiron/http-token` (or Chiron's config dir), mode 0600. */
 export const tokenPath = (rt: Where): string => path.join(configDirOf(rt), "http-token");
-/** Written while `chiron mcp --http` listens, so doctor can report it; holds no secret. */
-export const listenerPath = (rt: Where): string => path.join(configDirOf(rt), "http-listener.json");
+/** Written while `chiron mcp --http` listens on `port`, so doctor can report it; one per port, so listeners never clobber each other. Holds no secret. */
+export const listenerPath = (rt: Where, port: number): string => path.join(configDirOf(rt), `http-listener-${port}.json`);
+/** Listener records in the config dir; `http-listener.json` is the single record older versions wrote. */
+export const LISTENER_FILE = /^http-listener(-\d+)?\.json$/;
 export interface Listener { url: string; pid: number; started_at: string; tools: ToolProfile; public: boolean }
 
 const newToken = () => randomBytes(32).toString("base64url");
@@ -218,7 +220,7 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     const profile = (tools as ToolProfile | undefined) ?? "review";
     const { server, url } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env, public: flags.has("--public") });
     // Record the listener before announcing it, so whoever reads the URL also finds the record (and a failed write is the only line).
-    const listener = listenerPath({ env });
+    const listener = listenerPath({ env }, Number(new URL(url).port));
     const record: Listener = { url, pid: process.pid, started_at: new Date().toISOString(), tools: profile, public: !isLoopback(host) };
     try { fs.writeFileSync(listener, JSON.stringify(record) + "\n", { mode: 0o600 }); } catch (e) { server.close(); throw e; }
     process.on("exit", () => { try { fs.unlinkSync(listener); } catch { /* already gone */ } });

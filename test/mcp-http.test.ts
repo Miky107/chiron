@@ -249,20 +249,49 @@ describe("doctor on the HTTP transport", () => {
     expect(c.http_token.hint).toContain("--rotate");
   });
 
+  const listen = (cfg: string, extra: string[] = []) => {
+    const p = spawn(path.resolve("bin/chiron"), ["mcp", "--http", "--port", "0", ...extra], { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, CHIRON_CONFIG_DIR: cfg }, stdio: ["ignore", "pipe", "pipe"] });
+    const started: Promise<any> = new Promise((resolve) => { let out = ""; p.stdout.on("data", (c) => { out += c; if (out.includes("\n")) resolve(JSON.parse(out.split("\n")[0]!)); }); });
+    const stop = () => new Promise((resolve) => { p.on("close", resolve); p.kill("SIGTERM"); });
+    return { started, stop };
+  };
+  const recordOf = (u: string) => `http-listener-${new URL(u).port}.json`;
+
   it("reports a running listener with its URL and profile, and a stale listener file once it is gone", async () => {
     const cfg = cfgDir();
-    const p = spawn(path.resolve("bin/chiron"), ["mcp", "--http", "--port", "0"], { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, CHIRON_CONFIG_DIR: cfg }, stdio: ["ignore", "pipe", "pipe"] });
-    const started: any = await new Promise((resolve) => { let out = ""; p.stdout.on("data", (c) => { out += c; if (out.includes("\n")) resolve(JSON.parse(out.split("\n")[0]!)); }); });
+    const one = listen(cfg);
+    const started = await one.started;
+    expect(fs.existsSync(path.join(cfg, recordOf(started.data.url)))).toBe(true);
     let c = await checksOf(cfg);
     expect(c.http_listener.status).toBe("pass");
     expect(c.http_listener.detail).toContain(started.data.url);
     expect(c.http_listener.detail).toContain("review tools, loopback only");
     expect(c.http_listener.detail).toContain("awake");
-    await new Promise((resolve) => { p.on("close", resolve); p.kill("SIGTERM"); });
-    expect(fs.existsSync(path.join(cfg, "http-listener.json"))).toBe(false);
-    fs.writeFileSync(path.join(cfg, "http-listener.json"), JSON.stringify({ url: "http://127.0.0.1:1/mcp", pid: 2 ** 22 + 7, started_at: "2026-01-01T00:00:00.000Z", tools: "review", public: false }));
+    await one.stop();
+    expect(fs.readdirSync(cfg).filter((n) => n.startsWith("http-listener"))).toEqual([]);
+    fs.writeFileSync(path.join(cfg, "http-listener-1.json"), JSON.stringify({ url: "http://127.0.0.1:1/mcp", pid: 2 ** 22 + 7, started_at: "2026-01-01T00:00:00.000Z", tools: "review", public: false }));
     c = await checksOf(cfg);
     expect(c.http_listener.status).toBe("warn");
-    expect(c.http_listener.hint).toContain("http-listener.json");
+    expect(c.http_listener.hint).toContain("http-listener-1.json");
+  });
+
+  it("keeps one record per port, so two listeners are both listed and stopping one leaves the other", async () => {
+    const cfg = cfgDir();
+    const a = listen(cfg);
+    const b = listen(cfg, ["--tools", "all"]);
+    const [sa, sb] = await Promise.all([a.started, b.started]);
+    expect(sa.data.url).not.toBe(sb.data.url);
+    let c = await checksOf(cfg);
+    expect(c.http_listener.status).toBe("pass");
+    expect(c.http_listener.detail).toContain(sa.data.url);
+    expect(c.http_listener.detail).toContain(sb.data.url);
+    expect(c.http_listener.detail).toContain("all tools");
+    await a.stop();
+    expect(fs.existsSync(path.join(cfg, recordOf(sa.data.url)))).toBe(false);
+    c = await checksOf(cfg);
+    expect(c.http_listener.status).toBe("pass");
+    expect(c.http_listener.detail).not.toContain(sa.data.url);
+    expect(c.http_listener.detail).toContain(sb.data.url);
+    await b.stop();
   });
 });

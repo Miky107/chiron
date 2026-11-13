@@ -4,7 +4,7 @@ import { ChironError } from "./core/errors.js";
 import { CHIRON_DIR, VERSION } from "./core/version.js";
 import { INDEX_REL, inspectIndex } from "./storage/index-cache.js";
 import { configDirOf, readRegistry, resolveProject, type Project, type Runtime } from "./storage/project.js";
-import { listenerPath, tokenPath, type Listener } from "./mcp-http.js";
+import { LISTENER_FILE, tokenPath, type Listener } from "./mcp-http.js";
 import { logPath } from "./server-log.js";
 import { TOOLS } from "./tools/registry.js";
 
@@ -72,16 +72,29 @@ async function httpChecks(rt: Runtime): Promise<Check[]> {
     : st.mode & 0o077
       ? { name: "http_token", status: "fail", detail: `${file} has mode ${mode}: group or others can read the token`, hint: `chmod 600 ${file}, then chiron mcp token --rotate, since it may have been read` }
       : { name: "http_token", status: "pass", detail: `${file} has mode ${mode}` };
-  const text = await fsp.readFile(listenerPath(rt), "utf8").catch(() => "");
-  if (!text) return [token, { name: "http_listener", status: "pass", detail: "no HTTP listener running (chiron mcp --http starts one)" }];
-  let l: Listener;
-  try { l = JSON.parse(text) as Listener; } catch { return [token, { name: "http_listener", status: "warn", detail: `${listenerPath(rt)} is unreadable`, hint: "delete it; chiron mcp --http writes it again" }]; }
-  let alive = false;
-  try { process.kill(l.pid, 0); alive = true; } catch (e) { alive = (e as NodeJS.ErrnoException).code === "EPERM"; }
-  const listener: Check = alive
-    ? { name: "http_listener", status: "pass", detail: `${l.url} (pid ${l.pid}, ${l.tools} tools${l.public ? ", public" : ", loopback only"}, since ${l.started_at}); clients reach it only while this machine is awake` }
-    : { name: "http_listener", status: "warn", detail: `listener file names pid ${l.pid}, which is not running`, hint: `restart chiron mcp --http, or delete ${listenerPath(rt)}` };
-  return [token, listener];
+  return [token, await listenerCheck(configDirOf(rt))];
+}
+
+/** Every listener record (one per port): live ones are listed, stale or unreadable ones are a warning naming the file. */
+async function listenerCheck(dir: string): Promise<Check> {
+  const names = (await fsp.readdir(dir).catch(() => [] as string[])).filter((n) => LISTENER_FILE.test(n)).sort();
+  const live: string[] = [];
+  const stale: { file: string; why: string }[] = [];
+  for (const name of names) {
+    const file = path.join(dir, name);
+    const text = await fsp.readFile(file, "utf8").catch(() => undefined);
+    if (text === undefined) continue; // removed by its listener while we looked
+    let l: Listener;
+    try { l = JSON.parse(text) as Listener; } catch { stale.push({ file, why: `${file} is unreadable` }); continue; }
+    let alive = false;
+    try { process.kill(l.pid, 0); alive = true; } catch (e) { alive = (e as NodeJS.ErrnoException).code === "EPERM"; }
+    if (alive) live.push(`${l.url} (pid ${l.pid}, ${l.tools} tools${l.public ? ", public" : ", loopback only"}, since ${l.started_at})`);
+    else stale.push({ file, why: `${file} names pid ${l.pid}, which is not running` });
+  }
+  const running = live.length ? `${live.join("; ")}; clients reach ${live.length > 1 ? "them" : "it"} only while this machine is awake` : "no HTTP listener running (chiron mcp --http starts one)";
+  return stale.length
+    ? { name: "http_listener", status: "warn", detail: `${running}; ${stale.map((x) => x.why).join("; ")}`, hint: `delete ${stale.map((x) => x.file).join(", ")}, or restart chiron mcp --http` }
+    : { name: "http_listener", status: "pass", detail: running };
 }
 
 async function registryCheck(rt: Runtime): Promise<Check> {
