@@ -47,12 +47,13 @@ export const LAB_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_evidence_add", title: "Attach a PDF, photo or other evidence", annotations: append,
-    description: "Use when the learner's work is a PDF, a photo of handwriting, a notebook or audio. Pins the file by hash, counts PDF pages, rejects a fake PDF, and stores your transcription with its fidelity and unreadable regions. Transcribe before assessing; never guess at illegible marks.",
+    description: "Use when the learner's work is a PDF, a photo of handwriting, a notebook or audio. Pins the file by hash, counts PDF pages, rejects a fake PDF, and stores your transcription with its fidelity and unreadable regions. Adding the same file again returns the existing record. Transcribe before assessing; never guess at illegible marks.",
     shape: withSel({
       path: z.string().min(1).max(1024), kind: z.enum(EVIDENCE_KINDS).optional(), attempt_id: recordId.optional(), activity_id: recordId.optional(),
       allow_external: z.boolean().optional().describe("Permit a file outside the project, only with the user's permission."),
       preserve: z.boolean().optional().describe("Keep a read-only copy under .chiron/snapshots."),
       accept_unverified: z.boolean().optional().describe("Store a file that failed validation (e.g. a broken PDF), with a warning."),
+      allow_large: z.boolean().optional().describe("Accept a file over 50 MB (a scanned book, a long recording); 1 GB is the hard limit."),
       transcription_text: z.string().min(1).max(20_000).optional(), transcription_by: z.enum(["agent", "learner", "tool"]).optional(),
       transcription_fidelity: z.enum(["verbatim", "partial", "summary"]).optional(),
       unreadable_regions: z.array(z.string().min(1).max(300)).max(50).optional().describe("e.g. \"page 2, lines 4-6\"."),

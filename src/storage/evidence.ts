@@ -16,6 +16,7 @@ export interface EvidenceInput {
   allow_external?: boolean | undefined;
   preserve?: boolean | undefined;
   accept_unverified?: boolean | undefined;
+  allow_large?: boolean | undefined;
   transcription_text?: string | undefined;
   transcription_by?: "agent" | "learner" | "tool" | undefined;
   transcription_fidelity?: "verbatim" | "partial" | "summary" | undefined;
@@ -38,7 +39,7 @@ function kindOf(mime: string | undefined, p: string): EvidenceKind {
  * not be read (LEARNING_SCIENCE.md §14: an assessment is only as good as what was actually read).
  */
 export async function addEvidence(ctx: Ctx, i: EvidenceInput) {
-  const st = await loadState(ctx, ["activity", "attempt"]);
+  const st = await loadState(ctx, ["activity", "attempt", "evidence"]);
   let activityId = i.activity_id;
   if (i.attempt_id) {
     const at = st.attempts.find((a) => a.id === i.attempt_id);
@@ -58,7 +59,13 @@ export async function addEvidence(ctx: Ctx, i: EvidenceInput) {
   }
 
   const info: { pages?: number } = {};
-  const artifact = await captureArtifact(ctx.rt, ctx.project, { path: i.path, allow_external: i.allow_external, preserve: i.preserve, accept_unverified: i.accept_unverified }, info);
+  const artifact = await captureArtifact(ctx.rt, ctx.project, { path: i.path, allow_external: i.allow_external, preserve: i.preserve, accept_unverified: i.accept_unverified, allow_large: i.allow_large }, info);
+  const same = st.evidences.filter((e) => e.artifact.sha256 === artifact.sha256);
+  const dup = same.find((e) => (!i.attempt_id || e.attempt_id === i.attempt_id) && (!activityId || e.activity_id === activityId)
+    && (!i.transcription_text || e.transcription?.text === i.transcription_text));
+  if (dup) {
+    return { ...view(dup), existing: true, warnings: [`this file is already recorded as evidence ${dup.id} (${dup.artifact.path}); returned that record instead of adding a second one`] };
+  }
   const detected = kindOf(artifact.mime_type, artifact.path);
   const warnings = [...artifact.warnings];
   if (i.kind && i.kind !== detected && detected !== "other") warnings.push(`kind ${i.kind} given, but the file looks like ${detected}`);
@@ -67,6 +74,7 @@ export async function addEvidence(ctx: Ctx, i: EvidenceInput) {
     warnings.push("no transcription: before assessing, read the file and record what was legible (an unread file is inconclusive, never a fail)");
   }
   if (kind === "pdf" && info.pages === undefined && !artifact.warnings.some((w) => w.startsWith("not a valid PDF"))) warnings.push("page count unknown (compressed page tree): check every page was read");
+  if (same.length) warnings.push(`same file as evidence ${same.map((e) => e.id).join(", ")}: this record adds the new link or transcription`);
   if (!i.attempt_id && !activityId) warnings.push("not linked to an attempt or activity: it will not count as evidence for any competency");
 
   const rec: Evidence = {
@@ -77,5 +85,9 @@ export async function addEvidence(ctx: Ctx, i: EvidenceInput) {
     ...(i.note ? { note: i.note } : {}), created_at: iso(ctx.rt.clock.now()),
   };
   const saved = await persist(ctx, "evidence", rec);
-  return { evidence_id: saved.id, kind: saved.kind, artifact: saved.artifact, ...(saved.pages !== undefined ? { pages: saved.pages } : {}), ...(saved.activity_id ? { activity_id: saved.activity_id } : {}), ...(saved.transcription ? { transcription: saved.transcription } : {}), warnings };
+  return { ...view(saved), warnings };
+}
+
+function view(e: Evidence) {
+  return { evidence_id: e.id, kind: e.kind, artifact: e.artifact, ...(e.pages !== undefined ? { pages: e.pages } : {}), ...(e.activity_id ? { activity_id: e.activity_id } : {}), ...(e.transcription ? { transcription: e.transcription } : {}) };
 }
