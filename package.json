@@ -22,6 +22,7 @@
     "test:unit": "vitest run --exclude test/packaging.test.ts --exclude test/mcp.test.ts",
     "skills": "node scripts/embed-skills.mjs",
     "release": "node scripts/release.mjs",
+    "release:marketplace": "node scripts/publish-marketplace.mjs",
     "smoke": "node scripts/smoke.mjs",
     "check:loc": "node scripts/check-loc.mjs",
     "check:release": "node scripts/check-release.mjs",

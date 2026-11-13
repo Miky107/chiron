@@ -35,6 +35,8 @@ Node 22 or newer and pnpm are required.
 
 Bump the version in `package.json`, `plugin.json` and `.claude-plugin/plugin.json`, then push the tag `v<version>`. The `marketplace` workflow checks that the tag equals the version, runs `pnpm check`, and force-pushes `build/marketplace` to the `marketplace` branch, which is what the root `.claude-plugin/marketplace.json` installs from.
 
+To publish from a clean checkout without a tag, run `pnpm release:marketplace` (`--dry-run` to only build and compare). It rebuilds and smoke-tests `build/marketplace`, then force-updates `marketplace` with one orphan commit whose tree depends only on the source commit; when the remote branch already holds that tree it publishes nothing. The plugin starts its server through `bin/chiron mcp`, whose bytes stay the same across releases. In this checkout, `.mcp.json` runs `./bin/chiron mcp` against the last `pnpm build`.
+
 ## Layout
 
 - `src/`: domain rules, storage, tools registry, MCP server, CLI.
