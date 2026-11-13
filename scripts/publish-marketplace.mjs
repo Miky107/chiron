@@ -12,7 +12,7 @@ const args = process.argv.slice(2);
 const dry = args.includes("--dry-run");
 const remote = args.includes("--remote") ? args[args.indexOf("--remote") + 1] : "origin";
 const BRANCH = "marketplace";
-const git = (a, env) => execFileSync("git", a, { cwd: root, env: { ...process.env, ...env }, encoding: "utf8" }).trim();
+const git = (a, env) => execFileSync("git", a, { cwd: root, env: { ...process.env, ...env }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const die = (m) => { console.error(`release:marketplace: ${m}`); process.exit(1); };
 
 if (git(["status", "--porcelain"])) die("the working tree has uncommitted changes; commit or stash them so the branch matches a commit");
