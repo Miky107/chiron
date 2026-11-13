@@ -20,7 +20,10 @@ export interface Window {
   sessions: number;
   minutes: number;
   planned_minutes: number;
-  /** Planned study days on which the learner practised at least once. Null when no goal names study days. */
+  /** The days adherence is measured against: a goal's `study_days`, else the weekdays practised in at least
+   *  2 of the 4 weeks before the window. Null when no goal names them and there are under 2 weeks of history. */
+  study_days: { days: string[]; source: "goal" | "inferred" } | null;
+  /** Study days on which the learner practised at least once. Null when `study_days` is null. */
   study_day_adherence: Ratio | null;
   /** First tries after a gap of at least a day that were recalled or met the goal. */
   first_try_retention: Ratio;
@@ -40,6 +43,24 @@ const WEEKDAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 function statesAt(d: StudyData, trials: Trial[], t: number): Map<string, MemoryState> {
   // memoryStates sets `counted` on the trials it replays; replay copies so the caller's trials stay intact.
   return memoryStates(d, { now: new Date(t) }, trials.filter((x) => x.t <= t).map((x) => ({ ...x })));
+}
+
+const byWeekday = (days: Iterable<string>) => [...new Set(days)].sort((a, b) => WEEKDAY.indexOf(a as never) - WEEKDAY.indexOf(b as never));
+function goalDays(goals: ReturnType<typeof activeGoals>): Window["study_days"] {
+  const days = goals.flatMap((g) => g.study_days ?? []);
+  return days.length ? { days: byWeekday(days), source: "goal" } : null;
+}
+/** The learner's own habit: weekdays practised in at least 2 of the 4 weeks before `from`, given 2+ weeks of history. */
+function inferredDays(trials: Trial[], from: number): Window["study_days"] {
+  const past = trials.filter((t) => t.t <= from && t.t > from - 28 * DAY);
+  if (!past.length || from - Math.min(...trials.map((t) => t.t)) < 14 * DAY) return null;
+  const weeks = new Map<string, Set<number>>();
+  for (const t of past) {
+    const wd = WEEKDAY[new Date(t.t).getUTCDay()]!;
+    weeks.set(wd, (weeks.get(wd) ?? new Set()).add(Math.floor((from - t.t) / (7 * DAY))));
+  }
+  const days = [...weeks].filter(([, w]) => w.size >= 2).map(([wd]) => wd);
+  return days.length ? { days: byWeekday(days), source: "inferred" } : null;
 }
 
 function windowOf(d: StudyData, trials: Trial[], from: number, to: number): Window {
@@ -63,7 +84,8 @@ function windowOf(d: StudyData, trials: Trial[], from: number, to: number): Wind
   }
 
   const goals = activeGoals(d.goals);
-  const planned = new Set(goals.flatMap((g) => g.study_days ?? []));
+  const studyDays = goalDays(goals) ?? inferredDays(trials, from);
+  const planned = new Set(studyDays?.days ?? []);
   let adherence: Ratio | null = null;
   if (planned.size) {
     const practised = new Set(trials.filter((t) => inW(t.t)).map((t) => t.day));
@@ -86,6 +108,7 @@ function windowOf(d: StudyData, trials: Trial[], from: number, to: number): Wind
     sessions: sessions.length,
     minutes: Math.round(ended.reduce((s, e) => s + e.minutes, 0)),
     planned_minutes: sessions.reduce((s, x) => s + (x.planned_min ?? 0), 0),
+    study_days: studyDays,
     study_day_adherence: adherence,
     first_try_retention: ratio(gapped.filter((t) => t.correct).length, gapped.length),
     newly_retained: reached(RANK.retained), newly_durable: reached(RANK.durable),
@@ -96,12 +119,12 @@ function windowOf(d: StudyData, trials: Trial[], from: number, to: number): Wind
   };
 }
 
-const signed = (x: number) => (x > 0 ? `+${x}` : `${x}`);
+const versus = (x: number) => (x === 0 ? "same as last week" : `${x > 0 ? "+" : ""}${x} vs last week`);
 
 /** One factual sentence comparing the latest window with the one before. */
 function deltaSentence(cur: Window, prev: Window | undefined, label: string): string {
   const parts: string[] = [];
-  const delta = (a: number, b: number | undefined) => (b === undefined ? "" : ` (${signed(a - b)})`);
+  const delta = (a: number, b: number | undefined) => (b === undefined ? "" : ` (${versus(a - b)})`);
   parts.push(`${cur.newly_retained.length} competenc${cur.newly_retained.length === 1 ? "y" : "ies"} retained${delta(cur.newly_retained.length, prev?.newly_retained.length)}`);
   if (cur.lapsed.length) parts.push(`${cur.lapsed.length} lapsed (${cur.lapsed.join(", ")})`);
   if (cur.first_try_retention.n) parts.push(`first-try retention ${cur.first_try_retention.text}`);

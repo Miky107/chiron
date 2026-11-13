@@ -87,10 +87,11 @@ export async function startSession(ctx: Ctx, i: { goal_id?: string | undefined; 
     await persist(ctx, "session_end", end);
     closed = s.id;
   }
-  const rec: Session = { schema: SCHEMAS.session, ...base(ctx, PREFIX.session), ...(i.goal_id ? { goal_id: i.goal_id } : {}), ...(i.host ? { host: i.host } : {}), started_at: iso(now), ...(i.planned_min ? { planned_min: i.planned_min } : {}) };
-  const session = await persist(ctx, "session", rec);
-  const after = { ...d, sessions: [...(d.sessions ?? []), session] };
-  return { session, resumed: false, ...(closed ? { closed_inferred: closed } : {}), plan: plan(after, { now, horizon: "today", goal_id: i.goal_id, budget_min: i.planned_min, session_id: session.id }) };
+  const rec: Session = { schema: SCHEMAS.session, ...base(ctx, PREFIX.session), ...(i.goal_id ? { goal_id: i.goal_id } : {}), ...(i.host ? { host: i.host } : {}), started_at: iso(now) };
+  // The plan's budget is what this session is planned to take, so the timeline can set minutes against it.
+  const p = plan({ ...d, sessions: [...(d.sessions ?? []), rec] }, { now, horizon: "today", goal_id: i.goal_id, budget_min: i.planned_min, session_id: rec.id });
+  const session = await persist(ctx, "session", { ...rec, planned_min: i.planned_min || p.budget_min });
+  return { session, resumed: false, ...(closed ? { closed_inferred: closed } : {}), plan: p };
 }
 
 export interface SessionEndInput { session_id: string; end_reason: SessionEnd["end_reason"]; next_intention_when?: string | undefined; next_intention_where?: string | undefined; learner_share?: number | undefined; note?: string | undefined }

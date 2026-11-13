@@ -808,8 +808,9 @@ The `ladder` generator encodes this through `scaffold` and `follows`.
 
 **What it contains:**
 
-- Sessions and minutes, with planned minutes for comparison.
-- Adherence: reviews done on or before their due day, divided by reviews that were due on study days.
+- Sessions and minutes, with planned minutes for comparison. A session started without `planned_min` records the plan's budget for that day (the goal's `daily_budget_min`, else 20).
+- Study days: the goal's `study_days` when set (`source: "goal"`). Otherwise they are inferred from the learner's own habit: the weekdays practised in at least 2 of the 4 weeks before the window (`source: "inferred"`). With under 2 weeks of history there is nothing to infer from, and both study days and adherence are null.
+- Adherence: study days in the window on which the learner practised at least once, as `k` of `n`.
 - First-try retention at delays of 1 day or more, with the sample size.
 - Units newly `retained`, `durable` or `mastered` in the window.
 - Units that `lapsed`.
@@ -827,7 +828,9 @@ The `ladder` generator encodes this through `scaffold` and `follows`.
 
 **Deltas are stated as facts.** For example:
 
-> Since last week: 3 competencies retained (+2), 1 lapsed (integration-by-parts), adherence 9/12.
+> Last 7 days: 3 competencies retained (+2 vs last week), 1 lapsed (integration-by-parts), study days kept 2/3, 2 sessions, 40 min (same as last week).
+
+A change of zero reads "same as last week", never a bare "(0)".
 
 ### 14.2 Implementation intentions
 
