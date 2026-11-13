@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { isSemver } from "./release-version.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const rd = (p) => JSON.parse(readFileSync(join(root, p), "utf8"));
@@ -12,6 +13,10 @@ const versions = {
   "plugin.json": rd("plugin.json").version,
   ".claude-plugin/plugin.json": rd(".claude-plugin/plugin.json").version,
 };
+if (!isSemver(pkg.version)) {
+  console.error(`package.json version ${pkg.version} is not a semantic version (MAJOR.MINOR.PATCH)`);
+  process.exit(1);
+}
 const bad = Object.entries(versions).filter(([, v]) => v !== pkg.version);
 if (bad.length) {
   console.error(`version mismatch (package.json=${pkg.version}): ${bad.map(([f, v]) => `${f}=${v}`).join(", ")}`);

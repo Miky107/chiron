@@ -1,11 +1,12 @@
 // Rebuilds build/marketplace from a clean checkout and force-updates the `marketplace` branch with it, as one
-// orphan commit. The tree is a pure function of the source commit, so running it twice publishes nothing new.
+// orphan commit. The tree is a pure function of the source commit, so running it twice publishes nothing new, and a
+// tree that differs from the published one must carry a higher version (scripts/release-version.mjs).
 // Usage: pnpm release:marketplace [--dry-run] [--force] [--remote <name>]
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { publishedVersion, treeOf, versionVerdict } from "./release-version.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -22,16 +23,7 @@ const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 
 for (const s of ["release.mjs", "smoke.mjs"]) execFileSync(process.execPath, [join(root, "scripts", s)], { cwd: root, stdio: "inherit" });
 
-// Stage build/marketplace into a private index so the checkout's own index and ignore rules are untouched.
-const tmp = mkdtempSync(join(tmpdir(), "chiron-publish-"));
-let tree;
-try {
-  const env = { GIT_INDEX_FILE: join(tmp, "index") };
-  git(["--work-tree", join(root, "build", BRANCH), "add", "--all", "--force", "."], env);
-  tree = git(["write-tree"], env);
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
-}
+const tree = treeOf(git, join(root, "build", BRANCH));
 
 let remoteTree = "";
 try {
@@ -40,6 +32,9 @@ try {
 } catch {
   // No published branch yet.
 }
+// Hosts update only when the version changes, so changed code needs a higher version; --force does not bypass this.
+const why = versionVerdict({ version, published: remoteTree ? publishedVersion(git, `refs/remotes/${remote}/${BRANCH}`) : undefined, sameTree: remoteTree === tree });
+if (why) die(why);
 if (remoteTree === tree && !force) {
   console.log(`${remote}/${BRANCH} already holds this build (tree ${tree.slice(0, 12)}); nothing to publish`);
   process.exit(0);

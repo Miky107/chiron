@@ -36,6 +36,8 @@ jobs:
           node -e 'const m=JSON.parse(require("fs").readFileSync("plugins/chiron/plugin.json","utf8")); const i=m.extensions?.["com.openai"]?.interface; if(!i?.composerIcon||!i?.logo) throw new Error("Codex icons are missing")'
           test ! -e plugins/chiron/skills/_shared
           node plugins/chiron/server/main.js </dev/null
+      - name: Refuse changed code under the published version
+        run: node scripts/release-version.mjs
       - name: Publish generated marketplace branch
         run: |
           cd build/marketplace
