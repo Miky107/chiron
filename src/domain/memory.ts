@@ -181,6 +181,8 @@ export interface MemoryState {
   suspect_since?: string;
   /** A leech (§9.5): 3 lapses, or 2 within 14 days, since the last assessed re-teach. Its reviews pause until one. */
   leech_since?: string;
+  /** Placed (§9.8): provisionally acquired because a dependent passed its diagnostic; set until the first check. */
+  placed_at?: string;
 }
 
 /** `encompass`: weight of the implicit credit a dependent's recall gives each direct prerequisite (§9.7); 0 turns it off. */
@@ -210,6 +212,8 @@ interface Run {
   /** Lapse times since the last assessed re-teach, and when they made the unit a leech. */
   lapseTimes: number[];
   leech?: number;
+  /** When a passed diagnostic on a dependent placed this unit (§9.8). */
+  placed?: number;
 }
 
 /** Retention target for a unit: the highest among active goals that include it (default 0.9). */
@@ -260,6 +264,24 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
     }
   };
 
+  /**
+   * Placement (§9.8): an unaided, met, full-problem diagnostic places every ancestor of the unit that has no trials
+   * yet. A placed unit is provisionally acquired with a fresh Good memory, and its first check falls due the next day.
+   */
+  const diagnostics = new Set(d.activities.filter((a) => a.role === "diagnostic").map((a) => a.id));
+  const place = (tr: Trial) => {
+    const seen = new Set<string>();
+    const stack = [...(d.competencies[tr.unit]?.prerequisites ?? [])];
+    while (stack.length) {
+      const p = stack.pop()!;
+      if (seen.has(p)) continue;
+      seen.add(p);
+      stack.push(...(d.competencies[p]?.prerequisites ?? []));
+      if (runs.has(p)) continue;
+      runs.set(p, { ...newRun(), core: fsrsReview(m, undefined, 0, GOOD), lastFirst: tr.t, lastFirstDay: tr.day, acquired: tr.t, acquiredDay: tr.day, placed: tr.t });
+    }
+  };
+
   const lapse = (run: Run, t: number) => {
     run.lapseTimes.push(t);
     const n = run.lapseTimes.length;
@@ -269,6 +291,8 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
   trials.forEach((tr, idx) => {
     if (!meta.has(tr.unit)) meta.set(tr.unit, { competency: tr.competency, kind: tr.unit === tr.competency ? "competency" : "item" });
     let run = runs.get(tr.unit);
+    // A placed unit failed on its first check was not known after all: it starts over as new, with no lapse.
+    if (run?.placed !== undefined && run.firsts === 0 && tr.eligible && !tr.correct) run = undefined;
     if (!run) { run = newRun(); runs.set(tr.unit, run); }
     run.trials++;
     const day = run.days.get(tr.day);
@@ -305,6 +329,7 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
       if (tr.correct && (ses.correct === 0 || spaced)) { ses.correct++; ses.lastT = tr.t; ses.lastIdx = idx; }
       const byAssessment = tr.source === "assessment" && tr.counted && tr.correct && tr.unaided && tr.full_problem && tr.grade >= GOOD;
       if (byAssessment || ses.correct >= ACQUIRE_TRIALS) { run.acquired = tr.t; run.acquiredDay = tr.day; }
+      if (byAssessment && tr.unit === tr.competency && tr.activity_id && diagnostics.has(tr.activity_id)) place(tr);
     }
     run.sessions.set(tr.session, ses);
     // A re-teach is assessed: a met assessment after the unit became a leech clears it and restarts the lapse count.
@@ -347,6 +372,7 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
         due = Math.min(due, Math.max(run.suspect + DAY, run.acquired + DAY));
         st.suspect_since = new Date(run.suspect).toISOString();
       }
+      if (run.placed !== undefined && run.firsts === 0) { due = run.placed + DAY; st.placed_at = new Date(run.placed).toISOString(); }
       st.due_at = new Date(due).toISOString();
     }
     out.set(unit, st);

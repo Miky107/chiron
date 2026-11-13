@@ -141,9 +141,11 @@ export function timeline(d: StudyData, trials: Trial[], states: Map<string, Memo
   const shown = windows.slice(0, weeks);
   const goals = activeGoals(d.goals).map((g) => {
     const counts: Record<string, number> = {};
-    for (const c of g.competencies) { const s = states.get(c)?.status ?? "not_started"; counts[s] = (counts[s] ?? 0) + 1; }
+    // Placed units (§9.8) are counted apart: a diagnostic inferred them, nothing has checked them yet.
+    const placed = g.competencies.filter((c) => states.get(c)?.placed_at).sort();
+    for (const c of g.competencies) { const s = placed.includes(c) ? "placed" : states.get(c)?.status ?? "not_started"; counts[s] = (counts[s] ?? 0) + 1; }
     const days = g.target_date ? Math.ceil((Date.parse(`${g.target_date}T00:00:00Z`) - end) / DAY) : null;
-    return { id: g.id, title: g.title, competencies: g.competencies.length, by_status: counts, target_date: g.target_date ?? null, days_left: days };
+    return { id: g.id, title: g.title, competencies: g.competencies.length, by_status: counts, placed, target_date: g.target_date ?? null, days_left: days };
   });
   return {
     weeks: shown,

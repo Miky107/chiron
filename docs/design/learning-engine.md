@@ -308,7 +308,7 @@ goal ──► competency map ──► diagnostic ──► plan ──► sess
 3. **Diagnostic.**
    - For each goal competency, write one short diagnostic item, unaided and labeled "not graded".
    - Prequestions (digest §7) count as diagnostics for new topics.
-   - The diagnostic sets the starting expertise and places the learner in the prerequisite graph.
+   - The diagnostic sets the starting expertise and places the learner in the prerequisite graph (§9.8).
 4. **Plan.** `chiron_plan` returns today's or this week's agenda (§7). Plans are derived and never stored. A session stores only the hash of the plan it was shown.
 5. **Session.**
    - `chiron_session_start` opens a session. It is idempotent per host while a session is open.
@@ -613,6 +613,16 @@ Practising a unit also exercises the units it builds on, as in FIRe (Math Academ
 - **Failure.** A first-try `Again` on the dependent marks each such prerequisite suspect. Its due date is pulled to at most one day later (`suspect_since`), so the learner checks the foundation before building on it again.
 - `implicit_credits` on the memory state counts the study days on which the unit got implicit credit. Implicit credits are never first tries, so they do not count towards `reviews_for_fit` or the mastery claim.
 - **Evidence.** The simulation (§20.2) runs units in chains of 3. The scheduler assumes `w = 0.5`, but the hidden learner gets only `0.25`. Implicit credit still removes about 5% of separate prerequisite reviews. Expected retention at review stays at or above 0.85 and within 0.03 of the no-credit run.
+
+### 9.8 Diagnostic placement
+
+An experienced learner should not climb the full ladder for units they already know. A diagnostic places them in the prerequisite graph.
+
+- **Placing.** An assessment of a `role: "diagnostic"` activity that meets the goal unaided, on a full problem, acquires the unit (as any such assessment does) and *places* every ancestor that has no trials yet, through the whole prerequisite chain.
+- **What placed means.** A placed unit is provisionally acquired: it starts from a fresh `Good` memory, gets no new-material slot and no ladder step, and its first check falls due the next day. The memory state carries `placed_at` until that check.
+- **A failed check undoes it.** If the first try on a placed unit fails, the placement is dropped and the unit starts over as new. No lapse is counted, so it cannot become a leech.
+- **Walking down.** When a unit's latest try is a missed diagnostic and some prerequisites have no trials, the unit is deferred as `blocked` and those prerequisites are proposed as a short unaided diagnostic first. Untried units below them wait for that diagnostic. A met one places its ancestors; a missed one walks down again.
+- **Reported apart.** The timeline's goal status counts placed units under `placed`, not `acquired`, and lists them, until their first check.
 
 ## 10. Mastery, transfer and the probe bank
 

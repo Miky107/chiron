@@ -100,10 +100,23 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
   }
   const order = prerequisiteOrder(c.comps, c.scope);
   const acquired = (x: string) => { const s = c.states.get(x); return !!s && s.status !== "not_started" && s.status !== "learning"; };
+  // Walking down (§9.8): a unit whose latest try was a missed diagnostic waits while its untried prerequisites are diagnosed.
+  const diagnostic = new Set(c.d.activities.filter((a) => a.role === "diagnostic").map((a) => a.id));
+  const missedDiagnostic = (x: string) => { const last = c.trials.filter((t) => t.unit === x).at(-1); return !!last && !last.correct && !!last.activity_id && diagnostic.has(last.activity_id); };
+  const untried = (x: string) => (c.comps[x]?.prerequisites ?? []).filter((p) => (c.states.get(p)?.status ?? "not_started") === "not_started");
+  const probe = new Map<string, string>();
+  for (const comp of order) if (missedDiagnostic(comp)) for (const p of untried(comp)) probe.set(p, comp);
+  // Below a unit being diagnosed, untried units wait for that diagnostic instead of being taught.
+  const waits = new Map<string, string>();
+  const down = (x: string, by: string): void => { for (const p of untried(x)) if (!probe.has(p) && !waits.has(p)) { waits.set(p, by); down(p, by); } };
+  for (const p of probe.keys()) down(p, p);
   for (const comp of order) {
     const s = c.states.get(comp);
     const status = s?.status ?? "not_started";
     if (list.some((e) => e.target === comp && (e.rule === "requeue" || e.rule === "due_review" || e.rule === "hypercorrect" || e.rule === "reteach"))) continue;
+    const below = missedDiagnostic(comp) ? untried(comp) : [];
+    if (below.length) { deferred.push({ rule: "new", target: comp, deferred_reason: "blocked", reason: `its diagnostic was missed, so diagnose prerequisite(s) ${below.join(", ")} first` }); continue; }
+    if (waits.has(comp)) { deferred.push({ rule: "new", target: comp, deferred_reason: "blocked", reason: `waits for the diagnostic of ${waits.get(comp)}` }); continue; }
     const mine = c.trials.filter((t) => t.unit === comp);
     if (status === "learning" && c.scope.has(comp) && mine.length === 1 && mine[0]!.day < c.today) {
       // One retrieval on an earlier day, typically part 1 of a split unit (§7.3): finish it with a completion problem.
@@ -117,17 +130,18 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
       continue;
     }
     if (status !== "not_started") {
+      if (s?.placed_at) continue; // placed (§9.8): its first check is a due review, not new material
       const p = c.prog.get(comp);
       if (p && !p.mastery_claim_supported && !/spaced retrieval review when due/.test(p.suggested_next) && c.scope.has(comp))
         list.push({ rule: "ladder", target: comp, est_min: LADDER_MIN, reason: `${p.suggested_next} (${p.rationale})`, evidence: [], priority: 0.3 });
       continue;
     }
     const missing = (c.comps[comp]?.prerequisites ?? []).filter((p) => !acquired(p));
-    if (missing.length) { deferred.push({ rule: "new", target: comp, deferred_reason: "blocked", reason: `waits for prerequisite(s) ${missing.join(", ")}` }); continue; }
+    if (missing.length && !probe.has(comp)) { deferred.push({ rule: "new", target: comp, deferred_reason: "blocked", reason: `waits for prerequisite(s) ${missing.join(", ")}` }); continue; }
     const isPrereq = !c.scope.has(comp);
     const prereqs = c.comps[comp]?.prerequisites ?? [];
     const advanced = prereqs.length > 0 && prereqs.every((p) => c.states.get(p)?.durable);
-    const how = advanced ? "its prerequisites are durable, so try a full problem first and study the solution after" : "start with a prequestion, then a worked example and a completion problem";
+    const how = probe.has(comp) ? `a short unaided diagnostic first (${probe.get(comp)} was missed on its diagnostic): if it is met, this unit and what lies below it are placed; if not, keep walking down` : advanced ? "its prerequisites are durable, so try a full problem first and study the solution after" : "start with a prequestion, then a worked example and a completion problem";
     const it = c.items.find((i) => i.competency === comp && i.kind === "prequestion" && !i.retired);
     // Interleaving (§7.5) needs an item bank: ask for variants while the unit is being acquired, not at review time.
     const bank = c.items.filter((i) => i.competency === comp && i.kind !== "prequestion" && !i.retired).length;
