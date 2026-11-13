@@ -202,11 +202,12 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     const token = ensureToken(file);
     const profile = (tools as ToolProfile | undefined) ?? "review";
     const { server, url } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env });
-    say({ ok: true, data: { url, tools: profile, health: url.replace(/\/mcp$/, "/healthz"), token_file: file, public: !isLoopback(host), allow_origins: origins } });
+    // Record the listener before announcing it, so whoever reads the URL also finds the record (and a failed write is the only line).
     const listener = listenerPath({ env });
     const record: Listener = { url, pid: process.pid, started_at: new Date().toISOString(), tools: profile, public: !isLoopback(host) };
-    fs.writeFileSync(listener, JSON.stringify(record) + "\n", { mode: 0o600 });
+    try { fs.writeFileSync(listener, JSON.stringify(record) + "\n", { mode: 0o600 }); } catch (e) { server.close(); throw e; }
     process.on("exit", () => { try { fs.unlinkSync(listener); } catch { /* already gone */ } });
+    say({ ok: true, data: { url, tools: profile, health: url.replace(/\/mcp$/, "/healthz"), token_file: file, public: !isLoopback(host), allow_origins: origins } });
     const stop = () => server.close(() => process.exit(0));
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
