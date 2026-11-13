@@ -117,4 +117,33 @@ describe("doctor and hook", () => {
     expect(code).toBe(0);
     expect(o).toBe("");
   });
+
+  it("setup agents-md adds, checks and removes the managed block in the current directory", async () => {
+    const f = path.join(dir, "AGENTS.md");
+    const check = await run(["setup", "agents-md", "--check"]);
+    expect(check.code).toBe(1);
+    expect(check.json).toMatchObject({ ok: false, data: { action: "added", up_to_date: false } });
+    expect(fs.existsSync(f)).toBe(false);
+    expect((await run(["setup", "agents-md"])).json).toMatchObject({ ok: true, data: { file: path.join(fs.realpathSync(dir), "AGENTS.md"), action: "added" } });
+    expect(fs.readFileSync(f, "utf8")).toMatch(/^<!-- chiron:begin -->\n/);
+    expect((await run(["setup", "agents-md", "--check"])).code).toBe(0);
+    expect((await run(["setup", "agents-md", "--remove"])).json).toMatchObject({ ok: true, data: { action: "removed" } });
+    expect(fs.existsSync(f)).toBe(false);
+    expect((await run(["setup", "agents-md", "--file", "CLAUDE.md"])).json.data.file).toBe(path.join(fs.realpathSync(dir), "CLAUDE.md"));
+    expect((await run(["setup", "claude"])).json.error.code).toBe("INVALID_INPUT");
+    expect((await run(["setup", "agents-md", "--bogus"])).json.error.code).toBe("INVALID_INPUT");
+    expect((await run(["progress", "--remove"])).json.error.code).toBe("INVALID_INPUT");
+  });
+  it("chiron mcp serves MCP over stdio", async () => {
+    const p = spawn(process.execPath, [cli, "mcp"], { cwd: dir, env: { PATH: process.env.PATH, CHIRON_CONFIG_DIR: cfg }, stdio: ["pipe", "pipe", "pipe"] });
+    let o = "";
+    const line = new Promise<string>((res, rej) => {
+      const t = setTimeout(() => rej(new Error("no answer")), 5000);
+      p.stdout.on("data", (c) => { o += c; if (o.includes("\n")) { clearTimeout(t); res(o.split("\n")[0]!); } });
+    });
+    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } }) + "\n");
+    const msg = JSON.parse(await line);
+    p.kill();
+    expect(msg).toMatchObject({ id: 1, result: { serverInfo: { name: "chiron" } } });
+  });
 });

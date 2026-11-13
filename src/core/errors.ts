@@ -24,7 +24,8 @@ export type ErrorCode =
   | "GOAL_NOT_FOUND"
   | "SESSION_NOT_OPEN"
   | "TOOLCHAIN_MISSING"
-  | "FILE_EXISTS";
+  | "FILE_EXISTS"
+  | "CONFLICT";
 
 export class ChironError extends Error {
   constructor(

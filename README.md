@@ -127,6 +127,10 @@ Project selection: CLI `--project <path|alias>`, otherwise nearest `.chiron/proj
 
 `chiron doctor` checks the install (Node version, plugin bundle, registry, project permissions, `.gitattributes`, snapshot size) and exits 1 on a failure. `chiron hook session-start` is what the session hook runs. Both bundles refuse to start on Node older than 22.
 
+If the MCP server cannot load its tools, it still answers the host, names the cause in its instructions, and appends it to `server.log` in the plugin data directory (or Chiron's config directory). `chiron doctor` shows the last line of that log. `chiron mcp` serves the same tools over stdio, for hosts that take a command instead of a plugin.
+
+`chiron setup agents-md` adds a short Chiron block (between `<!-- chiron:begin -->` and `<!-- chiron:end -->`) to `AGENTS.md` in the current directory, or to `--file`, so agents that read that file know the CLI exists. Running it again updates the block in place. `--check` writes nothing and exits 1 when a change is due. `--remove` takes the block out byte for byte, and deletes the file if setup created it.
+
 To test scheduling from outside (later days, a two-week gap), set `CHIRON_NOW=2026-03-01T09:00:00Z`: the clock starts there and runs at real speed. Records written under it carry the simulated time, so use it only on throwaway projects; `project-status` and `doctor` report it while it is set.
 
 ## How it decides what you have learned
@@ -169,7 +173,7 @@ Source landmarks: `src/domain/` (rules), `src/storage/` (YAML store), `src/tools
 ## Limitations
 
 - `${PLUGIN_ROOT}` expansion in `mcp.json` follows the Agent Plugins spec; Codex's handling of it is not documented and was not exercised here. Codex also has no session hook, so it gets no start-of-session lines.
-- `chiron doctor` does not start the MCP server; the stdio handshake is covered by `pnpm smoke`.
+- `chiron doctor` does not start the MCP server: it reads the start-up log, and the stdio handshake itself is covered by `pnpm smoke`.
 - Skill activation is measured with `eval/activation.yaml`, which needs a live model and is run by hand before a release.
 - YAML comments are preserved only in `competencies.yaml`; other records are machine-written.
 - Locks are advisory files; they protect cooperating Chiron processes, not other editors.

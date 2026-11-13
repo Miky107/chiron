@@ -7,6 +7,7 @@ import { VERSION } from "./core/version.js";
 import { ChironError } from "./core/errors.js";
 import { doctor } from "./doctor.js";
 import { sessionStart } from "./hook.js";
+import { agentsMd } from "./setup.js";
 import { defaultRuntime } from "./runtime.js";
 import { projectSelector } from "./storage/project.js";
 import { TOOLS, findTool, invoke } from "./tools/registry.js";
@@ -37,6 +38,10 @@ Usage:
   chiron schema <command>                        JSON Schema of a command's input
   chiron doctor [--project <p>]                  check Node, plugin files, registry and project; exit 1 on a failure
   chiron hook session-start                      host SessionStart hook: up to two factual lines, always exit 0
+  chiron setup agents-md [--file <f>] [--check] [--remove]
+                                                 manage a short Chiron block in AGENTS.md (or --file); --check
+                                                 writes nothing and exits 1 if a change is due; --remove restores the file
+  chiron mcp                                     serve the tools over MCP on stdio
 
 Project: --project <path|alias>, otherwise the nearest .chiron/project.yaml above the
 current directory. Chiron never creates a project implicitly and never runs submitted code.
@@ -57,13 +62,15 @@ function distance(a: string, b: string): number {
   return prev[b.length]!;
 }
 function unknownCommand(cmd: string): never {
-  const names = [...TOOLS.map((t) => short(t.name)), ...Object.keys(ALIASES), "init", "tools", "schema", "doctor", "hook"];
+  const names = [...TOOLS.map((t) => short(t.name)), ...Object.keys(ALIASES), "init", "tools", "schema", "doctor", "hook", "setup", "mcp"];
   const best = names.map((n) => [n, distance(short(cmd), n)] as const).sort((x, y) => x[1] - y[1])[0];
   return fail("NOT_FOUND", `unknown command ${cmd}`, best && best[1] <= 3 ? `did you mean ${best[0]}? (chiron tools lists all)` : "chiron tools");
 }
 
 const VALUE_FLAGS = new Set(["--project", "--json", "--input", "--name", "--objective"]);
 const BOOL_FLAGS = new Set(["--pretty"]);
+/** Flags only `setup` takes. */
+const SETUP_FLAGS = { value: new Set(["--file"]), bool: new Set(["--pretty", "--check", "--remove"]) };
 let pretty = false;
 
 function out(o: unknown, code = 0): never {
@@ -73,7 +80,8 @@ function out(o: unknown, code = 0): never {
 const fail = (code: string, message: string, hint?: string): never => out({ ok: false, error: { code, message, ...(hint ? { hint } : {}) } }, 1);
 
 /** Parse flags strictly: an unknown or misspelled flag is an error, never silently ignored. */
-function parse(args: string[], positionals: number): { flags: Map<string, string>; pos: string[] } {
+function parse(args: string[], positionals: number, known = { value: VALUE_FLAGS, bool: BOOL_FLAGS }): { flags: Map<string, string>; pos: string[] } {
+  const { value: VALUE_FLAGS, bool: BOOL_FLAGS } = known;
   const flags = new Map<string, string>();
   const pos: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -128,6 +136,24 @@ async function main(argv: string[]) {
   }
 
   if (cmd === "hook") return hook(rest);
+  if (cmd === "mcp") {
+    parse(rest, 0, { value: new Set(), bool: new Set() });
+    const { runStdio } = await import("./mcp.js");
+    return runStdio();
+  }
+  if (cmd === "setup") {
+    const { flags, pos } = parse(rest, 1, SETUP_FLAGS);
+    pretty = flags.has("--pretty");
+    if (pos[0] !== "agents-md") fail("INVALID_INPUT", `setup takes agents-md${pos[0] ? `, got ${pos[0]}` : ""}`, "chiron setup agents-md [--file <f>] [--check] [--remove]; the plugin itself is installed by the host");
+    const file = path.resolve(process.cwd(), flags.get("--file") ?? "AGENTS.md");
+    try {
+      const r = await agentsMd({ file, remove: flags.has("--remove"), check: flags.has("--check") });
+      return out({ ok: r.up_to_date !== false, data: r }, r.up_to_date === false ? 1 : 0);
+    } catch (e) {
+      if (e instanceof ChironError) fail(e.code, e.message, e.hint);
+      throw e;
+    }
+  }
   if (cmd === "doctor") {
     const { flags } = parse(rest, 0);
     pretty = flags.has("--pretty");
