@@ -103,14 +103,31 @@ function decodeShared<K extends Kind>(kind: K, raw: unknown, label: string): Rec
   return rec;
 }
 
-/** Append one line to the month's audit log. Best effort: the record itself is the source of truth. */
+/**
+ * Append one line to the month's audit log. Best effort: the record itself is the source of truth. A log whose last
+ * line lacks its newline (cut short, or edited by hand) gets one first, so the new line never joins it and union
+ * merges keep working line by line.
+ */
 export async function audit(ctx: Ctx, action: string, id: string): Promise<void> {
   const at = iso(ctx.rt.clock.now());
   const line = JSON.stringify({ at, action, id, tool_version: VERSION, ...(ctx.rt.host ? { host: ctx.rt.host } : {}) }) + "\n";
   try {
     const dir = await ensureDir(ctx.project.root, `${CHIRON_DIR}/audit`);
-    await fs.appendFile(path.join(dir, `${at.slice(0, 7)}.jsonl`), line);
+    const file = path.join(dir, `${at.slice(0, 7)}.jsonl`);
+    await fs.appendFile(file, (await endsOpen(file)) ? `\n${line}` : line);
   } catch { /* never fail a write because the log could not be appended */ }
+}
+/** True when the file exists, is not empty and its last byte is not a newline. */
+async function endsOpen(file: string): Promise<boolean> {
+  const fh = await fs.open(file, "r").catch(() => undefined);
+  if (!fh) return false;
+  try {
+    const { size } = await fh.stat();
+    if (size === 0) return false;
+    const b = Buffer.alloc(1);
+    await fh.read(b, 0, 1, size - 1);
+    return b[0] !== 0x0a;
+  } finally { await fh.close(); }
 }
 
 /** Create a record exclusively (never overwrites), then re-read and validate it to prove it persisted. */
