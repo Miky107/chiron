@@ -72,15 +72,19 @@ function send(res: http.ServerResponse, status: number, body: string, headers: R
 const rpcError = (res: http.ServerResponse, status: number, code: number, message: string) =>
   send(res, status, JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: null }), { "content-type": "application/json" });
 
+/** Past this much, an oversize body is no longer drained for a clean 413: the connection is dropped. */
+const MAX_DRAIN = 4 * MAX_BODY;
+
+/** The body, or undefined when it is over MAX_BODY: the rest is read and discarded so the client gets its 413. */
 function readBody(req: http.IncomingMessage): Promise<string | undefined> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (c: Buffer) => {
       size += c.length;
-      if (size > MAX_BODY) { resolve(undefined); req.destroy(); } else chunks.push(c);
+      if (size > MAX_DRAIN) { resolve(undefined); req.destroy(); } else if (size <= MAX_BODY) chunks.push(c);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolve(size > MAX_BODY ? undefined : Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
 }
@@ -114,7 +118,10 @@ export async function startHttp(o: HttpOptions): Promise<{ server: http.Server; 
       if (!given || !timingSafeEqual(digest(given), expected)) return send(res, 401, "unauthorized", { "www-authenticate": "Bearer" });
       if (req.method !== "POST") return send(res, 405, "method not allowed", { allow: "POST" });
       const text = await readBody(req);
-      if (text === undefined) return rpcError(res, 413, -32600, "request too large");
+      if (text === undefined) {
+        res.setHeader("connection", "close");
+        return rpcError(res, 413, -32600, "request too large");
+      }
       let body: unknown;
       try { body = JSON.parse(text); } catch { return rpcError(res, 400, -32700, "parse error"); }
       what = `POST /mcp ${describeCall(body)}`;

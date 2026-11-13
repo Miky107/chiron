@@ -59,6 +59,13 @@ describe("MCP over Streamable HTTP", () => {
     expect((await post({ authorization: `Bearer ${TOKEN}`, origin: ORIGIN })).status).toBe(200);
   });
 
+  it("answers 413 to a body over 4 MiB instead of dropping the connection", async () => {
+    const big = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { pad: "x".repeat(5 * 1024 * 1024) } });
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${TOKEN}` }, body: big });
+    expect(r.status).toBe(413);
+    expect((await r.json()).error.message).toBe("request too large");
+  });
+
   it("serves the tools to an MCP client that sends the token, statelessly, and logs the call without the token", async () => {
     const client = await connect(url);
     expect(client.getServerVersion()?.name).toBe("chiron");
