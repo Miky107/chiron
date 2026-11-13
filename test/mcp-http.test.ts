@@ -145,3 +145,45 @@ describe("chiron mcp --http refusals and the token file", () => {
     expect(r.json.error.code).toBe("INVALID_INPUT");
   });
 });
+
+describe("doctor on the HTTP transport", () => {
+  const checksOf = async (cfg: string) => {
+    const { doctor } = await import("../src/doctor.js");
+    const { harness } = await import("./helpers/harness.js");
+    const h = await harness();
+    const r = await doctor({ ...h.rt, configDir: cfg }, { pluginRoot: path.resolve(".") });
+    const by = new Map(r.checks.map((c) => [c.name, c]));
+    return { http_token: by.get("http_token")!, http_listener: by.get("http_listener")! };
+  };
+
+  it("reports no token and no listener, then a private token, then a readable one as a failure", async () => {
+    const cfg = cfgDir();
+    let c = await checksOf(cfg);
+    expect([c.http_token.status, c.http_listener.status]).toEqual(["pass", "pass"]);
+    expect(c.http_token.detail).toContain("no HTTP token file");
+    await chiron(["mcp", "token"], cfg);
+    c = await checksOf(cfg);
+    expect(c.http_token).toMatchObject({ status: "pass", detail: expect.stringContaining("mode 600") });
+    fs.chmodSync(path.join(cfg, "http-token"), 0o640);
+    c = await checksOf(cfg);
+    expect(c.http_token).toMatchObject({ status: "fail", detail: expect.stringContaining("mode 640") });
+    expect(c.http_token.hint).toContain("--rotate");
+  });
+
+  it("reports a running listener with its URL and profile, and a stale listener file once it is gone", async () => {
+    const cfg = cfgDir();
+    const p = spawn(path.resolve("bin/chiron"), ["mcp", "--http", "--port", "0"], { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, CHIRON_CONFIG_DIR: cfg }, stdio: ["ignore", "pipe", "pipe"] });
+    const started: any = await new Promise((resolve) => { let out = ""; p.stdout.on("data", (c) => { out += c; if (out.includes("\n")) resolve(JSON.parse(out.split("\n")[0]!)); }); });
+    let c = await checksOf(cfg);
+    expect(c.http_listener.status).toBe("pass");
+    expect(c.http_listener.detail).toContain(started.data.url);
+    expect(c.http_listener.detail).toContain("review tools, loopback only");
+    expect(c.http_listener.detail).toContain("awake");
+    await new Promise((resolve) => { p.on("close", resolve); p.kill("SIGTERM"); });
+    expect(fs.existsSync(path.join(cfg, "http-listener.json"))).toBe(false);
+    fs.writeFileSync(path.join(cfg, "http-listener.json"), JSON.stringify({ url: "http://127.0.0.1:1/mcp", pid: 2 ** 22 + 7, started_at: "2026-01-01T00:00:00.000Z", tools: "review", public: false }));
+    c = await checksOf(cfg);
+    expect(c.http_listener.status).toBe("warn");
+    expect(c.http_listener.hint).toContain("http-listener.json");
+  });
+});

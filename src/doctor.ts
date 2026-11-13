@@ -4,6 +4,7 @@ import { ChironError } from "./core/errors.js";
 import { CHIRON_DIR, VERSION } from "./core/version.js";
 import { INDEX_REL, inspectIndex } from "./storage/index-cache.js";
 import { configDirOf, readRegistry, resolveProject, type Project, type Runtime } from "./storage/project.js";
+import { listenerPath, tokenPath, type Listener } from "./mcp-http.js";
 import { logPath } from "./server-log.js";
 import { TOOLS } from "./tools/registry.js";
 
@@ -59,6 +60,28 @@ async function serverLogCheck(rt: Runtime): Promise<Check> {
   return last
     ? { name: "server_log", status: "warn", detail: `last MCP start-up problem: ${last.slice(0, 500)}`, hint: `fix the cause, then delete ${file}` }
     : { name: "server_log", status: "pass", detail: `no MCP start-up problems logged (${file})` };
+}
+
+/** The HTTP transport, if used: the token file must be private, and a listener file must belong to a live process. */
+async function httpChecks(rt: Runtime): Promise<Check[]> {
+  const file = tokenPath(rt);
+  const st = await fsp.stat(file).catch(() => undefined);
+  const mode = st ? (st.mode & 0o777).toString(8).padStart(3, "0") : "";
+  const token: Check = !st
+    ? { name: "http_token", status: "pass", detail: `no HTTP token file (HTTP not set up; chiron mcp token creates ${file})` }
+    : st.mode & 0o077
+      ? { name: "http_token", status: "fail", detail: `${file} has mode ${mode}: group or others can read the token`, hint: `chmod 600 ${file}, then chiron mcp token --rotate, since it may have been read` }
+      : { name: "http_token", status: "pass", detail: `${file} has mode ${mode}` };
+  const text = await fsp.readFile(listenerPath(rt), "utf8").catch(() => "");
+  if (!text) return [token, { name: "http_listener", status: "pass", detail: "no HTTP listener running (chiron mcp --http starts one)" }];
+  let l: Listener;
+  try { l = JSON.parse(text) as Listener; } catch { return [token, { name: "http_listener", status: "warn", detail: `${listenerPath(rt)} is unreadable`, hint: "delete it; chiron mcp --http writes it again" }]; }
+  let alive = false;
+  try { process.kill(l.pid, 0); alive = true; } catch (e) { alive = (e as NodeJS.ErrnoException).code === "EPERM"; }
+  const listener: Check = alive
+    ? { name: "http_listener", status: "pass", detail: `${l.url} (pid ${l.pid}, ${l.tools} tools${l.public ? ", public" : ", loopback only"}, since ${l.started_at}); clients reach it only while this machine is awake` }
+    : { name: "http_listener", status: "warn", detail: `listener file names pid ${l.pid}, which is not running`, hint: `restart chiron mcp --http, or delete ${listenerPath(rt)}` };
+  return [token, listener];
 }
 
 async function registryCheck(rt: Runtime): Promise<Check> {
@@ -129,7 +152,7 @@ async function indexCheck(root: string): Promise<Check> {
 
 /** Run every check. `pluginRoot` is the folder holding server/ and cli/. */
 export async function doctor(rt: Runtime, opts: { pluginRoot: string; nodeVersion?: string; project?: { project_root?: string } | { project?: string } }) {
-  const checks: Check[] = [nodeCheck(opts.nodeVersion ?? process.versions.node), ...(await pluginCheck(opts.pluginRoot)), await serverLogCheck(rt), await registryCheck(rt)];
+  const checks: Check[] = [nodeCheck(opts.nodeVersion ?? process.versions.node), ...(await pluginCheck(opts.pluginRoot)), await serverLogCheck(rt), ...(await httpChecks(rt)), await registryCheck(rt)];
   try {
     const p = await resolveProject(rt, opts.project ?? {}, { discover: true });
     checks.push(...(await projectChecks(p)));

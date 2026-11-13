@@ -4,7 +4,7 @@ import * as http from "node:http";
 import * as path from "node:path";
 import { ChironError } from "./core/errors.js";
 import { TOOL_PROFILES, loadParts, runStdio, serve, withProfile, type ServerParts, type ToolProfile } from "./mcp.js";
-import { configDirOf } from "./storage/project.js";
+import { configDirOf, type Runtime } from "./storage/project.js";
 
 // MCP over Streamable HTTP, stateless: every POST /mcp gets its own server and transport, so nothing is kept
 // between requests and writes take the same per-record locks as stdio. It binds loopback unless told otherwise,
@@ -12,8 +12,12 @@ import { configDirOf } from "./storage/project.js";
 
 type Env = Record<string, string | undefined>;
 
+type Where = Pick<Runtime, "env" | "configDir">;
 /** The bearer token file: `$XDG_CONFIG_HOME/chiron/http-token` (or Chiron's config dir), mode 0600. */
-export const tokenPath = (env: Env): string => path.join(configDirOf({ env }), "http-token");
+export const tokenPath = (rt: Where): string => path.join(configDirOf(rt), "http-token");
+/** Written while `chiron mcp --http` listens, so doctor can report it; holds no secret. */
+export const listenerPath = (rt: Where): string => path.join(configDirOf(rt), "http-listener.json");
+export interface Listener { url: string; pid: number; started_at: string; tools: ToolProfile; public: boolean }
 
 const newToken = () => randomBytes(32).toString("base64url");
 
@@ -156,7 +160,7 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     } else if (a.startsWith("-")) fail("INVALID_INPUT", `unknown flag ${a}`, `flags: ${[...VALUE, ...BOOL].join(", ")}`);
     else pos.push(a);
   }
-  const file = tokenPath(env);
+  const file = tokenPath({ env });
   try {
     if (pos[0] === "token") {
       if (pos.length > 1 || [...flags.keys()].some((f) => f !== "--rotate") || origins.length) fail("INVALID_INPUT", "chiron mcp token takes only --rotate");
@@ -183,6 +187,10 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     const profile = (tools as ToolProfile | undefined) ?? "review";
     const { server, url } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env });
     say({ ok: true, data: { url, tools: profile, health: url.replace(/\/mcp$/, "/healthz"), token_file: file, public: !isLoopback(host), allow_origins: origins } });
+    const listener = listenerPath({ env });
+    const record: Listener = { url, pid: process.pid, started_at: new Date().toISOString(), tools: profile, public: !isLoopback(host) };
+    fs.writeFileSync(listener, JSON.stringify(record) + "\n", { mode: 0o600 });
+    process.on("exit", () => { try { fs.unlinkSync(listener); } catch { /* already gone */ } });
     const stop = () => server.close(() => process.exit(0));
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);

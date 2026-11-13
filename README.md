@@ -127,7 +127,7 @@ The CLI is built for AI agents, not people at a terminal. It never prompts. It r
 
 Project selection: CLI `--project <path|alias>`, otherwise nearest `.chiron/project.yaml` upward. The MCP server never uses its own working directory: every call needs `project_root` or a registered alias (`chiron project-register`, reversible).
 
-`chiron doctor` checks the install (Node version, plugin bundle, registry, project permissions, `.gitattributes`, merge conflict markers left in records, snapshot size) and exits 1 on a failure. `chiron hook session-start` is what the session hook runs. Both bundles refuse to start on Node older than 22.
+`chiron doctor` checks the install (Node version, plugin bundle, registry, project permissions, `.gitattributes`, merge conflict markers left in records, snapshot size, the HTTP token file's mode and any running HTTP listener) and exits 1 on a failure. `chiron hook session-start` is what the session hook runs. Both bundles refuse to start on Node older than 22.
 
 If the MCP server cannot load its tools, it still answers the host, names the cause in its instructions, and appends it to `server.log` in the plugin data directory (or Chiron's config directory). `chiron doctor` shows the last line of that log. `chiron mcp` serves the same tools over stdio, for hosts that take a command instead of a plugin.
 
