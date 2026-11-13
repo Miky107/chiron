@@ -75,6 +75,8 @@ export async function resume(ctx: Ctx) {
     ...(elapsed !== null && elapsed > LONG_ABSENCE_DAYS ? { triaged_today: { est_min: today.est_min, reviews: todayReviews.length, deferred: today.deferred.length, notes: today.notes } } : {}),
     ...(today.coverage ? { coverage: today.coverage } : {}),
     stale_activities: stale,
+    // Leeches (§9.5): units that keep lapsing; the plan's reteach step rebuilds them.
+    leeches: [...states.values()].filter((s) => s.kind === "competency" && s.leech_since).map((s) => ({ competency: s.competency, lapses: s.lapses, since: s.leech_since!, text: `${s.competency} keeps slipping; let's rebuild it rather than review it again` })),
     misconceptions,
     unresolved_misconceptions: [...new Set(misconceptions.flatMap((m) => m.tags))],
     goals: activeGoals(d.goals).map((g) => ({ id: g.id, title: g.title, target_date: g.target_date ?? null, days_left: g.target_date ? Math.ceil((Date.parse(`${g.target_date}T00:00:00Z`) - nowMs) / DAY) : null })),

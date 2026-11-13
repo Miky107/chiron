@@ -17,6 +17,9 @@ export const DEFAULT_RETENTION = 0.9;
 /** Spacing between acquisition trials: another item in between, or this long. */
 const ACQUIRE_GAP_MS = 2 * 60_000;
 const ACQUIRE_TRIALS = 3;
+/** A leech (§9.5): this many lapses, or two within LEECH_WINDOW_DAYS, since the last assessed re-teach. */
+export const LEECH_LAPSES = 3;
+export const LEECH_WINDOW_DAYS = 14;
 
 // ───────── study days ─────────
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
@@ -176,6 +179,8 @@ export interface MemoryState {
   implicit_credits: number;
   /** A dependent was failed on a first try after this unit's last first try: check it by the next day (§9.7). */
   suspect_since?: string;
+  /** A leech (§9.5): 3 lapses, or 2 within 14 days, since the last assessed re-teach. Its reviews pause until one. */
+  leech_since?: string;
 }
 
 /** `encompass`: weight of the implicit credit a dependent's recall gives each direct prerequisite (§9.7); 0 turns it off. */
@@ -202,6 +207,9 @@ interface Run {
   /** Implicit credits since the last explicit first try: each halves the next one. */
   implicitRun: number;
   suspect?: number;
+  /** Lapse times since the last assessed re-teach, and when they made the unit a leech. */
+  lapseTimes: number[];
+  leech?: number;
 }
 
 /** Retention target for a unit: the highest among active goals that include it (default 0.9). */
@@ -228,7 +236,7 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
   const units = new Set<string>(Object.keys(d.competencies));
   for (const a of d.activities) for (const c of compsOf(a)) units.add(c);
   for (const u of units) meta.set(u, { competency: u, kind: "competency" });
-  const newRun = (): Run => ({ days: new Map(), lapsed: false, lapses: 0, retained: false, relearn: new Set(), lastSuccessDelay: 0, firsts: 0, trials: 0, sessions: new Map(), implicit: new Set(), implicitRun: 0 });
+  const newRun = (): Run => ({ days: new Map(), lapsed: false, lapses: 0, retained: false, relearn: new Set(), lastSuccessDelay: 0, firsts: 0, trials: 0, sessions: new Map(), implicit: new Set(), implicitRun: 0, lapseTimes: [] });
   const w = opts.encompass ?? ENCOMPASS;
   /**
    * FIRe (§9.7): a counted, unaided recall of a competency is a partial review of each acquired direct prerequisite. Its
@@ -252,6 +260,12 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
     }
   };
 
+  const lapse = (run: Run, t: number) => {
+    run.lapseTimes.push(t);
+    const n = run.lapseTimes.length;
+    if (run.leech === undefined && (n >= LEECH_LAPSES || (n >= 2 && t - run.lapseTimes[n - 2]! <= LEECH_WINDOW_DAYS * DAY))) run.leech = t;
+  };
+
   trials.forEach((tr, idx) => {
     if (!meta.has(tr.unit)) meta.set(tr.unit, { competency: tr.competency, kind: tr.unit === tr.competency ? "competency" : "item" });
     let run = runs.get(tr.unit);
@@ -265,7 +279,7 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
       const elapsed = run.lastFirst === undefined ? 0 : Math.max(0, (tr.t - run.lastFirst) / DAY);
       run.core = fsrsReview(m, run.core, elapsed, tr.grade);
       run.firsts++;
-      if (tr.grade === AGAIN) { today.failed = true; if (run.acquired !== undefined) { run.lapses++; run.lapsed = true; } }
+      if (tr.grade === AGAIN) { today.failed = true; if (run.acquired !== undefined) { run.lapses++; run.lapsed = true; lapse(run, tr.t); } }
       else if (!tr.correct) today.failed = true;
       if (tr.correct && tr.unaided) {
         run.lapsed = false;
@@ -293,6 +307,8 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
       if (byAssessment || ses.correct >= ACQUIRE_TRIALS) { run.acquired = tr.t; run.acquiredDay = tr.day; }
     }
     run.sessions.set(tr.session, ses);
+    // A re-teach is assessed: a met assessment after the unit became a leech clears it and restarts the lapse count.
+    if (run.leech !== undefined && tr.source === "assessment" && tr.correct && tr.t > run.leech) { delete run.leech; run.lapseTimes = []; }
     encompass(tr);
   });
 
@@ -307,6 +323,7 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
       desired_retention: r, deadline_capped: false, trials: run.trials, implicit_credits: run.implicit.size,
     };
     if (run.trials) st.status = "learning";
+    if (run.leech !== undefined) st.leech_since = new Date(run.leech).toISOString();
     if (run.core && run.lastFirst !== undefined) {
       st.d = run.core.d;
       st.s = run.core.s;

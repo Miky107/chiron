@@ -3,7 +3,7 @@ import type { CompetencyProgress } from "./progress.js";
 import type { Competency, Goal, Item } from "./schema.js";
 
 /** Candidate rules in priority order (§7.2). */
-export const RULES = ["requeue", "hypercorrect", "due_review", "open_activity", "drill", "prerequisite", "ladder", "new", "prequestion", "free_recall"] as const;
+export const RULES = ["requeue", "hypercorrect", "due_review", "reteach", "open_activity", "drill", "prerequisite", "ladder", "new", "prequestion", "free_recall"] as const;
 export type Rule = (typeof RULES)[number];
 export type Horizon = "next" | "today" | "week";
 export type DeferReason = "budget" | "band" | "backlog" | "blocked" | "stale";

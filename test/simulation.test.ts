@@ -86,8 +86,8 @@ function simulate(seed: number, o: SimOpts = { chains: false, assumed: ENCOMPASS
           for (let k = 0; k < 3; k++) { review(e.target, 1); minute += 1; }
         } else if (e.rule === "drill") {
           for (let k = 0; k < 3; k++) review(e.target, 0.85);
-        } else if (e.rule === "ladder" || e.rule === "open_activity") {
-          // A full problem on the unit: an assessed retrieval.
+        } else if (e.rule === "ladder" || e.rule === "open_activity" || e.rule === "reteach") {
+          // A full problem on the unit (or a leech's re-teach): an assessed retrieval.
           const ok = rand() < pRecall(e.target);
           const a = act({ competencies: [e.target], created_at: at(day, minute) });
           const t = attempt(a, at(day, minute + 10), { session_id: session, self_assessment: { confidence_pct: 70 } } as never);

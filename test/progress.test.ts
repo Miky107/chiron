@@ -71,4 +71,16 @@ describe("resume", () => {
     expect(r.alternatives.length).toBeLessThanOrEqual(2);
     expect(r.opening).toMatch(/^Last study was today\./);
   });
+
+  it("surfaces a leech with a rebuild line instead of another review", async () => {
+    await learn("c", 0);
+    h.at(3); await h.data("chiron_review_record", { competency: "c", outcome: "forgot" });
+    h.at(4); await h.data("chiron_review_record", { competency: "c", outcome: "recalled" });
+    h.at(8); await h.data("chiron_review_record", { competency: "c", outcome: "forgot" });
+    h.at(9);
+    const r = await h.data("chiron_resume");
+    expect(r.leeches).toEqual([expect.objectContaining({ competency: "c", lapses: 2, text: "c keeps slipping; let's rebuild it rather than review it again" })]);
+    expect(r.next.source).toBe("reteach");
+    expect(JSON.stringify(r)).not.toMatch(NO_GUILT);
+  });
 });

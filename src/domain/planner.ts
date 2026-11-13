@@ -55,6 +55,17 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
   const lastItem = new Map<string, Trial>();
   for (const t of c.trials) lastItem.set(t.unit, t);
 
+  // Leeches (§9.5): units that keep lapsing are rebuilt, not re-drilled; their own reviews pause until a re-teach is assessed.
+  // In the two days before a target date there is no time to rebuild: a leech gets its retrieval like any other unit.
+  const examWindow = c.target !== undefined && c.target - c.now.getTime() <= 2 * DAY;
+  const leeches = new Set(examWindow ? [] : [...c.states.values()].filter((s) => s.kind === "competency" && s.leech_since).map((s) => s.competency));
+  const groups = confusableGroups(c.comps, c.d.reviews);
+  for (const comp of [...leeches].sort()) {
+    const s = c.states.get(comp)!;
+    const look = [...(groups.get(comp) ?? [])].filter((x) => x !== comp).sort();
+    const steps = ["a worked example", ...(look.length ? [`a compare_cases against ${look.join(", ")}`] : []), "a new variant written with chiron_item_upsert"];
+    list.push({ rule: "reteach", target: comp, est_min: LADDER_MIN, reason: `this keeps slipping (${s.lapses} lapses): rebuild it with ${steps.join(", then ")}; record it as an activity and assess it, its reviews pause until then`, evidence: [], priority: 4 });
+  }
   for (const s of c.states.values()) {
     const last = lastItem.get(s.unit);
     if (s.requeue_sessions.some((x) => sessionsToday.has(x))) {
@@ -63,14 +74,14 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
       list.push({ ...withItem({ rule: "requeue", target: s.competency, reason: `failed earlier in this session; retry until recalled (successive relearning)`, evidence: last ? [last.id] : [] }, it, REVIEW_MIN), priority: 10 });
       continue;
     }
-    if (s.due_at && Date.parse(s.due_at) <= c.now.getTime()) {
+    if (s.due_at && Date.parse(s.due_at) <= c.now.getTime() && !leeches.has(s.competency)) {
       const it = s.kind === "item" ? c.items.find((i) => i.id === s.unit) : pickItem(c, s.competency, last?.item_id);
       const r = s.r_now !== undefined ? `${Math.round(s.r_now * 100)}%` : "unknown";
       list.push({ ...withItem({ rule: "due_review", target: s.competency, reason: `due since ${s.due_at.slice(0, 10)}; estimated recall now ${r}${s.lapsed ? " (lapsed)" : ""}`, evidence: last ? [last.id] : [] }, it, REVIEW_MIN), priority: priority(c, s) });
     }
   }
   for (const f of pendingFollowups(c.trials, c.states)) {
-    if (Date.parse(f.due_at) > endOfDay || list.some((e) => e.rule === "requeue" && e.target === f.competency)) continue;
+    if (Date.parse(f.due_at) > endOfDay || leeches.has(f.competency) || list.some((e) => e.rule === "requeue" && e.target === f.competency)) continue;
     const it = pickItem(c, f.competency, f.different_variant ? lastItem.get(f.unit)?.item_id : undefined);
     const i = list.findIndex((e) => e.rule === "due_review" && e.target === f.competency);
     if (i >= 0) list.splice(i, 1);
@@ -92,7 +103,7 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
   for (const comp of order) {
     const s = c.states.get(comp);
     const status = s?.status ?? "not_started";
-    if (list.some((e) => e.target === comp && (e.rule === "requeue" || e.rule === "due_review" || e.rule === "hypercorrect"))) continue;
+    if (list.some((e) => e.target === comp && (e.rule === "requeue" || e.rule === "due_review" || e.rule === "hypercorrect" || e.rule === "reteach"))) continue;
     const mine = c.trials.filter((t) => t.unit === comp);
     if (status === "learning" && c.scope.has(comp) && mine.length === 1 && mine[0]!.day < c.today) {
       // One retrieval on an earlier day, typically part 1 of a split unit (§7.3): finish it with a completion problem.
@@ -246,6 +257,7 @@ function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferre
     blocks.push({ kind: "reviews", entries: il.entries.map(({ competency: _c, ...e }) => e), mode: il.mode, note: il.reason });
   }
   const push = (kind: string, rules: Entry["rule"][]) => { const es = keep.filter((e) => rules.includes(e.rule)).map(strip); if (es.length) blocks.push({ kind, entries: es }); };
+  push("reteach", ["reteach"]);
   push("drills", ["drill"]);
   push("open_work", ["open_activity", "ladder"]);
   push("new", ["prerequisite", "new"]);

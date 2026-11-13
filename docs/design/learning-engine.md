@@ -342,13 +342,14 @@ The agent runs the flows, following the skills in §17. The engine provides the 
 
 Each candidate is `{ kind, target, item_id?, activity_id?, est_minutes, rule, reason, evidence[] }`.
 
-There are eight kinds of candidate. Each is produced by a small pure generator:
+There are nine kinds of candidate. Each is produced by a small pure generator:
 
 | Rule id | Generator |
 | --- | --- |
 | `requeue` | Items the learner failed in the open session, not yet recalled once (§9.3). |
 | `hypercorrect` | High-confidence errors whose 1–3 day follow-up is due (§11.2). |
 | `due_review` | Memory units with `R_now ≤ desired_retention`, or past the deadline cap (§9.4). |
+| `reteach` | Leeches (§9.5): a 15-minute rebuild of a unit that keeps lapsing: a worked example, a `compare_cases` against its confusable partners when it has any, then a new variant through `chiron_item_upsert`, recorded as an activity and assessed. It replaces the unit's due reviews and ranks right after them. |
 | `open_activity` | Activities that are open, touched within `stale_activity_days`, and not closed. |
 | `drill` | Open misconceptions and confusion pairs, as error-log drills (digest §13). |
 | `prerequisite` | Goal competencies blocked by an unmet prerequisite. The candidate targets the prerequisite. |
@@ -366,6 +367,8 @@ The order is lexicographic. Hard constraints come first, then a score.
 3. `due_review`, ranked by `priority = (1 − R_now) × w_importance × (1 + 0.5 × dependents_in_goal) × urgency`, where:
    - `w_importance` = core 1.0, supporting 0.7, optional 0.4;
    - `urgency` = 1 with no date, and `1 + 2 / max(1, days_to_target)` otherwise.
+
+   A `reteach` step for a leech (§9.5) comes right after the due reviews; it stands in for that unit's own reviews.
 4. `open_activity`, most recent first.
 5. `drill`, then `prerequisite`, then `ladder`.
 6. `new`. This is offered only if all of the following hold:
@@ -588,6 +591,7 @@ Assessments feed the scheduler as follows:
 - A first-try `Again` applies the FSRS lapse formula, capped at the stability before the lapse.
 - It increments `lapses` and sets `retention_status = lapsed` until the next unaided first-try success.
 - Progress and the queue read the same state. This fixes bug 1.
+- **Leeches.** A unit that lapses 3 times, or twice within 14 days, counted since its last assessed re-teach, gets `leech_since` (the time of the lapse that tipped it). Re-drilling a leech does not help (digest rule 15), so the planner stops its `due_review` and `hypercorrect` entries and plans one `reteach` step instead (§7.1). A `requeue` inside the open session still runs, and in the two days before a target date a leech gets its due review like any other unit, since there is no time left to rebuild it. The first assessment that meets the goal after `leech_since` clears the flag and restarts the lapse count. `chiron_resume` lists leeches under `leeches` with the line "x keeps slipping; let's rebuild it rather than review it again".
 
 ### 9.6 Parameters
 
@@ -843,6 +847,7 @@ The `ladder` generator encodes this through `scaffold` and `follows`.
 6. Files the learner can open, flagged when changed since their assessment (0.1.0 behavior).
 7. Active goals with days to the target.
 8. `coverage`, when goal competencies will not be introduced before the target date at the current budget (§7.3).
+9. `leeches`: units that keep lapsing (§9.5), each with its lapse count and a rebuild line; the plan's `reteach` step covers them.
 
 **After a long absence** (more than 14 days):
 
