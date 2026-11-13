@@ -17,8 +17,21 @@ type Where = Pick<Runtime, "env" | "configDir">;
 export const tokenPath = (rt: Where): string => path.join(configDirOf(rt), "http-token");
 /** Written while `chiron mcp --http` listens on `port`, so doctor can report it; one per port, so listeners never clobber each other. Holds no secret. */
 export const listenerPath = (rt: Where, port: number): string => path.join(configDirOf(rt), `http-listener-${port}.json`);
-/** Listener records in the config dir; `http-listener.json` is the single record older versions wrote. */
-export const LISTENER_FILE = /^http-listener(-\d+)?\.json$/;
+/** Listener records in the config dir: `-<port>`, `-<port>-<pid>` when another address holds the same port, or the single `http-listener.json` older versions wrote. */
+export const LISTENER_FILE = /^http-listener(-\d+){0,2}\.json$/;
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
+
+/** Write this listener's record; 127.0.0.1 and ::1 can share a port, so a live record for it is kept and this one gets its pid in the name. */
+function writeListener(rt: Where, port: number, record: Listener): string {
+  const text = JSON.stringify(record) + "\n";
+  const main = listenerPath(rt, port);
+  try { fs.writeFileSync(main, text, { mode: 0o600, flag: "wx" }); return main; } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
+  let other: number | undefined;
+  try { other = (JSON.parse(fs.readFileSync(main, "utf8")) as Listener).pid; } catch { /* unreadable: replaced below */ }
+  const file = other !== undefined && other !== process.pid && alive(other) ? path.join(configDirOf(rt), `http-listener-${port}-${process.pid}.json`) : main;
+  fs.writeFileSync(file, text, { mode: 0o600 });
+  return file;
+}
 export interface Listener { url: string; pid: number; started_at: string; tools: ToolProfile; public: boolean }
 
 const newToken = () => randomBytes(32).toString("base64url");
@@ -222,9 +235,9 @@ export async function runMcp(argv: string[], env: Env = process.env): Promise<vo
     const profile = (tools as ToolProfile | undefined) ?? "review";
     const { server, url } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env, public: flags.has("--public") });
     // Record the listener before announcing it, so whoever reads the URL also finds the record (and a failed write is the only line).
-    const listener = listenerPath({ env }, Number(new URL(url).port));
     const record: Listener = { url, pid: process.pid, started_at: new Date().toISOString(), tools: profile, public: !isLoopback(host) };
-    try { fs.writeFileSync(listener, JSON.stringify(record) + "\n", { mode: 0o600 }); } catch (e) { server.close(); throw e; }
+    let listener: string;
+    try { listener = writeListener({ env }, Number(new URL(url).port), record); } catch (e) { server.close(); throw e; }
     process.on("exit", () => { try { fs.unlinkSync(listener); } catch { /* already gone */ } });
     say({ ok: true, data: { url, tools: profile, health: url.replace(/\/mcp$/, "/healthz"), token_file: file, public: !isLoopback(host), allow_origins: origins } });
     const stop = () => server.close(() => process.exit(0));

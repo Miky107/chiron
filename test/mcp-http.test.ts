@@ -261,8 +261,8 @@ describe("doctor on the HTTP transport", () => {
     expect(c.http_token.hint).toContain("--rotate");
   });
 
-  const listen = (cfg: string, extra: string[] = []) => {
-    const p = spawn(path.resolve("bin/chiron"), ["mcp", "--http", "--port", "0", ...extra], { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, CHIRON_CONFIG_DIR: cfg }, stdio: ["ignore", "pipe", "pipe"] });
+  const listen = (cfg: string, extra: string[] = [], port = "0") => {
+    const p = spawn(path.resolve("bin/chiron"), ["mcp", "--http", "--port", port, ...extra], { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, CHIRON_CONFIG_DIR: cfg }, stdio: ["ignore", "pipe", "pipe"] });
     const started: Promise<any> = new Promise((resolve) => { let out = ""; p.stdout.on("data", (c) => { out += c; if (out.includes("\n")) resolve(JSON.parse(out.split("\n")[0]!)); }); });
     const stop = () => new Promise((resolve) => { p.on("close", resolve); p.kill("SIGTERM"); });
     return { started, stop };
@@ -305,5 +305,26 @@ describe("doctor on the HTTP transport", () => {
     expect(c.http_listener.detail).not.toContain(sa.data.url);
     expect(c.http_listener.detail).toContain(sb.data.url);
     await b.stop();
+  });
+
+  it("keeps both records when 127.0.0.1 and ::1 listen on the same port, and stopping one leaves the other", async () => {
+    const cfg = cfgDir();
+    const a = listen(cfg);
+    const sa = await a.started;
+    const port = new URL(sa.data.url).port;
+    const b = listen(cfg, ["--host", "::1"], port);
+    const sb = await b.started;
+    expect(sb.ok).toBe(true);
+    let c = await checksOf(cfg);
+    expect(c.http_listener.status).toBe("pass");
+    expect(c.http_listener.detail).toContain(sa.data.url);
+    expect(c.http_listener.detail).toContain(sb.data.url);
+    await b.stop();
+    c = await checksOf(cfg);
+    expect(c.http_listener.status).toBe("pass");
+    expect(c.http_listener.detail).toContain(sa.data.url);
+    expect(c.http_listener.detail).not.toContain(sb.data.url);
+    await a.stop();
+    expect(fs.readdirSync(cfg).filter((n) => n.startsWith("http-listener"))).toEqual([]);
   });
 });
