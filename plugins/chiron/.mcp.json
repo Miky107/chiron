@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "chiron": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/chiron",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

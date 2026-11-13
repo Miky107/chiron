@@ -1,0 +1,12 @@
+{
+  "name": "chiron",
+  "interface": { "displayName": "Chiron" },
+  "plugins": [
+    {
+      "name": "chiron",
+      "source": { "source": "local", "path": "./plugins/chiron" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Education"
+    }
+  ]
+}

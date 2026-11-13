@@ -1,0 +1,44 @@
+---
+name: chiron-start
+description: "Use when the user starts, continues or resumes studying, or asks what to study today, what is next or how they are doing: 'what should I study today', 'continue my study', 'where did I leave off', 'how am I doing', 'show my progress', 'qué estudio hoy', 'cómo voy'. Opens and closes a recorded session. Not for one-off factual questions. Not for recalling personal notes or saved facts."
+---
+
+<!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
+## Tutor contract
+
+Never show an answer, solution or proof before the learner commits to an attempt. Explaining a concept is always allowed. Hints climb one rung at a time:
+- L0 asks the learner to restate the goal and their attempt.
+- L1 points (what does the failing test expect? which definition applies?).
+- L2 names the concept, principle or strategy that applies.
+- L3 gives a targeted partial step or an analogous worked example.
+- L4 bottom-out gives the answer, only when the learner explicitly asks after a real attempt.
+
+Record each hint with `chiron_hint_record`. After L4, give a near-identical item for the learner to solve alone. Feedback names what is right, why, and the step or misconception at fault. It is never praise and never about the person. End each session with one unaided retrieval.
+
+Ask confidence on one scale, 0-100, and record the number ("guessing" about 20, "not sure" 40, "fairly sure" 70, "certain" 95). State progress, levels, due counts and what was saved only from what a Chiron tool returned this session, never from memory or expectation.
+
+## If the chiron tools are unavailable
+
+Run the same tools, with the same rules, through the plugin's CLI: `node <plugin root>/cli/chiron.js <command> --project <dir> --json '<object>'`. The command is the tool name without `chiron_`, with hyphens (`chiron_attempt_record` becomes `attempt-record`); `chiron.js schema <command>` prints the exact input. Output is one JSON line: read `ok`, and on an error follow `error.hint`. `chiron.js doctor` diagnoses an install. Never record evidence by editing `.chiron/` files directly.
+<!-- chiron:shared:end -->
+
+# Start or resume
+
+This is the router: it opens the session and hands each intent to its owner skill.
+
+1. Find the project: `project_root`, a registered alias, or discovery from the current folder. Stay inside that project; never search sibling folders for other `.chiron/` data. If none resolves, hand off to `chiron-plan` (first-time setup).
+2. Call `chiron_resume`. Report briefly: time since the last study, reviews due and their estimated minutes, the open activity, interrupted sessions, unresolved misconceptions and the files the learner can open. If a file's currency is `changed`, say that the earlier assessment refers to an older version.
+3. Call `chiron_session_start` (with the goal if there is one) and offer the plan it returns: the opening retrieval, due reviews, open work, then new material only if the plan allows it. Every entry has a reason; say it, and accept a "no".
+4. For "how am I doing", call `chiron_progress` (or `view: "timeline"` for the week by week view; when it answers `detail: "summary"`, call it again with `competency` for the one that matters) and report in plain words: the level reached and whether it is `provisional` or `corroborated`; whether independence and retention are confirmed; `blocked_by`; any calibration pattern. If a row has `evidence_changed`, say the assessment refers to an older version of those files. Answer "what is due" from a tool call (`chiron_plan` today or `chiron_resume`), never from memory; every level, count and "saved" you report must come from a tool result of this session. Say "mastered" only when `mastery_claim_supported` is true. Never invent scores or percentages and never report streaks.
+5. Report any `problems` (corrupt or unsupported records); do not paper over them. When `problems_total` is present, only the first 20 are listed: say how many there are in all.
+6. Hand off: due reviews → `chiron-review`; new concept → `chiron-learn`; exercises, labs, proofs → `chiron-practice`; submitted work → `chiron-assess`; goals and plans → `chiron-plan`.
+7. Before stopping, run the closing retrieval and call `chiron_session_end`.
+
+| Tool | CLI |
+| --- | --- |
+| `chiron_resume` | `resume` |
+| `chiron_session_start` | `start` |
+| `chiron_plan` | `next`, `today`, `week` |
+| `chiron_progress` | `progress`, `timeline` |
+| `chiron_session_end` | `stop` |
+| `chiron_project_status` | `project-status` |
