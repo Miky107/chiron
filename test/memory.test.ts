@@ -181,3 +181,44 @@ describe("success band", () => {
     expect(band(firsts(20, 14), 0.8).state).toBe("in_band");
   });
 });
+
+describe("implicit credit through prerequisites (FIRe, §9.7)", () => {
+  const comps = { a: { name: "a", prerequisites: [], importance: "core", confusable_with: [], external_refs: [] }, b: { name: "b", prerequisites: ["a"], importance: "core", confusable_with: [], external_refs: [] } } as unknown as StudyData["competencies"];
+  const base = (extra: StudyData["reviews"]) => study({ competencies: comps, reviews: [...acquire(0, "a"), ...acquire(1, "b"), ...extra] });
+  const a = (d: StudyData, w?: number) => memoryStates(d, { now: now(6), ...(w !== undefined ? { encompass: w } : {}) }).get("a")!;
+
+  it("an unaided first-try recall of a dependent gives its prerequisite fractional, implicit credit", () => {
+    const d = base([rev(at(5), "recalled", { competency: "b" })]);
+    const off = a(d, 0);
+    const on = a(d);
+    // b's own acquisition on day 1 already exercised a once; day 5 adds one more.
+    expect(a(base([])).implicit_credits).toBe(1);
+    expect(on.implicit_credits).toBe(2);
+    expect(off.implicit_credits).toBe(0);
+    expect(on.s!).toBeGreaterThan(off.s!);
+    expect(Date.parse(on.due_at!)).toBeGreaterThan(Date.parse(off.due_at!));
+    // Implicit: no first try, no relearning day, no retention claim, and the review clock is not reset.
+    expect(on).toMatchObject({ first_tries: off.first_tries, relearn_days: off.relearn_days, retained: off.retained, last_first_try_at: off.last_first_try_at });
+    // Bounded: at most a full Good review's stability.
+    const full = memoryStates(base([rev(at(5), "recalled", { competency: "a" })]), { now: now(6) }).get("a")!;
+    expect(on.s!).toBeLessThan(full.s!);
+  });
+  it("decays over consecutive implicit credits and gives none for aided, failed or same-day work", () => {
+    const one = a(base([rev(at(5), "recalled", { competency: "b" })]));
+    const two = a(base([rev(at(5), "recalled", { competency: "b" }), rev(at(5.5), "recalled", { competency: "b" })]));
+    expect(two.implicit_credits).toBe(2); // same study day: one credit
+    const later = memoryStates(base([rev(at(3), "recalled", { competency: "b" }), rev(at(5), "recalled", { competency: "b" })]), { now: now(6) }).get("a")!;
+    expect(later.implicit_credits).toBe(3);
+    const after = (x: typeof later, y: typeof later) => Date.parse(x.due_at!) - Date.parse(y.due_at!);
+    expect(after(later, one)).toBeGreaterThan(0);
+    const aided = a(base([rev(at(5), "recalled", { competency: "b", hint_rung: 2 })]));
+    expect(aided.implicit_credits).toBe(1);
+    expect(one.s!).toBeGreaterThan(aided.s!);
+  });
+  it("a failed first try on a dependent pulls its prerequisite's check forward to the next day", () => {
+    const failed = a(base([rev(at(5), "forgot", { competency: "b" })]));
+    expect(failed.implicit_credits).toBe(1);
+    expect(Date.parse(failed.due_at!)).toBeLessThanOrEqual(Date.parse(at(6)));
+    expect(failed.suspect_since).toBe(at(5));
+  });
+});

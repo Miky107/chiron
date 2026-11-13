@@ -10,7 +10,7 @@ const trial = (day: number, item_id: string | undefined, over: Partial<Trial> = 
 });
 const state = (over: Partial<MemoryState> = {}): MemoryState => ({
   unit: "c", competency: "c", kind: "competency", status: "durable", lapsed: false, first_tries: 4, lapses: 0, relearn_days: 0, retained: true, durable: true,
-  requeue_sessions: [], desired_retention: 0.9, deadline_capped: false, trials: 6, ...over,
+  requeue_sessions: [], desired_retention: 0.9, deadline_capped: false, trials: 6, implicit_credits: 0, ...over,
 });
 
 describe("unseen variant (§10, condition 3)", () => {

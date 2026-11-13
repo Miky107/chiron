@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_MODEL, retrievability } from "../src/domain/fsrs.js";
-import { memoryStates, type StudyData } from "../src/domain/memory.js";
+import { ENCOMPASS, memoryStates, trialsOf, type StudyData } from "../src/domain/memory.js";
 import { plan, type Entry, type Plan } from "../src/domain/planner.js";
+import { progress } from "../src/domain/progress.js";
 import type { Competency } from "../src/domain/schema.js";
 import { act, asm, at, attempt, goal, rev, study } from "./helpers/fixtures.js";
 
@@ -31,10 +32,16 @@ function rng(seed: number): () => number {
 interface DayLog { day: number; plan: Plan; spent: number; triage: boolean; retrieved: Set<string> }
 interface Run { logs: DayLog[]; atReview: { day: number; unit: string; p: number; recalled: boolean; capped: boolean }[]; d: StudyData; examDay: number }
 
-function simulate(seed: number): Run {
+/**
+ * `chains`: units come in prerequisite chains of 3 (u00 → u01 → u02, …). `assumed`: the implicit-credit weight the
+ * scheduler uses (§9.7); `real`: the one the hidden learner actually gets, so a scheduler that over-credits shows up
+ * as lost retention.
+ */
+interface SimOpts { chains: boolean; assumed: number; real: number }
+function simulate(seed: number, o: SimOpts = { chains: false, assumed: ENCOMPASS, real: ENCOMPASS }): Run {
   const rand = rng(seed);
   const names = Array.from({ length: UNITS }, (_, i) => `u${String(i).padStart(2, "0")}`);
-  const comps: Record<string, Competency> = Object.fromEntries(names.map((id) => [id, { id, name: id, prerequisites: [], importance: "core" } as unknown as Competency]));
+  const comps: Record<string, Competency> = Object.fromEntries(names.map((id) => [id, { id, name: id, prerequisites: o.chains && Number(id.slice(1)) % 3 ? [`u${String(Number(id.slice(1)) - 1).padStart(2, "0")}`] : [], importance: "core" } as unknown as Competency]));
   const factor = new Map(names.map((u) => [u, 0.8 + 0.45 * rand()]));
   const d = study({ competencies: comps, goals: [goal({ competencies: names, target_date: at(EXAM).slice(0, 10), daily_budget_min: BUDGET, desired_retention: TARGET })] });
   const logs: DayLog[] = [];
@@ -46,7 +53,7 @@ function simulate(seed: number): Run {
     const retrieved = new Set<string>();
     /** The true probability of recall for `unit` right now: the known curve, at the unit's hidden stability. */
     const truth = (unit: string): { p: number; capped: boolean } => {
-      const s = memoryStates(d, { now: new Date(at(day, minute)) }).get(unit);
+      const s = memoryStates(d, { now: new Date(at(day, minute)), encompass: o.real }).get(unit);
       if (!s?.s || !s.last_first_try_at) return { p: 0.5, capped: false };
       const elapsed = (Date.parse(at(day, minute)) - Date.parse(s.last_first_try_at)) / 86_400_000;
       return { p: retrievability(DEFAULT_MODEL, elapsed, s.s * factor.get(unit)!), capped: s.deadline_capped };
@@ -59,7 +66,8 @@ function simulate(seed: number): Run {
       minute += 2;
       return recalled;
     };
-    const p = plan(d, { now: new Date(at(day)), horizon: "today", session_id: session });
+    const views = (t: Date) => { const trials = trialsOf(d); const states = memoryStates(d, { now: t, encompass: o.assumed }, trials); return { trials, states, progress: progress(d, undefined, { trials, states }) }; };
+    const p = plan(d, { now: new Date(at(day)), horizon: "today", session_id: session }, views(new Date(at(day))));
     for (const b of p.blocks) {
       for (const e of b.entries) {
         if (b.kind === "opening_retrieval" || b.kind === "closing_retrieval") { minute += e.est_min; continue; } // free recall: not scheduled
@@ -93,7 +101,7 @@ function simulate(seed: number): Run {
     }
     // Successive relearning: re-plan within the session until nothing is left failed (a few rounds at most).
     for (let round = 0; round < 5; round++) {
-      const again = plan(d, { now: new Date(at(day, minute)), horizon: "next", session_id: session });
+      const again = plan(d, { now: new Date(at(day, minute)), horizon: "next", session_id: session }, views(new Date(at(day, minute))));
       const e = again.blocks[0]?.entries[0];
       if (!e || e.rule !== "requeue") break;
       review(e.target, 0.9);
@@ -105,7 +113,7 @@ function simulate(seed: number): Run {
 }
 
 describe("simulation (§20.2)", () => {
-  const runs = [1, 2, 3].map(simulate);
+  const runs = [1, 2, 3].map((seed) => simulate(seed));
 
   it("keeps measured retention at review between 0.85 and 0.93 at the 0.9 target", () => {
     // Reviews pulled early by a target date (§7.3 deadline cap) are excluded: they are meant to land above the target.
@@ -138,5 +146,24 @@ describe("simulation (§20.2)", () => {
       // The two days before the target are retrieval only.
       for (const day of [r.examDay - 2, r.examDay - 1]) expect(r.logs[day]!.plan.blocks.some((b) => b.kind === "new")).toBe(false);
     }
+  });
+
+  it("with prerequisite chains, implicit credit saves separate prerequisite reviews without losing retention (§9.7)", () => {
+    const prereqs = new Set(Array.from({ length: UNITS }, (_, i) => i).filter((i) => i % 3 < 2).map((i) => `u${String(i).padStart(2, "0")}`));
+    const reviewsOf = (r: Run) => r.logs.flatMap((l) => l.plan.blocks.flatMap((b) => b.entries)).filter((e) => e.rule === "due_review" && prereqs.has(e.target)).length;
+    const rate = (r: Run) => { const xs = r.atReview.filter((x) => !x.capped); return { k: xs.filter((x) => x.recalled).length, n: xs.length, p: xs.reduce((s, x) => s + x.p, 0) }; };
+    let off = 0, on = 0;
+    const kept = { k: 0, n: 0, p: 0 }, base = { k: 0, n: 0, p: 0 };
+    for (const seed of [1, 2, 3]) {
+      // Without credit, and with the scheduler assuming twice the credit the learner really gets.
+      const a = simulate(seed, { chains: true, assumed: 0, real: ENCOMPASS / 2 });
+      const b = simulate(seed, { chains: true, assumed: ENCOMPASS, real: ENCOMPASS / 2 });
+      off += reviewsOf(a); on += reviewsOf(b);
+      for (const [acc, r] of [[base, a], [kept, b]] as const) { const x = rate(r); acc.k += x.k; acc.n += x.n; acc.p += x.p; }
+    }
+    console.log(`prerequisite reviews: ${off} without implicit credit, ${on} with it; retention at review ${(base.k / base.n).toFixed(3)} → ${(kept.k / kept.n).toFixed(3)} (expected ${(base.p / base.n).toFixed(3)} → ${(kept.p / kept.n).toFixed(3)})`);
+    expect(on).toBeLessThan(off);
+    expect(kept.p / kept.n).toBeGreaterThanOrEqual(0.85);
+    expect(kept.p / kept.n).toBeGreaterThanOrEqual(base.p / base.n - 0.03);
   });
 });

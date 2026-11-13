@@ -598,6 +598,18 @@ Assessments feed the scheduler as follows:
 - Fitting personal weights is deferred until at least 1,000 first tries.
 - FSRS-6 is implemented in-house in `src/domain/fsrs.ts` (about 150 lines). There is no runtime dependency.
 
+### 9.7 Implicit credit through prerequisites
+
+Practising a unit also exercises the units it builds on, as in FIRe (Math Academy). Chiron gives that credit only one level deep and bounds it.
+
+- **When.** A counted, unaided first-try success on a unit, graded `Good` or better, credits each *direct* prerequisite that is acquired and not lapsed.
+- **Not twice a day.** A prerequisite gets no credit on a day it was itself tried, and at most one credit a day.
+- **How much.** The prerequisite's stability moves a fraction `w × 0.5^k` of the way towards what an on-time `Good` review would give. `w = 0.5` (`ENCOMPASS`), and `k` counts the credits since the prerequisite's last explicit first try. Implicit credit alone therefore never replaces explicit review: each further credit is worth half the last.
+- **Clock unchanged.** `last_first_try_at` is not moved, so retrievability still decays from the last explicit retrieval. Only the interval grows.
+- **Failure.** A first-try `Again` on the dependent marks each such prerequisite suspect. Its due date is pulled to at most one day later (`suspect_since`), so the learner checks the foundation before building on it again.
+- `implicit_credits` on the memory state counts the study days on which the unit got implicit credit. Implicit credits are never first tries, so they do not count towards `reviews_for_fit` or the mastery claim.
+- **Evidence.** The simulation (§20.2) runs units in chains of 3. The scheduler assumes `w = 0.5`, but the hidden learner gets only `0.25`. Implicit credit still removes about 5% of separate prerequisite reviews. Expected retention at review stays at or above 0.85 and within 0.03 of the no-credit run.
+
 ## 10. Mastery, transfer and the probe bank
 
 ### 10.1 Statuses per competency

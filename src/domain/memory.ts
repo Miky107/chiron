@@ -172,9 +172,16 @@ export interface MemoryState {
   /** The goal date shortened the interval. */
   deadline_capped: boolean;
   trials: number;
+  /** Study days on which an unaided recall of a dependent strengthened this unit implicitly (FIRe, §9.7). Never a first try. */
+  implicit_credits: number;
+  /** A dependent was failed on a first try after this unit's last first try: check it by the next day (§9.7). */
+  suspect_since?: string;
 }
 
-export interface MemoryOpts { now: Date; model?: Fsrs }
+/** `encompass`: weight of the implicit credit a dependent's recall gives each direct prerequisite (§9.7); 0 turns it off. */
+export interface MemoryOpts { now: Date; model?: Fsrs; encompass?: number }
+/** Default implicit-credit weight: half of a Good review's stability gain, halved again per credit since the last explicit first try. */
+export const ENCOMPASS = 0.5;
 
 interface Run {
   core?: MemoryCore & { r: number };
@@ -191,6 +198,10 @@ interface Run {
   firsts: number;
   trials: number;
   sessions: Map<string, { correct: number; lastT: number; lastIdx: number; failedPending: boolean }>;
+  implicit: Set<string>;
+  /** Implicit credits since the last explicit first try: each halves the next one. */
+  implicitRun: number;
+  suspect?: number;
 }
 
 /** Retention target for a unit: the highest among active goals that include it (default 0.9). */
@@ -217,7 +228,29 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
   const units = new Set<string>(Object.keys(d.competencies));
   for (const a of d.activities) for (const c of compsOf(a)) units.add(c);
   for (const u of units) meta.set(u, { competency: u, kind: "competency" });
-  const newRun = (): Run => ({ days: new Map(), lapsed: false, lapses: 0, retained: false, relearn: new Set(), lastSuccessDelay: 0, firsts: 0, trials: 0, sessions: new Map() });
+  const newRun = (): Run => ({ days: new Map(), lapsed: false, lapses: 0, retained: false, relearn: new Set(), lastSuccessDelay: 0, firsts: 0, trials: 0, sessions: new Map(), implicit: new Set(), implicitRun: 0 });
+  const w = opts.encompass ?? ENCOMPASS;
+  /**
+   * FIRe (§9.7): a counted, unaided recall of a competency is a partial review of each acquired direct prerequisite. Its
+   * stability moves `w` of the way to what a Good review then would give, without resetting its review clock or counting
+   * as a first try; once per study day, halving with each credit since the prerequisite's last explicit first try.
+   * A counted failure instead marks the prerequisites suspect, so they are checked by the next day.
+   */
+  const encompass = (tr: Trial) => {
+    if (w <= 0 || tr.unit !== tr.competency || !tr.counted) return;
+    const credit = tr.correct && tr.unaided && tr.grade >= GOOD;
+    if (!credit && tr.grade !== AGAIN) return;
+    for (const p of d.competencies[tr.unit]?.prerequisites ?? []) {
+      const rp = runs.get(p);
+      if (!rp?.core || rp.acquired === undefined || rp.lastFirst === undefined || rp.lastFirst >= tr.t) continue;
+      if (!credit) { rp.suspect = tr.t; continue; }
+      if (rp.lapsed || rp.lastFirstDay === tr.day || rp.implicit.has(tr.day)) continue;
+      const full = fsrsReview(m, rp.core, (tr.t - rp.lastFirst) / DAY, GOOD);
+      if (full.s > rp.core.s) rp.core = { ...rp.core, s: rp.core.s + w * 0.5 ** rp.implicitRun * (full.s - rp.core.s) };
+      rp.implicit.add(tr.day);
+      rp.implicitRun++;
+    }
+  };
 
   trials.forEach((tr, idx) => {
     if (!meta.has(tr.unit)) meta.set(tr.unit, { competency: tr.competency, kind: tr.unit === tr.competency ? "competency" : "item" });
@@ -241,6 +274,7 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
       }
       run.lastFirst = tr.t;
       run.lastFirstDay = tr.day;
+      run.implicitRun = 0;
     } else if (tr.correct && today.failed && !today.boosted && run.core) {
       run.core = { ...run.core, s: shortTermStability(m, run.core.s, tr.grade) };
       today.boosted = true;
@@ -259,6 +293,7 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
       if (byAssessment || ses.correct >= ACQUIRE_TRIALS) { run.acquired = tr.t; run.acquiredDay = tr.day; }
     }
     run.sessions.set(tr.session, ses);
+    encompass(tr);
   });
 
   const goals = activeGoals(d.goals);
@@ -269,7 +304,7 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
     const st: MemoryState = {
       unit, competency: mt.competency, kind: mt.kind, status: "not_started", lapsed: run.lapsed, first_tries: run.firsts, lapses: run.lapses,
       relearn_days: run.relearn.size, retained: false, durable: false, requeue_sessions: [...run.sessions].filter(([, s]) => s.failedPending).map(([k]) => k),
-      desired_retention: r, deadline_capped: false, trials: run.trials,
+      desired_retention: r, deadline_capped: false, trials: run.trials, implicit_credits: run.implicit.size,
     };
     if (run.trials) st.status = "learning";
     if (run.core && run.lastFirst !== undefined) {
@@ -291,6 +326,10 @@ export function memoryStates(d: StudyData, opts: MemoryOpts, trials: Trial[] = t
         due = Math.max(run.lastFirst + DAY, Math.min(due, target - 2 * DAY));
         st.deadline_capped = true;
       } else if (cap !== undefined && days === cap) st.deadline_capped = true;
+      if (run.suspect !== undefined && run.suspect > run.lastFirst) {
+        due = Math.min(due, Math.max(run.suspect + DAY, run.acquired + DAY));
+        st.suspect_since = new Date(run.suspect).toISOString();
+      }
       st.due_at = new Date(due).toISOString();
     }
     out.set(unit, st);
