@@ -1,6 +1,6 @@
 ---
 name: chiron-start
-description: "Use when the user starts, continues or resumes studying, or asks what to study today, what is next or how they are doing: 'what should I study today', 'continue my study', 'where did I leave off', 'how am I doing', 'show my progress', 'qué estudio hoy', 'sigamos estudiando', 'cómo voy'. Opens and closes a recorded session. Not for one-off factual questions."
+description: "Use when the user starts, continues or resumes studying, or asks what to study today, what is next or how they are doing: 'what should I study today', 'continue my study', 'where did I leave off', 'how am I doing', 'show my progress', 'qué estudio hoy', 'cómo voy'. Opens and closes a recorded session. Not for one-off factual questions. Not for recalling personal notes or saved facts."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->

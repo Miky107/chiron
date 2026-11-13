@@ -61,6 +61,12 @@ describe("packaging", () => {
       expect(m![1]!.toLowerCase(), d).not.toContain("chiron");
     }
   });
+  it("descriptions leave single explanations and personal notes to other tools", () => {
+    const desc = (d: string) => /^description: "([^"\n]+)"$/m.exec(fs.readFileSync(`skills/${d}/SKILL.md`, "utf8"))![1]!;
+    expect(desc("chiron-learn")).toBe("Use when the user wants to learn a subject over time, from scratch or in depth: 'I want to learn X', 'teach me X from scratch', 'quiero aprender X', 'enséñame X desde cero', 'quiero dominar X'. Opens or reuses a study, asks a prediction question before any explanation, and records the first retrieval. Not for explaining a single idea or question now, quick lookups, or resuming a study session.");
+    expect(desc("chiron-start").endsWith(" Not for recalling personal notes or saved facts.")).toBe(true);
+    expect(desc("chiron-review").endsWith(" Reviews items from a study. Not for summarizing notes or rehearsing personally saved memories.")).toBe(true);
+  });
   it("every skill embeds the shared tutor contract and CLI fallback byte for byte, right after the frontmatter", () => {
     const shared = ["tutor-contract.md", "cli-fallback.md"].map((f) => fs.readFileSync(`skills/_shared/${f}`, "utf8").trim()).join("\n\n");
     for (const d of SKILLS) {

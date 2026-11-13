@@ -20,10 +20,10 @@ cases:
   - { expect: chiron-plan, lang: es, prompt: "Arma mi plan de estudio para este semestre." }
   - { expect: chiron-plan, lang: en, prompt: "I have a calculus final in two weeks. Plan a 40-minute study session on derivative and integral rules." }
   # chiron-learn
-  - { expect: chiron-learn, lang: en, prompt: "Teach me how eigenvectors work." }
-  - { expect: chiron-learn, lang: en, prompt: "Help me understand recursion so I can write it myself." }
-  - { expect: chiron-learn, lang: en, prompt: "Can I derive the quadratic formula on my own? Guide me." }
-  - { expect: chiron-learn, lang: es, prompt: "Enséñame qué es una derivada parcial." }
+  - { expect: chiron-learn, lang: en, prompt: "Teach me linear algebra from scratch." }
+  - { expect: chiron-learn, lang: en, prompt: "I want to learn statistics properly over the next few months." }
+  - { expect: chiron-learn, lang: en, prompt: "I want to learn Rust in depth, starting from zero." }
+  - { expect: chiron-learn, lang: es, prompt: "Quiero dominar el cálculo multivariable." }
   - { expect: chiron-learn, lang: es, prompt: "Quiero aprender probabilidad condicional a fondo." }
   - { expect: chiron-learn, lang: es, prompt: "Quiero aprender valores propios desde cero." }
   # chiron-practice
