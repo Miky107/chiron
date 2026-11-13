@@ -4,7 +4,7 @@ import { SCHEMAS } from "../core/version.js";
 import { compsOf, DAY, effective } from "../domain/evidence.js";
 import { assistanceForRung, checkItem, revealKey, PASSIVE_SHARE, RUNG_NAMES } from "../domain/hints.js";
 import { requireMisconception } from "../domain/calibration.js";
-import { confusableGroups, interleave } from "../domain/interleave.js";
+import { confusableGroups, interleave, partnerGaps } from "../domain/interleave.js";
 import { variantGap } from "../domain/mastery.js";
 import { activeGoals, type StudyData } from "../domain/memory.js";
 import { plan, type Horizon } from "../domain/planner.js";
@@ -276,7 +276,7 @@ export async function practiceSet(ctx: Ctx, i: { competencies?: string[] | undef
   const chosen = pool.filter((x) => { const n = counts.get(x.competency) ?? 0; if (n >= per) return false; counts.set(x.competency, n + 1); return true; }).slice(0, i.size);
   const entries = chosen.map((x) => ({ competency: x.competency, item_id: x.id, kind: x.kind, prompt: x.prompt, est_min: x.est_minutes ?? ITEM_MINUTES[x.kind] }));
   const il = i.mode === "blocked" ? { entries: entries.map((e) => ({ ...e, method_id_step: false })), mode: "blocked" as const, reason: "blocked on request" } : interleave(entries, confusableGroups(d.competencies, d.reviews), states, now);
-  const gaps = [...scope].flatMap((c) => variantGap(c, d.items!).map((g) => `${c}: ${g}`));
+  const gaps = [...scope].flatMap((c) => [...variantGap(c, d.items!), ...partnerGaps(c, d.competencies, d.items!)].map((g) => `${c}: ${g}`));
   return { set_id: `set_${now.getTime().toString(36)}`, mode: il.mode, reason: il.reason, items: il.entries, gaps, ...(chosen.length < i.size ? { note: `only ${chosen.length} item(s) available; author more with chiron_item_upsert` } : {}) };
 }
 

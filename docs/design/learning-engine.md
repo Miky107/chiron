@@ -452,6 +452,7 @@ Expertise chooses the scaffold of `ladder` and `new` candidates (digest §9).
 5. Competencies first acquired less than 1 day ago stay blocked (digest §5). They are served together, not mixed.
 6. If only one competency is available, return a blocked set with `reason: "no confusable partner due"`.
 7. Interleaving needs items. A `new` or `prerequisite` entry for a competency with fewer than 2 non-prequestion items asks, in its reason, for the missing variants (same method, different surface) through `chiron_item_upsert` while the unit is being acquired.
+8. A pair cannot be interleaved when one side has no items. When a declared look-alike (`confusable_with`, either direction) has no non-prequestion item, the `due_review` entry of its partner and the `gaps` of `chiron_practice_set` name it and ask for a variant of it through `chiron_item_upsert`.
 
 ### 7.6 Success band
 

@@ -1,6 +1,6 @@
 import { DAY } from "./evidence.js";
 import type { MemoryState } from "./memory.js";
-import type { Competency, Review } from "./schema.js";
+import type { Competency, Item, Review } from "./schema.js";
 
 /**
  * Interleaving (§7.5): mixing look-alike problems trains choosing the method, not just running it. It helps only
@@ -22,6 +22,17 @@ export function confusableGroups(comps: Record<string, Pick<Competency, "confusa
   const out = new Map<string, Set<string>>();
   for (const g of groups.values()) for (const c of g) out.set(c, g);
   return out;
+}
+
+/**
+ * Look-alikes of `comp` with no live practice item (prequestions aside): interleaving needs an item on each side, so
+ * ask for a variant of each. Only declared `confusable_with` pairs count here, in either direction.
+ */
+export function partnerGaps(comp: string, comps: Record<string, Pick<Competency, "confusable_with">>, items: Pick<Item, "competency" | "kind" | "retired">[]): string[] {
+  const partners = new Set([...(comps[comp]?.confusable_with ?? []), ...Object.entries(comps).filter(([, v]) => v.confusable_with?.includes(comp)).map(([k]) => k)]);
+  partners.delete(comp);
+  const has = new Set(items.filter((i) => !i.retired && i.kind !== "prequestion").map((i) => i.competency));
+  return [...partners].filter((p) => !has.has(p)).sort().map((p) => `its look-alike ${p} has no practice items, so it cannot be interleaved with ${comp}: write a variant of ${p} with chiron_item_upsert`);
 }
 
 /**

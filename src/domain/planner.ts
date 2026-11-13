@@ -2,7 +2,7 @@ import { pendingFollowups } from "./calibration.js";
 import { compsOf, DAY, effective } from "./evidence.js";
 import { coverage, week } from "./forecast.js";
 import { hash32 } from "./fsrs.js";
-import { confusableGroups, interleave } from "./interleave.js";
+import { confusableGroups, interleave, partnerGaps } from "./interleave.js";
 import { activeGoals, band, bandTarget, memoryStates, studyDay, trialsOf, type MemoryState, type StudyData, type Trial } from "./memory.js";
 import { CLOSING_MIN, coverageNote, dependents, examWindowCap, NEW_MIN, OPENING_MIN, PART1_MIN, REVIEW_MIN, round1, RULES, startedUnits, WEIGHT, type Block, type Ctx, type Deferred, type DeferReason, type Entry, type Plan, type PlanOpts, type Precomputed } from "./plan-core.js";
 import { progress } from "./progress.js";
@@ -81,7 +81,8 @@ function candidates(c: Ctx, sessionId?: string): { list: (Entry & { priority: nu
       // Self-explanation (§6): a deterministic third of reviews of units not yet durable add one why/when-it-fails prompt.
       const why = !s.durable && hash32(`${s.unit}:${s.last_first_try_at ?? ""}`) % 3 === 0;
       const ask = why ? "; after a correct answer ask: why does this hold, and when would it fail? Judge the answer against the item's key ideas and record whether it covered them as the review's elaboration" : "";
-      list.push({ ...withItem({ rule: "due_review", target: s.competency, reason: `due since ${s.due_at.slice(0, 10)}; estimated recall now ${r}${s.lapsed ? " (lapsed)" : ""}${ask}`, evidence: last ? [last.id] : [] }, it, REVIEW_MIN), ...(why ? { elaborate: true as const } : {}), priority: priority(c, s) });
+      const gap = s.kind === "competency" ? partnerGaps(s.competency, c.comps, c.items).map((g) => `; ${g}`).join("") : "";
+      list.push({ ...withItem({ rule: "due_review", target: s.competency, reason: `due since ${s.due_at.slice(0, 10)}; estimated recall now ${r}${s.lapsed ? " (lapsed)" : ""}${gap}${ask}`, evidence: last ? [last.id] : [] }, it, REVIEW_MIN), ...(why ? { elaborate: true as const } : {}), priority: priority(c, s) });
     }
   }
   for (const f of pendingFollowups(c.trials, c.states)) {
