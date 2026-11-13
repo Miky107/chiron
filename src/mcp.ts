@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { VERSION } from "./core/version.js";
-import { configDirOf } from "./storage/project.js";
+import { logPath } from "./server-log.js";
 import type { Outcome, Tool } from "./tools/registry.js";
 
 // The MCP server never exits before answering initialize: when the tools cannot load it still connects, says why in
@@ -30,15 +30,9 @@ export async function loadParts(): Promise<ServerParts> {
   return { tools: TOOLS, instructions: SERVER_INSTRUCTIONS, call: (name, args) => invoke(rt, name, args, { discover: false }) };
 }
 
-/** Where start-up problems are written: the host's plugin data dir, else Chiron's config dir. */
-export function logPath(env: Env): string {
-  const dir = env["CLAUDE_PLUGIN_DATA"] || env["PLUGIN_DATA"] || configDirOf({ env });
-  return path.join(dir, "server.log");
-}
-
 /** Append one line; logging must never be the thing that stops the server. */
 export function logLine(env: Env, what: string, e: unknown): string {
-  const file = logPath(env);
+  const file = logPath({ env });
   const cause = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
   const stack = e instanceof Error && e.stack ? e.stack.split("\n").slice(1, 4).map((l) => l.trim()).join(" | ") : "";
   try {

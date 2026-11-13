@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { doctor } from "../src/doctor.js";
 import { loadParts, serve } from "../src/mcp.js";
 
 async function connect(load: Parameters<typeof serve>[1], env: Record<string, string>) {
@@ -45,5 +46,16 @@ describe("MCP start-up (U2)", () => {
       expect(await fs.readFile(path.join(data, "nested", "server.log"), "utf8"), key).toContain("start-up failed");
       await client.close();
     }
+  });
+
+  it("doctor shows the last logged start-up problem, and passes when nothing is logged", async () => {
+    const data = await fs.mkdtemp(path.join(os.tmpdir(), "chiron-boot-"));
+    const env = { CLAUDE_PLUGIN_DATA: data };
+    const rt = { env, configDir: data, clock: { now: () => new Date() } } as unknown as Parameters<typeof doctor>[0];
+    const check = async () => (await doctor(rt, { pluginRoot: data })).checks.find((c: { name: string }) => c.name === "server_log");
+    expect(await check()).toMatchObject({ status: "pass" });
+    const client = await connect(async () => { throw new Error("zod missing"); }, env);
+    await client.close();
+    expect(await check()).toMatchObject({ status: "warn", detail: expect.stringContaining("zod missing") });
   });
 });

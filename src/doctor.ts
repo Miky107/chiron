@@ -4,6 +4,7 @@ import { ChironError } from "./core/errors.js";
 import { CHIRON_DIR, VERSION } from "./core/version.js";
 import { INDEX_REL, inspectIndex } from "./storage/index-cache.js";
 import { configDirOf, readRegistry, resolveProject, type Project, type Runtime } from "./storage/project.js";
+import { logPath } from "./server-log.js";
 import { TOOLS } from "./tools/registry.js";
 
 // `chiron doctor` (design §15.4): in-process checks only. It reads files and stats paths; it never starts a
@@ -49,6 +50,15 @@ async function pluginCheck(root: string): Promise<Check[]> {
     detail: `${TOOLS.length} tools registered in this build; the stdio handshake is exercised by the release smoke test (doctor starts no processes)`,
   });
   return out;
+}
+
+/** The MCP server logs why it could not start instead of dying silently; surface the last such line. */
+async function serverLogCheck(rt: Runtime): Promise<Check> {
+  const file = logPath(rt);
+  const last = (await fsp.readFile(file, "utf8").catch(() => "")).trim().split("\n").at(-1);
+  return last
+    ? { name: "server_log", status: "warn", detail: `last MCP start-up problem: ${last.slice(0, 500)}`, hint: `fix the cause, then delete ${file}` }
+    : { name: "server_log", status: "pass", detail: `no MCP start-up problems logged (${file})` };
 }
 
 async function registryCheck(rt: Runtime): Promise<Check> {
@@ -99,7 +109,7 @@ async function indexCheck(root: string): Promise<Check> {
 
 /** Run every check. `pluginRoot` is the folder holding server/ and cli/. */
 export async function doctor(rt: Runtime, opts: { pluginRoot: string; nodeVersion?: string; project?: { project_root?: string } | { project?: string } }) {
-  const checks: Check[] = [nodeCheck(opts.nodeVersion ?? process.versions.node), ...(await pluginCheck(opts.pluginRoot)), await registryCheck(rt)];
+  const checks: Check[] = [nodeCheck(opts.nodeVersion ?? process.versions.node), ...(await pluginCheck(opts.pluginRoot)), await serverLogCheck(rt), await registryCheck(rt)];
   try {
     const p = await resolveProject(rt, opts.project ?? {}, { discover: true });
     checks.push(...(await projectChecks(p)));
