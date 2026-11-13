@@ -46,8 +46,17 @@ export interface DetectInput {
   files: { path: string; content: string }[];
   env: Env;
   platform?: string | undefined;
+  /** A runner prefix supplies the toolchain, so an executable missing from PATH is not missing. */
+  prefixed?: boolean | undefined;
 }
-export interface Detected { toolchain: Toolchain; test_command: string; hidden_test_command?: (hiddenRel: string) => string | undefined; warnings: string[] }
+/** Why the tests cannot run on this machine: the lab is still written, and its check is recorded as not_run. */
+export interface Missing { reason: string; install: string; available: string[] }
+export interface Detected {
+  toolchain: Toolchain; test_command: string; hidden_test_command?: (hiddenRel: string) => string | undefined; warnings: string[];
+  /** Marker files found in the lab, the files about to be written, or its parent folders up to the project. */
+  markers: string[];
+  missing?: Missing;
+}
 
 const MARKERS = ["package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod", "CMakeLists.txt", "deno.json", "*.cabal", "Makefile"] as const;
 const MARKER_LANG: Record<string, string> = {
@@ -85,15 +94,16 @@ async function commandFor(lang: string, markers: Map<string, string>, i: DetectI
   const has = (n: string) => markers.has(n);
   const warnings: string[] = [];
   const need = LANGUAGES[lang]!.needsMarker;
-  if (need && !has(need)) warnings.push(`no ${need} in the lab or its parent folders: include one in files so the test command works`);
+  // Rust labs without a Cargo.toml get one written (see labs.ts), so only the others need a warning.
+  if (need && !has(need) && lang !== "rust") warnings.push(`no ${need} in the lab or its parent folders: include one in files so the test command works`);
   switch (lang) {
     case "python": {
       const uv = await onPath("uv", i.env, i.platform);
       const py = uv ? "uv" : (await onPath("python3", i.env, i.platform)) ? "python3" : (await onPath("python", i.env, i.platform)) ? "python" : "python3";
-      const run = uv ? (has("pyproject.toml") ? "uv run pytest" : "uv run --with pytest pytest") : `${py} -m pytest`;
-      // `python -m pytest` puts the lab folder (the cwd) on sys.path, so hidden tests can import learner modules.
-      const mod = uv ? (has("pyproject.toml") ? "uv run python -m pytest" : "uv run --with pytest python -m pytest") : `${py} -m pytest`;
-      return { cmd: run, hidden: (h) => `${mod} ${h}`, exe: py, warnings };
+      // `python -m pytest` puts the lab folder (the cwd) on sys.path, so visible and hidden tests import learner modules
+      // the same way. Without a pyproject of the learner's own, uv must not adopt the lab as a project.
+      const run = uv ? (has("pyproject.toml") ? "uv run python -m pytest" : "uv run --no-project --with pytest python -m pytest") : `${py} -m pytest`;
+      return { cmd: run, hidden: (h) => `${run} ${h}`, exe: py, warnings };
     }
     case "javascript":
     case "typescript": {
@@ -114,10 +124,17 @@ async function available(i: DetectInput): Promise<string[]> {
   return out;
 }
 
-async function missing(i: DetectInput, why: string, lang?: string): Promise<never> {
+/** No language could be chosen at all: there is nothing to scaffold, so this one still fails. */
+async function unknown(i: DetectInput, why: string): Promise<never> {
   const avail = await available(i);
-  const hint = lang ? LANGUAGES[lang]?.install ?? `install a ${lang} toolchain` : "pass language explicitly, or include a marker file (package.json, pyproject.toml, Cargo.toml, go.mod, ...)";
+  const hint = "pass language explicitly, or include a marker file (package.json, pyproject.toml, Cargo.toml, go.mod, ...)";
   throw new ChironError("TOOLCHAIN_MISSING", `${why}; no files were written`, `${hint}. Toolchains found on PATH: ${avail.join(", ") || "none"}.`, { available: avail });
+}
+
+async function lacking(i: DetectInput, exe: string, reason: string, install: string, warnings: string[]): Promise<Missing | undefined> {
+  if (await onPath(exe, i.env, i.platform)) return undefined;
+  if (i.prefixed) { warnings.push(`${exe} is not on PATH: the commands run through the runner prefix`); return undefined; }
+  return { reason, install, available: await available(i) };
 }
 
 /** Explicit language → marker files in the lab and its parents (up to the project) → file extensions → PATH. */
@@ -140,8 +157,9 @@ export async function detectToolchain(i: DetectInput): Promise<Detected> {
   } else {
     const m = MARKERS.find((n) => markers.has(n) && (n !== "Makefile" || /^test\s*:/m.test(markers.get(n)!)));
     if (m === "Makefile") {
-      if (!(await onPath("make", i.env, i.platform))) return missing(i, "the Makefile has a test target but make is not on PATH");
-      return { toolchain: { name: "make", language: "other", detected_by: "marker:Makefile" }, test_command: "make test", warnings: [] };
+      const warnings: string[] = [];
+      const miss = await lacking(i, "make", "the Makefile has a test target but make is not on PATH", "install make (and a compiler) with the system package manager", warnings);
+      return { toolchain: { name: "make", language: "other", detected_by: "marker:Makefile" }, test_command: "make test", warnings, markers: [...markers.keys()], ...(miss ? { missing: miss } : {}) };
     }
     if (m) { lang = MARKER_LANG[m]!; by = `marker:${m}`; }
     else {
@@ -151,18 +169,20 @@ export async function detectToolchain(i: DetectInput): Promise<Detected> {
       if (best) { lang = best[0]; by = `extension:${LANGUAGES[best[0]]!.ext[0]}`; }
       else {
         lang = (await available(i))[0];
-        if (!lang) return missing(i, "no language given, no marker file and no known toolchain on PATH");
+        if (!lang) return unknown(i, "no language given, no marker file and no known toolchain on PATH");
         by = "path";
       }
     }
   }
   const c = await commandFor(lang, markers, i);
   const exe = c.exe ?? LANGUAGES[lang]!.exe[0]!;
-  if (!(await onPath(exe, i.env, i.platform))) return missing(i, `${lang} toolchain not found on PATH (looked for ${exe})`, lang);
+  const miss = await lacking(i, exe, `${lang} toolchain not found on PATH (looked for ${exe})`, LANGUAGES[lang]!.install, c.warnings);
   return {
     toolchain: { name: exe, language: lang, detected_by: by === "path" ? `path:${exe}` : by },
     test_command: c.cmd,
     ...(c.hidden ? { hidden_test_command: c.hidden } : {}),
     warnings: c.warnings,
+    markers: [...markers.keys()],
+    ...(miss ? { missing: miss } : {}),
   };
 }

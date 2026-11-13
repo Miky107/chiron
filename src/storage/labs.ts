@@ -8,7 +8,7 @@ import { createTextExclusive, ensureDir, resolveInside, toProjectRel } from "./f
 import { newId, PREFIX } from "./ids.js";
 import { listKind, persist, type Ctx } from "./records.js";
 import { createActivity, readCompetencies } from "./store.js";
-import { detectToolchain } from "./toolchain.js";
+import { detectToolchain, type Detected } from "./toolchain.js";
 
 export interface LabFile { path: string; content: string; visibility: "learner" | "hidden" | "reference" }
 export interface LabInput {
@@ -18,6 +18,7 @@ export interface LabInput {
   item_id?: string | undefined;
   language?: string | undefined;
   dir?: string | undefined;
+  runner_prefix?: string | undefined;
   files: LabFile[];
 }
 
@@ -62,9 +63,42 @@ const TEST_FILE = /(^|\/)(test_[^/]*|[^/]*_test\.[^/]+|[^/]*\.(test|spec)\.[^/]+
  * Run a toolchain's tests over the lab plus its hidden tests without touching the learner's folder: copy both into a
  * fresh folder under .chiron/cache/checks (ignored by git), run there, delete the copy and keep the exit status. POSIX shell only.
  */
+const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 function overlayCommand(cmd: string, hiddenRel: string, tmpRel: string): string {
-  const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
   return `mkdir -p ${q(tmpRel)} && d=$(mktemp -d ${q(tmpRel)}/check-XXXXXX) && cp -R . "$d"/ && cp -R ${q(hiddenRel)}/. "$d"/ && (cd "$d" && ${cmd}); s=$?; rm -rf "$d"; exit $s`;
+}
+
+/** A runner prefix starts one program, so a command with shell operators goes through `sh -c`. */
+function prefixed(prefix: string | undefined, cmd: string): string {
+  if (!prefix) return cmd;
+  return /[;&|<>()$`]/.test(cmd) ? `${prefix} sh -c ${q(cmd)}` : `${prefix} ${cmd}`;
+}
+
+const RESERVED_CRATES = new Set(["test", "core", "std", "alloc", "proc_macro", "self", "crate", "super"]);
+/** The crate name `cargo new --lib --name <snake>` would need for this folder: `01-own-it` is not a valid crate name. */
+export function crateName(dirRel: string): string {
+  const n = path.posix.basename(dirRel).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return !n || /^\d/.test(n) || RESERVED_CRATES.has(n) ? (n ? `lab_${n}` : "lab") : n;
+}
+
+/**
+ * The files a fresh lab needs before its test command can work, written only where the learner gave none:
+ * a Rust lab gets what `cargo new --lib --name <snake>` makes; a Python lab gets `pythonpath = ["."]` for pytest.
+ */
+async function scaffoldFor(tc: Detected, dirRel: string, dirAbs: string, learner: LabFile[]): Promise<{ command?: string; files: LabFile[] }> {
+  const given = (p: string) => learner.some((f) => f.path === p) || exists(path.join(dirAbs, p));
+  const files: LabFile[] = [];
+  const lang = tc.toolchain.language;
+  if (lang === "rust" && !tc.markers.includes("Cargo.toml")) {
+    const name = crateName(dirRel);
+    files.push({ path: "Cargo.toml", content: `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n`, visibility: "learner" });
+    if (!(await given("src/lib.rs")) && !(await given("src/main.rs"))) files.push({ path: "src/lib.rs", content: "\n", visibility: "learner" });
+    return { command: `cargo new --lib --name ${name}`, files };
+  }
+  if (lang === "python" && !tc.markers.includes("pyproject.toml") && !(await given("pytest.ini"))) {
+    files.push({ path: "pyproject.toml", content: "# Lets pytest import the lab's modules from tests in any folder.\n[tool.pytest.ini_options]\npythonpath = [\".\"]\n", visibility: "learner" });
+  }
+  return { files };
 }
 
 /** Format-specific advice, so a lab is usable for what it claims to practise (LEARNING_SCIENCE.md §17). */
@@ -115,10 +149,17 @@ export async function createLab(ctx: Ctx, i: LabInput) {
   const title = i.title ?? `${i.format.replace(/_/g, " ")} ${i.competency}`;
   const dirRel = i.dir ? cleanRel(i.dir) : await defaultDir(ctx, i.competency, title);
   const dirAbs = await resolveInside(root, dirRel);
-  const learner = files.filter((f) => f.visibility === "learner");
+  const prefix = i.runner_prefix ?? ctx.project.meta.settings?.runner_prefix;
+  if (prefix !== undefined && !/^[^\r\n\0]{1,200}$/.test(prefix)) throw new ChironError("INVALID_INPUT", "runner_prefix must be one line of at most 200 characters");
 
-  const tc = await detectToolchain({ language: i.language, dir: dirAbs, root: await fs.realpath(root), files: learner, env: ctx.rt.env, platform: ctx.rt.platform });
+  const tc = await detectToolchain({ language: i.language, dir: dirAbs, root: await fs.realpath(root), files: files.filter((f) => f.visibility === "learner"), env: ctx.rt.env, platform: ctx.rt.platform, prefixed: prefix !== undefined });
+  const scaffold = await scaffoldFor(tc, dirRel, dirAbs, files.filter((f) => f.visibility === "learner"));
+  files.push(...scaffold.files);
+  const learner = files.filter((f) => f.visibility === "learner");
   warnings.push(...tc.warnings, ...formatWarnings(i.format, files));
+  const testCommand = prefixed(prefix, tc.test_command);
+  const miss = tc.missing;
+  if (miss) warnings.push(`${miss.reason}: the files were written, but the tests cannot run here. To run them, ${miss.install} (ask before installing anything), or pass runner_prefix`);
 
   const id = newId(PREFIX.lab, ctx.rt.clock);
   const stateRel = `${CHIRON_DIR}/labs/${id}`;
@@ -139,7 +180,8 @@ export async function createLab(ctx: Ctx, i: LabInput) {
   const hiddenPy = files.filter((f) => f.visibility === "hidden" && f.path.endsWith(".py"));
   const hiddenArg = tc.toolchain.language === "python" && hiddenPy.some((f) => !PYTEST.test(f.path)) ? hiddenPy.map((f) => `${hiddenRel}/${f.path}`).join(" ") : hiddenRel;
   const hiddenCmd = !hasHidden ? undefined
-    : tc.hidden_test_command?.(hiddenArg) ?? (ctx.rt.platform !== "win32" && dirRel !== "." ? overlayCommand(tc.test_command, hiddenRel, tmpRel) : undefined);
+    : tc.hidden_test_command ? prefixed(prefix, tc.hidden_test_command(hiddenArg)!)
+      : ctx.rt.platform !== "win32" && dirRel !== "." ? overlayCommand(testCommand, hiddenRel, tmpRel) : undefined;
 
   await ensureDir(root, dirRel);
   const created: string[] = [];
@@ -165,12 +207,12 @@ export async function createLab(ctx: Ctx, i: LabInput) {
 
   const rec: Lab = {
     schema: SCHEMAS.lab, id, project_id: ctx.project.meta.id, competency: i.competency, ...(i.item_id ? { item_id: i.item_id } : {}),
-    format: i.format, title, dir: dirRel, toolchain: tc.toolchain, test_command: tc.test_command,
-    ...(hiddenCmd ? { hidden_test_command: hiddenCmd } : {}),
+    format: i.format, title, dir: dirRel, toolchain: tc.toolchain, test_command: testCommand,
+    ...(hiddenCmd ? { hidden_test_command: hiddenCmd } : {}), ...(prefix ? { runner_prefix: prefix } : {}), ...(miss ? { not_run: miss } : {}),
     learner_files: learner.map((f) => f.path), hidden_files: files.filter((f) => f.visibility === "hidden").map((f) => f.path),
     reference_files: files.filter((f) => f.visibility === "reference").map((f) => f.path), activities, created_at: iso(ctx.rt.clock.now()),
   };
-  if (hasHidden && !rec.hidden_test_command) warnings.push(`hidden tests cannot be run in place here: copy the lab and ${stateRel}/hidden into a folder under ${CHIRON_DIR}/cache/checks, run ${tc.test_command} there, then delete the copy`);
+  if (hasHidden && !rec.hidden_test_command) warnings.push(`hidden tests cannot be run in place here: copy the lab and ${stateRel}/hidden into a folder under ${CHIRON_DIR}/cache/checks, run ${testCommand} there, then delete the copy`);
   const uncollected = tc.toolchain.language === "python" ? learner.filter((f) => f.path.endsWith(".py") && /(^|\/)(check|tests?|examples?)[^/]*\.py$/i.test(f.path) && !PYTEST.test(f.path)).map((f) => f.path) : [];
   if (uncollected.length) warnings.push(`pytest collects only test_*.py and *_test.py files, so ${uncollected.join(", ")} will not run: rename ${uncollected.length > 1 ? "them" : "it"} (for example test_examples.py)`);
   if (!learnerTests) warnings.push(hasHidden
@@ -181,8 +223,14 @@ export async function createLab(ctx: Ctx, i: LabInput) {
     lab_id: saved.id, dir: saved.dir, language: saved.toolchain.language, toolchain: saved.toolchain, test_command: saved.test_command,
     ...(saved.hidden_test_command ? { hidden_test_command: saved.hidden_test_command } : {}),
     run_from: saved.dir, hidden_dir: `${stateRel}/hidden`, ...(saved.reference_files.length ? { reference_dir: `${stateRel}/reference` } : {}),
-    created_files: created, ...(activities.length ? { activities } : {}), warnings, learner_can_run_tests: learnerTests,
-    learner_brief: `Your files are in ${dirRel}/ (${rec.learner_files.join(", ")}).` + (learnerTests ? ` Run \`${saved.test_command}\` there to check your work.` : " Tell me when you want your work checked."),
+    created_files: created, ...(scaffold.files.length ? { scaffold: { ...(scaffold.command ? { command: scaffold.command } : {}), files: scaffold.files.map((f) => f.path) } } : {}),
+    ...(activities.length ? { activities } : {}), warnings, learner_can_run_tests: learnerTests && !miss,
+    ...(miss ? {
+      not_run: miss,
+      check: { id: "tests", kind: "test_run", description: `the lab's tests (${saved.test_command})`, status: "not_run", executed_by: "nobody", command: saved.test_command, reason_not_run: miss.reason },
+    } : {}),
+    learner_brief: `Your files are in ${dirRel}/ (${rec.learner_files.join(", ")}).` + (miss ? ` The tests cannot be run on this machine yet (${miss.install}). Tell me when you want your work read.`
+      : learnerTests ? ` Run \`${saved.test_command}\` there to check your work.` : " Tell me when you want your work checked."),
     note: "Chiron does not run these commands. Run them from run_from, then record the real result as a test_run check (executed_by, command, output_sha256). Never show hidden or reference files to the learner before an attempt.",
   };
 }

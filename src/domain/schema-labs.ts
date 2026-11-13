@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SCHEMAS } from "../core/version.js";
-import { artifactRef, isoTimestamp, recordId, slug } from "./schema-core.js";
+import { artifactRef, isoTimestamp, recordId, runnerPrefix, slug } from "./schema-core.js";
 
 const base = { id: recordId, project_id: recordId };
 
@@ -43,6 +43,10 @@ export const labSchema = z
     test_command: z.string().min(1).max(500),
     /** Run from `dir`; points at the hidden tests under `.chiron/labs/<id>/hidden`. */
     hidden_test_command: z.string().min(1).max(1000).optional(),
+    /** Already part of both commands; kept to say where the toolchain comes from. */
+    runner_prefix: runnerPrefix.optional(),
+    /** The toolchain was missing when the lab was made: the files exist, and the tests have not run. */
+    not_run: z.object({ reason: z.string().min(1).max(500), install: z.string().min(1).max(300), available: z.array(z.string().max(40)).max(20) }).strict().optional(),
     learner_files: z.array(z.string().min(1).max(512)).max(50).default([]),
     hidden_files: z.array(z.string().min(1).max(512)).max(50).default([]),
     reference_files: z.array(z.string().min(1).max(512)).max(50).default([]),

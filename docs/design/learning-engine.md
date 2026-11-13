@@ -730,7 +730,7 @@ Detection is read-only. Chiron never installs anything and never runs learner co
    | `Makefile` with a `test` target | `make test` |
 
 3. PATH probes, run with a 1 s timeout per probe: `node`, `python3`, `uv`, `cargo`, `go`, `deno`, `gcc`/`clang`.
-4. If nothing usable is found, return `TOOLCHAIN_MISSING`, with the languages that *are* available and a one-line install hint. No lab is created.
+4. If no language can be chosen at all, return `TOOLCHAIN_MISSING` and create nothing. If the language is known but its toolchain is not on PATH, still write the lab and its scaffold, record `not_run` with the reason, the languages that *are* available and a one-line install hint. A `runner_prefix` (per call, or `settings.runner_prefix` in `project.yaml`, e.g. `nix shell nixpkgs#cargo -c`) goes in front of every command and supplies the toolchain.
 
 The skill then offers either a language that is available, or non-executable formats (predict, trace, Parsons) for the same competency.
 
@@ -1324,7 +1324,7 @@ src/cli/
   - Unvetted transfer items never satisfy condition 3.
 - **Labs.**
   - With a Python marker present, the lab gives `uv run pytest` or `python3 -m pytest`.
-  - With no toolchain, it gives `TOOLCHAIN_MISSING` and creates no files.
+  - With no language at all, it gives `TOOLCHAIN_MISSING` and creates no files; with a known language but no toolchain, it writes the lab and marks its tests `not_run`.
   - Hidden and reference files go only under `.chiron/labs/`.
 - **Evidence.**
   - A PDF page count is read.
@@ -1358,7 +1358,7 @@ Each is an end-to-end test with an injected clock.
 | H11 | Reviews at 00:30 local time, then the timezone changes | The study day honors `day_starts_at`. Due dates are computed in UTC from the recorded offsets. No double-counted first try. |
 | H12 | A corrupt YAML file in `reviews/` | Reported in `problems`. The plan and progress still compute, excluding it, and say so. |
 | H13 | `CHIRON_PROJECT_ROOT` set to a missing directory | `NO_PROJECT`, with a hint naming the variable. `--project lab` where `./lab` exists and an alias `lab` is registered gives `AMBIGUOUS_PROJECT`. |
-| H14 | `lab_create` with no toolchain on PATH | `TOOLCHAIN_MISSING`. No files. The response lists the available alternatives. |
+| H14 | `lab_create` with no toolchain on PATH | Known language: lab and scaffold written, tests `not_run`, the response lists the available alternatives and one install hint. No language at all: `TOOLCHAIN_MISSING`, no files. |
 | H15 | Handwritten photo with an unreadable region | The evidence records the region. An assessment that claims `full` readability with a non-empty unreadable list warns. `unreadable` forces `inconclusive`. |
 | H16 | Activity created without competencies | Rejected unless `uncategorized: true`. A v1 record with no competencies is shown as uncategorized. No "general" anywhere. |
 | H17 | Misconception `off-by-one` open in A and B, resolved in A | Still open in B. Mastery of B is blocked. |

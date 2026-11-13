@@ -39,7 +39,7 @@ describe("toolchain detection", () => {
     h.rt.env = { PATH: await fakePath("uv", "python3") };
     const files = [{ path: "pyproject.toml", content: "[project]\nname='x'\n", visibility: "learner" }, ...pyFiles];
     const a = await h.data("chiron_lab_create", { competency: "loops", format: "write_to_tests", title: "Sum", files });
-    expect(a).toMatchObject({ language: "python", test_command: "uv run pytest", toolchain: { name: "uv", detected_by: "marker:pyproject.toml" } });
+    expect(a).toMatchObject({ language: "python", test_command: "uv run python -m pytest", toolchain: { name: "uv", detected_by: "marker:pyproject.toml" } });
     expect(a.hidden_test_command).toMatch(/^uv run python -m pytest \.\.\/\.\.\/\.\.\/\.chiron\/labs\/lab_[0-9a-z]+\/hidden$/);
     h.rt.env = { PATH: await fakePath("python3") };
     const b = await h.data("chiron_lab_create", { competency: "loops", format: "kata", files: [{ path: "requirements.txt", content: "pytest\n", visibility: "learner" }, pyFiles[0]] });
@@ -54,12 +54,7 @@ describe("toolchain detection", () => {
     expect(a).toMatchObject({ language: "javascript", test_command: "npx vitest run", toolchain: { detected_by: "marker:package.json" } });
   });
 
-  it("returns TOOLCHAIN_MISSING and writes nothing when no toolchain exists", async () => {
-    h.rt.env = { PATH: await fakePath("node") };
-    const e = await h.error("chiron_lab_create", { competency: "loops", format: "kata", language: "rust", dir: "labs/r", files: [{ path: "src/lib.rs", content: "", visibility: "learner" }] });
-    expect(e.code).toBe("TOOLCHAIN_MISSING");
-    expect((e as { hint?: string }).hint).toMatch(/rustup.*found on PATH: javascript/);
-    expect(await exists(path.join(h.dir, "labs/r"))).toBe(false);
+  it("returns TOOLCHAIN_MISSING and writes nothing when no language can be chosen at all", async () => {
     h.rt.env = {};
     expect((await h.error("chiron_lab_create", { competency: "loops", format: "kata", files: [] })).code).toBe("TOOLCHAIN_MISSING");
     expect((await h.error("chiron_lab_create", { competency: "loops", format: "kata", language: "cobol", files: [] })).code).toBe("INVALID_INPUT");
@@ -74,13 +69,13 @@ describe("labs", () => {
     expect(a.dir).toBe("labs/loops/01-sum-it");
     expect(a.created_files).toContain("labs/loops/01-sum-it/sum.py");
     const learnerDir = path.join(h.dir, a.dir);
-    expect((await fs.readdir(learnerDir)).sort()).toEqual(["sum.py", "test_sum.py"]);
+    expect((await fs.readdir(learnerDir)).sort()).toEqual(["pyproject.toml", "sum.py", "test_sum.py"]);
     expect(await fs.readFile(path.join(learnerDir, "sum.py"), "utf8")).toContain("pass");
     const state = path.join(h.dir, ".chiron/labs", a.lab_id);
     expect(await fs.readFile(path.join(state, "reference/sum.py"), "utf8")).toContain("return sum");
     expect(await exists(path.join(state, "hidden/test_hidden.py"))).toBe(true);
     const got = (await h.data("chiron_lab_get", { lab_id: a.lab_id })).lab;
-    expect(got).toMatchObject({ format: "write_to_tests", learner_files: ["sum.py", "test_sum.py"], hidden_files: ["test_hidden.py"], reference_files: ["sum.py"] });
+    expect(got).toMatchObject({ format: "write_to_tests", learner_files: ["sum.py", "test_sum.py", "pyproject.toml"], hidden_files: ["test_hidden.py"], reference_files: ["sum.py"] });
     expect(JSON.stringify(got)).not.toContain("return sum");
   });
 
@@ -97,7 +92,7 @@ describe("labs", () => {
     const a = await h.data("chiron_lab_create", { competency: "loops", format: "kata", language: "rust", files });
     expect(a.learner_can_run_tests).toBe(false);
     expect(a.warnings.join(" ")).toMatch(/no tests, so test_command checks nothing/);
-    expect(a.learner_brief).toBe(`Your files are in ${a.dir}/ (src/lib.rs). Tell me when you want your work checked.`);
+    expect(a.learner_brief).toBe(`Your files are in ${a.dir}/ (src/lib.rs, Cargo.toml). Tell me when you want your work checked.`);
     expect(JSON.stringify(a.learner_brief)).not.toMatch(/hidden|chiron/);
     const got = (await h.data("chiron_lab_get", { lab_id: a.lab_id })).lab;
     expect(got).toMatchObject({ hidden_files: ["tests/hidden.rs"], reference_files: ["src/lib.rs"] });
@@ -105,7 +100,7 @@ describe("labs", () => {
     const out = execFileSync("/bin/sh", ["-c", a.hidden_test_command], { cwd: path.join(h.dir, a.dir), env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: "utf8" });
     expect(out.split("\n")).toEqual(expect.arrayContaining(["lib.rs", "hidden.rs"]));
     expect(await fs.readdir(path.join(h.dir, ".chiron/cache/checks"))).toEqual([]);
-    expect((await fs.readdir(path.join(h.dir, a.dir))).sort()).toEqual(["src"]);
+    expect((await fs.readdir(path.join(h.dir, a.dir))).sort()).toEqual(["Cargo.toml", "src"]);
   });
 
   it("refuses learner text that points at the answer key", async () => {

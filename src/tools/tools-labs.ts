@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EVIDENCE_KINDS, LAB_FORMATS, LAB_VISIBILITY, recordId, slug, sourceRef } from "../domain/schema.js";
+import { EVIDENCE_KINDS, LAB_FORMATS, LAB_VISIBILITY, recordId, runnerPrefix, slug, sourceRef } from "../domain/schema.js";
 import { addEvidence } from "../storage/evidence.js";
 import { createLab, getLab } from "../storage/labs.js";
 import { createProofLadder } from "../storage/proofs.js";
@@ -11,12 +11,13 @@ const proofStep = z.object({ claim: z.string().min(1).max(1000), justification: 
 export const LAB_TOOLS: Tool[] = [
   tool({
     name: "chiron_lab_create", title: "Create a code-practice lab", annotations: append,
-    description: "Use to set up code practice (predict_output, trace, parsons, fill_gap, modify, write_to_tests, kata, debug, primm). Writes learner files to a lab folder; hidden tests and the reference solution go to .chiron/labs only. Detects the toolchain and returns the test command; writes nothing if no toolchain is found. Never runs code.",
+    description: "Use to set up code practice (predict_output, trace, parsons, fill_gap, modify, write_to_tests, kata, debug, primm). Writes learner files to a lab folder; hidden tests and the reference solution go to .chiron/labs only. Detects the toolchain, writes a missing Cargo.toml or pytest config, and returns the test command; with no toolchain on PATH the lab is still written and its tests are marked not_run. Never runs code.",
     shape: withSel({
       competency: slug, format: z.enum(LAB_FORMATS), title: z.string().min(1).max(200).optional(),
       item_id: recordId.optional().describe("Item this lab belongs to (a tests-mode check)."),
       language: z.string().min(1).max(40).optional().describe("python, javascript, typescript, rust, go, cpp or haskell. Otherwise detected from marker files, then file extensions, then PATH."),
       dir: z.string().min(1).max(512).optional().describe("Project-relative lab folder. Default labs/<competency>/<NN>-<title>."),
+      runner_prefix: runnerPrefix.optional().describe("Put in front of every test command when the toolchain comes from elsewhere, e.g. \"nix shell nixpkgs#cargo -c\". Default: the project's settings.runner_prefix."),
       files: z.array(z.object({
         path: z.string().min(1).max(512).describe("Relative to the lab folder."),
         content: z.string().max(200_000),

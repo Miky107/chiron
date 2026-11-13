@@ -86,6 +86,8 @@ export const artifactRef = z
   .strict();
 export type ArtifactRef = z.infer<typeof artifactRef>;
 
+export const runnerPrefix = z.string().min(1).max(200).regex(/^[^\r\n\0]+$/, "one line, no control characters");
+
 export const settingsSchema = z
   .object({
     /** IANA zone for the learner's day boundaries; default UTC, so plans never depend on the host. */
@@ -95,6 +97,8 @@ export const settingsSchema = z
     snapshot_max_file_mb: z.number().positive().max(10_000).default(20),
     snapshot_max_total_mb: z.number().positive().max(100_000).default(200),
     stale_activity_days: z.number().int().min(1).max(365).default(14),
+    /** Put in front of every lab test command, e.g. `nix shell nixpkgs#cargo -c`, when the toolchain is not on PATH. */
+    runner_prefix: runnerPrefix.optional(),
   })
   .strict();
 export type Settings = z.infer<typeof settingsSchema>;
