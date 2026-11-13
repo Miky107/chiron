@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { systemClock } from "../src/core/clock.js";
+import { doctor } from "../src/doctor.js";
 import { invoke } from "../src/tools/registry.js";
 import type { Runtime } from "../src/storage/project.js";
 
@@ -63,5 +64,25 @@ describe("record integrity", () => {
     expect(await err("chiron_competency_upsert", { id: "c", name: "C", prerequisites: ["c"] })).toMatch(/own prerequisite/);
     expect((await data("chiron_competency_upsert", { id: "d", name: "D", prerequisites: ["later"] })).warnings[0]).toMatch(/not yet defined/);
     expect(await err("chiron_attempt_record", { activity_id: actId, type: "solution", summary: "z", fidelity: "summary", assistance_level: "none", assistance_evidence: "observed", submitted_at: "2026-02-30T10:00:00Z" })).toMatch(/valid date/);
+  });
+});
+
+describe("merge markers", () => {
+  const check = async () => (await doctor(rt, { pluginRoot: dir, project: { project_root: dir } })).checks.find((c) => c.name === "merge_markers")!;
+  it("passes on clean records and fails naming every record or log file a merge left markers in", async () => {
+    expect((await check()).status).toBe("pass");
+    const att = path.join(dir, ".chiron", "attempts", `${attId}.yaml`);
+    const text = await fs.readFile(att, "utf8");
+    await fs.writeFile(att, `<<<<<<< HEAD\n${text}=======\n${text}>>>>>>> other\n`);
+    const month = (await fs.readdir(path.join(dir, ".chiron", "audit")))[0]!;
+    await fs.appendFile(path.join(dir, ".chiron", "audit", month), "=======\n");
+    await fs.mkdir(path.join(dir, ".chiron", "snapshots"), { recursive: true });
+    await fs.writeFile(path.join(dir, ".chiron", "snapshots", "copy.yaml"), "<<<<<<< learner content, not a record\n");
+    const c = await check();
+    expect(c.status).toBe("fail");
+    expect(c.detail).toContain(`attempts/${attId}.yaml`);
+    expect(c.detail).toContain(`audit/${month}`);
+    expect(c.detail).not.toContain("snapshots");
+    expect(c.hint).toMatch(/resolve/);
   });
 });

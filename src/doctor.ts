@@ -89,6 +89,7 @@ async function projectChecks(p: Project): Promise<Check[]> {
   out.push(/^\*\.jsonl\s+merge=union\s*$/m.test(attrs)
     ? { name: "gitattributes", status: "pass", detail: "*.jsonl merge=union" }
     : { name: "gitattributes", status: "warn", detail: ".chiron/.gitattributes lacks '*.jsonl merge=union'", hint: "add that line so append-only logs merge cleanly when the project syncs through git" });
+  out.push(await mergeMarkerCheck(dir));
   out.push(await indexCheck(p.root));
   const max = p.meta.settings?.snapshot_max_total_mb ?? 200;
   const mb = (await dirBytes(path.join(dir, "snapshots"))) / 1_048_576;
@@ -96,6 +97,25 @@ async function projectChecks(p: Project): Promise<Check[]> {
     ? { name: "snapshots", status: "warn", detail: `snapshots use ${mb.toFixed(1)} MB, over the ${max} MB cap`, hint: "new snapshots return SNAPSHOT_LIMIT; raise snapshot_max_total_mb or archive old snapshots" }
     : { name: "snapshots", status: "pass", detail: `${mb.toFixed(1)} MB of ${max} MB` });
   return out;
+}
+
+/** Records and logs live in plain files that sync through git; a merge that stopped half-way leaves its markers in them. */
+const MARKER = /^(<{7}|={7}|>{7})/m;
+const NOT_RECORDS = new Set(["snapshots", "cache"]); // copies of learner files and rebuildable state
+async function mergeMarkerCheck(dir: string): Promise<Check> {
+  const hits: string[] = [];
+  const walk = async (rel: string): Promise<void> => {
+    const entries = await fsp.readdir(path.join(dir, rel), { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory() && !(rel === "" && NOT_RECORDS.has(e.name))) await walk(r);
+      else if (e.isFile() && /\.(ya?ml|jsonl)$/.test(e.name) && MARKER.test(await fsp.readFile(path.join(dir, r), "utf8").catch(() => ""))) hits.push(r);
+    }
+  };
+  await walk("");
+  return hits.length
+    ? { name: "merge_markers", status: "fail", detail: `merge conflict markers in ${CHIRON_DIR}/: ${hits.sort().join(", ")}`, hint: "resolve each file by hand (keep every record; for an audit log keep both sides' lines), then commit the result" }
+    : { name: "merge_markers", status: "pass", detail: "no merge conflict markers in records or logs" };
 }
 
 async function indexCheck(root: string): Promise<Check> {
