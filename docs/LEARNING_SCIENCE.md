@@ -137,7 +137,7 @@ Moving on only after the prerequisites are secure, with corrective feedback in b
 
 **In Chiron**
 
-- `competencies.yaml` can declare `prerequisites`. Progress reports `blocked_by` for prerequisites not yet applied at `guided_application`, and suggests working on them first.
+- `competencies.yaml` can declare `prerequisites`. Progress reports `blocked_by` for prerequisites not yet applied at `guided_application`, and suggests working on them first. Each row also returns the declared `prerequisites` and `refs`, the external references on the competency and its items, passed through unchanged so another tool can link to its own material.
 - `mastery_claim_supported` requires all of the following: independence (unassisted transfer), retention (delayed unassisted success), two different unassisted full problems solved at `independent_solution` or above, and no open misconception.
 
 **Limits:** Chiron does not estimate a probability of mastery as Bayesian Knowledge Tracing does. It reports discrete evidence and the reason for each judgment. The "2 sigma" figure comes from small early studies and is not reproduced at that size in later work; VanLehn's (2011) review puts human tutoring nearer d ≈ 0.79.

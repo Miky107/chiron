@@ -1,5 +1,5 @@
 import { levelIndex } from "./rules.js";
-import { LEVELS, type Activity, type Assessment, type Item, type Level, type Review } from "./schema.js";
+import { LEVELS, type Activity, type Assessment, type ExternalRef, type Item, type Level, type Review } from "./schema.js";
 import { calibration, compsOf, effective, evidencedLevel, groupBy, isSuccess, reviewTime, type Calibration } from "./evidence.js";
 import { mastery, misconceptionState, type MasteryCondition, type Status } from "./mastery.js";
 import { memoryStates, trialsOf, type MemoryState, type StudyData, type Trial } from "./memory.js";
@@ -34,6 +34,10 @@ export interface CompetencyProgress {
   recurring_misconceptions: string[];
   unresolved_misconceptions: string[];
   blocked_by: string[];
+  /** The competency's declared prerequisites, met or not. */
+  prerequisites: string[];
+  /** External references on the competency and its live items, deduplicated and passed through as given. */
+  refs: ExternalRef[];
   calibration: Calibration;
   uncertainty: string[];
   suggested_next: string;
@@ -127,6 +131,7 @@ export function progress(d: StudyData, filter?: string, opts: ProgressOpts = {})
   const all = new Map<string, Facts>();
   for (const c of comps) all.set(c, facts(grouped.get(c) ?? [], revsBy.get(c) ?? [], byId, states.get(c), { open: mis.open.get(c) ?? [], recurring: mis.recurring.get(c) ?? [] }));
   const byComp = groupBy(trials, (t) => [t.competency]);
+  const itemRefs = groupBy((d.items ?? []).filter((i) => !i.retired), (i) => [i.competency]);
 
   const out: CompetencyProgress[] = [];
   for (const c of [...comps].sort()) {
@@ -174,6 +179,8 @@ export function progress(d: StudyData, filter?: string, opts: ProgressOpts = {})
       recurring_misconceptions: f.recurring,
       unresolved_misconceptions: f.unresolved,
       blocked_by: blocked,
+      prerequisites: [...(d.competencies[c]?.prerequisites ?? [])],
+      refs: refsOf([d.competencies[c]?.external_refs ?? [], ...(itemRefs.get(c) ?? []).map((i) => i.external_refs ?? [])]),
       calibration: cal,
       uncertainty,
       suggested_next: n.text,
@@ -181,4 +188,15 @@ export function progress(d: StudyData, filter?: string, opts: ProgressOpts = {})
     });
   }
   return out;
+}
+
+/** The competency's own references first, then its items' sorted by system and id; two are the same when every field matches. */
+function refsOf([own, ...items]: ExternalRef[][]): ExternalRef[] {
+  const key = (r: ExternalRef) => JSON.stringify([r.system, r.id, r.url ?? null]);
+  const rest = items.flat().sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  const seen = new Map<string, ExternalRef>();
+  for (const r of [...(own ?? []), ...rest]) {
+    if (!seen.has(key(r))) seen.set(key(r), r);
+  }
+  return [...seen.values()];
 }

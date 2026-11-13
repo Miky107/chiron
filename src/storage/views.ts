@@ -119,5 +119,6 @@ function summaryRow(p: ReturnType<typeof progressOf>[number]) {
     ...(p.memory.due_at ? { due_at: p.memory.due_at } : {}),
     ...(p.blocked_by.length ? { blocked_by: p.blocked_by } : {}),
     ...(p.unresolved_misconceptions.length ? { open_misconceptions: p.unresolved_misconceptions.length } : {}),
+    prerequisites: p.prerequisites, refs: p.refs,
   };
 }

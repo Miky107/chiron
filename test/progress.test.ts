@@ -84,3 +84,21 @@ describe("resume", () => {
     expect(JSON.stringify(r)).not.toMatch(NO_GUILT);
   });
 });
+
+describe("external refs and prerequisites", () => {
+  it("returns each competency's prerequisites and the union of its own and its items' external refs, as given", async () => {
+    await h.data("chiron_competency_upsert", { id: "d", name: "D", prerequisites: ["c"], external_refs: [{ system: "ext", id: "d-notes" }] });
+    const item = (id: string, refs: unknown[]) => h.data("chiron_item_upsert", { item: { competency: "d", kind: "recall", prompt: `q ${id}`, author: "learner", check: { mode: "exact", answer: "4" }, external_refs: refs } });
+    await item("1", [{ system: "ext", id: "card-1", url: "https://example.invalid/1" }, { system: "ext", id: "d-notes" }]);
+    await item("2", [{ system: "other", id: "x/y#L3" }]);
+    const rows = (await h.data("chiron_progress", {})).competencies;
+    const d = rows.find((r: { competency: string }) => r.competency === "d");
+    expect(d.prerequisites).toEqual(["c"]);
+    expect(d.refs).toEqual([{ system: "ext", id: "d-notes" }, { system: "ext", id: "card-1", url: "https://example.invalid/1" }, { system: "other", id: "x/y#L3" }]);
+    expect(rows.find((r: { competency: string }) => r.competency === "c")).toMatchObject({ prerequisites: [], refs: [] });
+    for (const id of ["e", "f", "g", "h", "i"]) await h.data("chiron_competency_upsert", { id, name: id });
+    const summary = await h.data("chiron_progress", {});
+    expect(summary.detail).toBe("summary");
+    expect(summary.competencies.find((r: { competency: string }) => r.competency === "d")).toMatchObject({ prerequisites: ["c"], refs: d.refs });
+  });
+});
