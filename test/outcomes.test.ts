@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { memoryStates, trialsOf, type Trial } from "../src/domain/memory.js";
 import { calibration, leeches, retentionVerdict, transfer } from "../src/domain/outcomes.js";
 import { acquire, act, asm, at, item, now, rev, study, T0 } from "./helpers/fixtures.js";
+import { harness } from "./helpers/harness.js";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 2, 30, 12);
@@ -77,5 +78,44 @@ describe("leeches opened or cleared in the window", () => {
     const trials = trialsOf(d);
     const states = memoryStates(d, { now: now(12) }, trials);
     expect(leeches(d, trials, states, T0 + 10 * DAY, T0 + 12 * DAY)).toEqual({ open: [], new: [], cleared: ["c"] });
+  });
+});
+
+describe("chiron_progress view=outcomes", () => {
+  const names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  async function project(target: string) {
+    const h = await harness();
+    await h.data("chiron_competency_upsert", { competencies: names.map((id) => ({ id, name: id.toUpperCase() })) });
+    const g = (await h.data("chiron_goal_set", { title: "exam", competencies: names, daily_budget_min: 20, target_date: target })).goal.id as string;
+    for (const t of [0, 0.01, 0.02]) { h.at(t); await h.data("chiron_review_record", { competency: "a", outcome: "recalled" }); }
+    h.at(3); await h.data("chiron_review_record", { competency: "a", outcome: "recalled" });
+    h.at(3.5);
+    return { h, g };
+  }
+
+  it("reports retention, transfer, effort, leeches and goals, with no verdict on a handful of tries", async () => {
+    const { h } = await project("2026-03-08");
+    const o = await h.data("chiron_progress", { view: "outcomes" });
+    expect(o).toMatchObject({ view: "outcomes", retention: { observed: { k: 1, n: 1, rate: null }, verdict: "too_few", calibration_4w: null, target: 0.9 } });
+    expect(o.retention.predicted).toBeGreaterThan(0.5);
+    expect(o.transfer.all.text).toBe("none yet");
+    expect(o.effort).toEqual({ minutes: null, planned_minutes: 0, newly_retained: 1, min_per_retained: null, passive_dominant_sessions: 0 });
+    expect(o.leeches).toEqual({ open: [], new: [], cleared: [] });
+    expect(o.summary).toMatch(/first-try retention 1 of 1/);
+    expect(JSON.stringify(o)).not.toMatch(/streak|in a row|points|XP/i);
+  });
+
+  it("calls a goal on track exactly when the week forecast puts nothing at risk", async () => {
+    const seen: boolean[] = [];
+    for (const target of ["2026-03-08", "2026-06-30"]) {
+      const { h, g } = await project(target);
+      const goal = (await h.data("chiron_progress", { view: "outcomes" })).goals.find((x: { id: string }) => x.id === g);
+      const cov = (await h.data("chiron_plan", { horizon: "week", goal_id: g })).coverage;
+      expect(goal.on_track).toBe(!cov);
+      expect(goal.at_risk).toBe(cov?.at_risk.length ?? 0);
+      expect(goal.extra_min_per_day).toBe(cov?.extra_min_per_day ?? null);
+      seen.push(goal.on_track);
+    }
+    expect(seen).toEqual([false, true]);
   });
 });

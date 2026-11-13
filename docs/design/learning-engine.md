@@ -1015,7 +1015,7 @@ If none of these resolves, the error is `NO_PROJECT`. Its hint names the options
 | 22 | `chiron_session_start` | A, I (per host while open) | new |
 | 23 | `chiron_session_end` | A, I | new |
 | 24 | `chiron_plan` | R | new (`next`, `today`, `week`); replaces `review_queue` |
-| 25 | `chiron_progress` | R | + `view`: competencies (detailed rows carry `evidence_changed` when assessed files were edited since), calibration, timeline, scheduler |
+| 25 | `chiron_progress` | R | + `view`: competencies (detailed rows carry `evidence_changed` when assessed files were edited since), calibration, timeline, scheduler, outcomes (retention against target with n, binned calibration, transfer with its denominator, effort, leeches, goal coverage) |
 | 26 | `chiron_resume` | R | reworked (§14.3) |
 | 27 | `chiron_rediscovery_record` | A | unchanged; now feeds progress (bug 14) |
 | 28 | `chiron_export` | R | new: markdown or ndjson with `since`; replaces `export_summary` |

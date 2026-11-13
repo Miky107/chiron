@@ -119,6 +119,16 @@ function windowOf(d: StudyData, trials: Trial[], from: number, to: number): Wind
   };
 }
 
+/** A goal's competencies counted by memory status, and the days left to its target date. */
+export function goalStatus(g: ReturnType<typeof activeGoals>[number], states: Map<string, MemoryState>, end: number) {
+  const counts: Record<string, number> = {};
+  // Placed units (§9.8) are counted apart: a diagnostic inferred them, nothing has checked them yet.
+  const placed = g.competencies.filter((c) => states.get(c)?.placed_at).sort();
+  for (const c of g.competencies) { const s = placed.includes(c) ? "placed" : states.get(c)?.status ?? "not_started"; counts[s] = (counts[s] ?? 0) + 1; }
+  const days = g.target_date ? Math.ceil((Date.parse(`${g.target_date}T00:00:00Z`) - end) / DAY) : null;
+  return { id: g.id, title: g.title, competencies: g.competencies.length, by_status: counts, placed, target_date: g.target_date ?? null, days_left: days };
+}
+
 const versus = (x: number) => (x === 0 ? "same as last week" : `${x > 0 ? "+" : ""}${x} vs last week`);
 
 /** One factual sentence comparing the latest window with the one before. */
@@ -139,14 +149,7 @@ export function timeline(d: StudyData, trials: Trial[], states: Map<string, Memo
   // One extra window so the newest always has something to compare with.
   const windows = Array.from({ length: weeks + 1 }, (_, i) => windowOf(d, trials, end - (i + 1) * 7 * DAY, end - i * 7 * DAY));
   const shown = windows.slice(0, weeks);
-  const goals = activeGoals(d.goals).map((g) => {
-    const counts: Record<string, number> = {};
-    // Placed units (§9.8) are counted apart: a diagnostic inferred them, nothing has checked them yet.
-    const placed = g.competencies.filter((c) => states.get(c)?.placed_at).sort();
-    for (const c of g.competencies) { const s = placed.includes(c) ? "placed" : states.get(c)?.status ?? "not_started"; counts[s] = (counts[s] ?? 0) + 1; }
-    const days = g.target_date ? Math.ceil((Date.parse(`${g.target_date}T00:00:00Z`) - end) / DAY) : null;
-    return { id: g.id, title: g.title, competencies: g.competencies.length, by_status: counts, placed, target_date: g.target_date ?? null, days_left: days };
-  });
+  const goals = activeGoals(d.goals).map((g) => goalStatus(g, states, end));
   return {
     weeks: shown,
     summary: deltaSentence(windows[0]!, windows[1], "Last 7 days"),

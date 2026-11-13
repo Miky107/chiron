@@ -1,6 +1,8 @@
 import { calibrationReport, pendingFollowups } from "../domain/calibration.js";
 import { compsOf, effective } from "../domain/evidence.js";
 import { activeGoals, band, bandTarget } from "../domain/memory.js";
+import { outcomes } from "../domain/outcomes.js";
+import { goalCoverage } from "../domain/planner.js";
 import { progress as progressOf } from "../domain/progress.js";
 import { timeline } from "../domain/timeline.js";
 import { viewArtifact } from "./artifacts.js";
@@ -8,7 +10,7 @@ import { derivedViews } from "./memo.js";
 import { listKind, type Ctx } from "./records.js";
 import { citesSuperseded, loadStudy } from "./study.js";
 
-export type ProgressView = "competencies" | "calibration" | "timeline" | "scheduler";
+export type ProgressView = "competencies" | "calibration" | "timeline" | "scheduler" | "outcomes";
 
 /** Recent events listed by the timeline view unless `limit` asks for more: enough for a weekly review, small enough for context. */
 const TIMELINE_EVENTS = 40;
@@ -18,7 +20,7 @@ const FULL_DETAIL_MAX = 6;
 const SUMMARY_ROWS = 40;
 const SCHEDULER_ROWS = 20;
 
-/** chiron_progress: one read model, four views (§16.3). Outputs stay compact at any scale; `limit` widens them. */
+/** chiron_progress: one read model, five views (§16.3). Outputs stay compact at any scale; `limit` widens them. */
 export async function progressView(ctx: Ctx, i: { competency?: string | undefined; view: ProgressView; limit?: number | undefined; weeks?: number | undefined }) {
   const { d, problems, raw } = await loadStudy(ctx);
   const now = ctx.rt.clock.now();
@@ -38,6 +40,10 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
     units.sort((a, b) => (a.due_at ?? "~").localeCompare(b.due_at ?? "~") || a.unit.localeCompare(b.unit));
     const shown = units.slice(0, i.limit ?? SCHEDULER_ROWS);
     return { ...head, band: band(trials, bandTarget(activeGoals(d.goals))), units: shown, ...(shown.length < units.length ? { units_total: units.length } : {}) };
+  }
+  if (i.view === "outcomes") {
+    const cov = (goal_id: string) => goalCoverage(d, { now, goal_id }, views);
+    return { ...head, ...outcomes(d, trials, states, now, i.weeks ?? 1, cov, i.competency) };
   }
   if (i.view === "timeline") {
     const evs = [

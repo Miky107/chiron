@@ -1,6 +1,7 @@
 import { DAY } from "./evidence.js";
 import { activeGoals, bandTarget, wilsonLow, type MemoryState, type StudyData, type Trial } from "./memory.js";
-import { ratio, statesAt, type Ratio } from "./timeline.js";
+import type { Coverage } from "./plan-core.js";
+import { goalStatus, ratio, statesAt, type Ratio } from "./timeline.js";
 
 // Is the learner actually learning? (LEARNING_SCIENCE.md §3, §15.) Outcomes come from the learner's own trials only:
 // first tries a day or more after the last one, compared with the recall the model predicted for them and with the
@@ -84,5 +85,59 @@ export function leeches(d: StudyData, trials: Trial[], states: Map<string, Memor
     open: open.map((s) => ({ competency: s.competency, ...(s.kind === "item" ? { item: s.unit } : {}), since: s.leech_since!, lapses: s.lapses })),
     new: [...after].filter((u) => !before.has(u)).sort(),
     cleared: [...before].filter((u) => !after.has(u)).sort(),
+  };
+}
+
+export interface Effort { minutes: number | null; planned_minutes: number; newly_retained: number; min_per_retained: number | null; passive_dominant_sessions: number }
+const RETAINED = new Set(["retained", "durable"]);
+/** Time spent against what it bought (§15): minutes are null, not 0, when no session in the window was ended. */
+function effort(d: StudyData, trials: Trial[], from: number, to: number): Effort {
+  const sessions = (d.sessions ?? []).filter((s) => { const t = Date.parse(s.started_at); return t > from && t <= to; });
+  const ends = new Map((d.session_ends ?? []).map((e) => [e.session_id, e]));
+  const ended = sessions.map((s) => ends.get(s.id)).filter((e) => e !== undefined);
+  const minutes = ended.length ? Math.round(ended.reduce((s, e) => s + e.minutes, 0)) : null;
+  const comps = (m: Map<string, MemoryState>) => new Set([...m.values()].filter((s) => s.kind === "competency" && RETAINED.has(s.status)).map((s) => s.unit));
+  const before = comps(statesAt(d, trials, from));
+  const retained = [...comps(statesAt(d, trials, to))].filter((u) => !before.has(u)).length;
+  return {
+    minutes, planned_minutes: sessions.reduce((s, x) => s + (x.planned_min ?? 0), 0), newly_retained: retained,
+    min_per_retained: minutes && retained ? Math.round(minutes / retained) : null,
+    passive_dominant_sessions: ended.filter((e) => e.learner_share !== undefined && e.learner_share < 0.5).length,
+  };
+}
+
+const VERDICT_TEXT: Record<Verdict, string> = { on_target: "on target", below: "below target", above: "above target", too_few: "too few tries for a verdict" };
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+/**
+ * The outcomes read model: over the last `weeks` weeks, retention against its target (with the model's calibration over
+ * four weeks), transfer with its denominator, effort, leeches, and each active goal's coverage forecast. `cov` gives a
+ * goal's forecast as the week plan computes it; a goal is on track when it puts nothing at risk.
+ */
+export function outcomes(d: StudyData, trials: Trial[], states: Map<string, MemoryState>, now: Date, weeks: number, cov: (goal_id: string) => Coverage | undefined, competency?: string) {
+  const to = now.getTime(), from = to - weeks * 7 * DAY;
+  const mine = competency ? trials.filter((t) => t.competency === competency) : trials;
+  const ret = retention(d, mine, states, from, to);
+  const tr = transfer(mine, from, to);
+  const work = effort(d, trials, from, to);
+  const lc = leeches(d, trials, states, from, to);
+  const leech = competency ? { open: lc.open.filter((l) => l.competency === competency), new: lc.new.filter((u) => states.get(u)?.competency === competency), cleared: lc.cleared.filter((u) => states.get(u)?.competency === competency) } : lc;
+  const goals = activeGoals(d.goals).filter((g) => !competency || g.competencies.includes(competency)).map((g) => {
+    const { placed: _p, competencies: _c, ...st } = goalStatus(g, states, to);
+    const c = g.target_date ? cov(g.id) : undefined;
+    return { ...st, on_track: g.target_date ? !c : null, at_risk: c?.at_risk.length ?? 0, extra_min_per_day: c?.extra_min_per_day ?? null };
+  });
+  const parts = [
+    ret.observed.n ? `first-try retention ${ret.observed.text} against a ${pct(ret.target)} target (${VERDICT_TEXT[ret.verdict]})` : "no first tries after a gap yet",
+    ...(tr.all.n ? [`transfer ${tr.all.text}`] : []),
+    `${work.newly_retained} competenc${work.newly_retained === 1 ? "y" : "ies"} newly retained${work.minutes !== null ? ` in ${work.minutes} min` : ""}`,
+    ...(leech.open.length ? [`${leech.open.length} unit${leech.open.length === 1 ? "" : "s"} keep${leech.open.length === 1 ? "s" : ""} slipping (${leech.open.map((l) => l.competency).join(", ")})`] : []),
+    ...goals.filter((g) => g.on_track === false).map((g) => `goal ${g.title}: ${g.at_risk} at risk by ${g.target_date}`),
+  ];
+  return {
+    from: new Date(from).toISOString(), to: new Date(to).toISOString(),
+    retention: ret, transfer: tr, effort: work, leeches: leech, goals,
+    summary: `Last ${weeks * 7} days: ${parts.join("; ")}.`,
+    rules: "Compared only with your own past and your retention target. Rates show their sample size; under 5 tries they are counts. No verdict under 20 first tries; below or above only when the observed rate clearly misses the target. Calibration needs 50 predictions in four weeks. Missed days are not counted against you.",
   };
 }

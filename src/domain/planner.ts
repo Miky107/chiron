@@ -191,6 +191,14 @@ export function plan(d: StudyData, o: PlanOpts, pre?: Precomputed): Plan {
   return cov ? { ...p, notes: [...p.notes, cov.note], coverage: cov } : p;
 }
 
+/** One goal's coverage forecast (§7.3): the `coverage` that `plan` with horizon week and this goal_id reports. */
+export function goalCoverage(d: StudyData, o: { now: Date; goal_id: string }, pre?: Precomputed) {
+  const c = context(d, { ...o, horizon: "week" }, pre);
+  const budget = Math.min(...c.goals.map((g) => g.daily_budget_min));
+  const { list, deferred } = candidates(c);
+  return coverage(c, list, deferred, budget, band(c.trials, bandTarget(c.goals)));
+}
+
 function today(c: Ctx, list: (Entry & { priority: number })[], deferred: Deferred[], budget: number, b: ReturnType<typeof band>, notes: string[]): Plan {
   const low = b.state === "low";
   const cap = low ? Math.round(budget * 0.7) : budget;
