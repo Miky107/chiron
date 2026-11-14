@@ -19,6 +19,8 @@ fail() {
   fi
   exit 1
 }
+# Reset first: an exported `hook` from the caller must never turn an MCP or CLI failure into exit 0.
+hook=
 [ "${1:-}" = hook ] && hook=1
 command -v node >/dev/null 2>&1 || fail "Node.js 22 or newer is required and node is not on PATH (install it from nodejs.org)"
 ver=$(node --version 2>/dev/null) || fail "node is on PATH but does not run"

@@ -156,6 +156,12 @@ describe("packaging", () => {
       const odd = sh({ PATH: `${bin}:/usr/bin:/bin` }, ["hook", "session-start"]);
       expect(JSON.parse(odd.stdout)).toEqual({ systemMessage: "chiron: cannot read the Node.js version from 'v18\"x\\y'" });
     });
+    it("ignores a `hook` variable inherited from the environment", () => {
+      const r = sh({ PATH: fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hookenv-")), hook: "1" }, ["mcp"]);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toBe("");
+      expect(lines(r.stderr)).toHaveLength(1);
+    });
     it("under a hook, a missing build is a systemMessage too", () => {
       const root = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hooknobuild-"));
       fs.mkdirSync(path.join(root, "bin"));
