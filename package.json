@@ -1,6 +1,6 @@
 {
   "name": "chiron",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Deliberate study of a subject over time for Claude Code, Codex and the terminal: plans, sessions, practice, assessment and spaced review, kept as YAML in a .chiron/ folder you choose.",
   "private": true,
   "homepage": "https://github.com/miguelcsx/chiron",
