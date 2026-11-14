@@ -1,8 +1,11 @@
+import * as path from "node:path";
 import { z } from "zod";
 import { iso } from "../core/clock.js";
+import { CHIRON_DIR } from "../core/version.js";
 import { ACTIVITY_KINDS, confidenceInput, recordId, slug } from "../domain/schema.js";
 import * as store from "../storage/store.js";
 import { loadState } from "../storage/load.js";
+import { withLock } from "../storage/fsafe.js";
 import { closeActivity } from "../storage/study.js";
 import { orNoStudy } from "./no-study.js";
 import { append, ctx, tool, withSel, type Tool } from "./common.js";
@@ -73,30 +76,33 @@ export const SELF_REPORT_TOOLS: Tool[] = [
       const c = await ctx(rt, a, o);
       const at = rt.clock.now();
       const asks = followUps({ topic: a.topic, confidence: a.self_confidence !== undefined, competencies: a.competencies.length > 0 });
-      const seen = await loadState(c, ["activity", "attempt"]);
-      const first = repeatOf(a.report, at, seen.attempts, seen.activitys);
-      if (first) return { recorded: true, duplicate: true, activity_id: first.activity_id, attempt_id: first.id, confidence: "low", why: LOW, follow_ups: asks };
-      const act = await store.createActivity(c, {
-        title: `${TITLE}${a.topic}`, kind: a.kind, role: "practice", scaffold: "full_problem",
-        goal: a.topic, success_condition: "None set: reported by the learner after the fact; check it with a retrieval question before relying on it.",
-        competencies: a.competencies, uncategorized: a.competencies.length === 0, sources: [], relations: {},
-      } as never);
-      const att = await store.recordAttempt(c, {
-        activity_id: act.activity.id, type: "explanation", summary: a.report, fidelity: "summary",
-        assistance: { level: "unknown", evidence: "unknown", notes: "self-report after the fact; nothing observed", derived_from_hints: false },
-        ...(a.self_confidence !== undefined ? { self_assessment: { confidence_pct: a.self_confidence } } : {}),
-        ...(a.session_id ? { session_id: a.session_id } : {}),
-        ...(a.minutes ? { started_at: iso(new Date(at.getTime() - a.minutes * 60_000)) } : {}),
-        artifacts: [], submitted_at: iso(at),
-      } as never);
-      // Closed at once: the session is over, so the planner must not offer it as open work (follow-up attempts still attach to it).
-      await closeActivity(c, { activity_id: act.activity.id, status: "completed", reason: "self-report recorded after the fact" });
-      const warnings = [...(act.warnings ?? []), ...att.warnings.filter((w: string) => !w.startsWith("no confidence recorded"))];
-      return {
-        recorded: true, activity_id: act.activity.id, attempt_id: att.attempt_id, confidence: "low", why: LOW,
-        follow_ups: asks,
-        ...(warnings.length ? { warnings } : {}),
-      };
+      // Under one lock per study, so two identical calls at once (parallel tool calls) still record once.
+      return withLock(path.join(c.project.root, CHIRON_DIR, "self-report.lock"), async () => {
+        const seen = await loadState(c, ["activity", "attempt"]);
+        const first = repeatOf(a.report, at, seen.attempts, seen.activitys);
+        if (first) return { recorded: true, duplicate: true, activity_id: first.activity_id, attempt_id: first.id, confidence: "low", why: LOW, follow_ups: asks };
+        const act = await store.createActivity(c, {
+          title: `${TITLE}${a.topic}`, kind: a.kind, role: "practice", scaffold: "full_problem",
+          goal: a.topic, success_condition: "None set: reported by the learner after the fact; check it with a retrieval question before relying on it.",
+          competencies: a.competencies, uncategorized: a.competencies.length === 0, sources: [], relations: {},
+        } as never);
+        const att = await store.recordAttempt(c, {
+          activity_id: act.activity.id, type: "explanation", summary: a.report, fidelity: "summary",
+          assistance: { level: "unknown", evidence: "unknown", notes: "self-report after the fact; nothing observed", derived_from_hints: false },
+          ...(a.self_confidence !== undefined ? { self_assessment: { confidence_pct: a.self_confidence } } : {}),
+          ...(a.session_id ? { session_id: a.session_id } : {}),
+          ...(a.minutes ? { started_at: iso(new Date(at.getTime() - a.minutes * 60_000)) } : {}),
+          artifacts: [], submitted_at: iso(at),
+        } as never);
+        // Closed at once: the session is over, so the planner must not offer it as open work (follow-up attempts still attach to it).
+        await closeActivity(c, { activity_id: act.activity.id, status: "completed", reason: "self-report recorded after the fact" });
+        const warnings = [...(act.warnings ?? []), ...att.warnings.filter((w: string) => !w.startsWith("no confidence recorded"))];
+        return {
+          recorded: true, activity_id: act.activity.id, attempt_id: att.attempt_id, confidence: "low", why: LOW,
+          follow_ups: asks,
+          ...(warnings.length ? { warnings } : {}),
+        };
+      });
     }, { saved: false, report_not_saved: "No study exists, so the report was not saved; offer to create one, then record it." }),
   }),
 ];

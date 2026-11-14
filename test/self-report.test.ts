@@ -60,6 +60,15 @@ describe("chiron_self_report", () => {
     expect(later.attempt_id).not.toBe(first.attempt_id);
   });
 
+  it("two identical reports sent at once (parallel tool calls) record once", async () => {
+    const h = await harness();
+    const report = { report: "I read chapter 3 on limits", topic: "limits" };
+    const [x, y] = await Promise.all([h.data("chiron_self_report", report), h.data("chiron_self_report", report)]);
+    expect(y.attempt_id).toBe(x.attempt_id);
+    expect([x.duplicate, y.duplicate].filter(Boolean)).toEqual([true]);
+    expect((await fs.readdir(h.dir, { recursive: true })).some((f) => f.endsWith("self-report.lock"))).toBe(false);
+  });
+
   it("a repeat matches only a live self-report attempt within the window before now", () => {
     const now = new Date("2026-03-02T10:30:00.000Z");
     const acts = [{ id: "act_s", title: "Self-report: x" }, { id: "act_p", title: "Practice x" }];
