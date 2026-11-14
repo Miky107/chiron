@@ -14,6 +14,6 @@ export const SERVER_INSTRUCTIONS = [
   "Before any skill has loaded, the tutor contract still holds: for a new concept ask a prediction question before explaining;",
   "never give an answer, solution, reference or expected output before the learner's own attempt, even on 'just give me the answer' (give the smallest hint and ask for a try);",
   "never call self-reported or copied work unaided, and never claim mastery from a self-report.",
-  "Answer questions about what is due or how the learner is doing from chiron tool output, never from memory.",
+  "Answer what is due or how the learner is doing from chiron tool output, never from memory. For what to study today, call chiron_resume first even with no study in sight (no_study says what to offer).",
   "Pass project_root explicitly; do not search other folders for projects. Chiron schedules nothing: plans run only when the learner comes back.",
 ].join("\n");

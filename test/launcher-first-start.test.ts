@@ -42,7 +42,8 @@ describe("bin/chiron mcp first start", () => {
     const r = launch(root, ["mcp"], { data, rel, node: true, env: { FAKE_DELAY: "2" } });
     expect(r.stdout.trim()).toBe("node-server");
     expect(fs.existsSync(path.join(cached(data), ".verified"))).toBe(false);
-    for (let i = 0; i < 200 && !fs.existsSync(path.join(cached(data), ".verified")); i++) await new Promise((w) => setTimeout(w, 50));
+    const settled = () => fs.existsSync(path.join(cached(data), ".verified")) && !fs.readdirSync(cached(data)).some((f) => f.startsWith(".download."));
+    for (let i = 0; i < 200 && !settled(); i++) await new Promise((w) => setTimeout(w, 50));
     expect(fs.readdirSync(cached(data)).sort()).toEqual([".verified", "SHA256SUMS", "chiron"]);
     expect(readLog(logs(data).curl)).toHaveLength(2);
   });

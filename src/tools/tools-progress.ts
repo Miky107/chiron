@@ -5,6 +5,7 @@ import { resume } from "../storage/resume.js";
 import { getPlan } from "../storage/study.js";
 import { exportEvents, progressView } from "../storage/views.js";
 import { ctx, read, tool, withSel, type Tool } from "./common.js";
+import { orNoStudy } from "./no-study.js";
 
 /** Read models: plan, progress, resume and exports. */
 export const PROGRESS_TOOLS: Tool[] = [
@@ -12,7 +13,7 @@ export const PROGRESS_TOOLS: Tool[] = [
     name: "chiron_plan", title: "What to study next, today or this week", annotations: read,
     description: "The planner. horizon=next gives the one next step plus alternatives; today gives a budgeted session (opening retrieval, due reviews interleaved, drills, open work, new material only when the success band and backlog allow, closing retrieval); week forecasts seven days. Every entry carries the rule and reason that put it there; deferred work gives its cause in reason (budget, backlog, band, prerequisites, look-alikes) and what to do when it is taken up in step; each week day says why it holds what it holds.",
     shape: withSel({ horizon: z.enum(["next", "today", "week"]).default("next"), goal_id: recordId.optional(), budget_min: z.number().int().min(5).max(600).optional(), session_id: recordId.optional() }),
-    run: async (rt, a, o) => getPlan(await ctx(rt, a, o), a),
+    run: orNoStudy(async (rt, a, o) => getPlan(await ctx(rt, a, o), a)),
   }),
   tool({
     name: "chiron_progress", title: "Evidence-based progress", annotations: read,
@@ -22,8 +23,8 @@ export const PROGRESS_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_resume", title: "Resume where you left off", annotations: read,
-    description: "Use at the start of a conversation about studying: a neutral opening line, any open or interrupted session, days since last study and reviews due (est_review_min counts the due reviews at 2 min each; plan_today_min is the whole of today's plan, bookends and new material included, the same total chiron_plan horizon today gives), the planner's next step plus two alternatives, stale activities listed apart, open misconceptions per competency, goals with days left, evidence attached to the latest work (transcription excerpts; chiron_activity_get returns them in full), and files (flagged if changed since assessed).",
-    shape: withSel({}), run: async (rt, a, o) => resume(await ctx(rt, a, o)),
+    description: "Call first whenever the learner asks what to study today or next, or where they left off, even when no .chiron/ folder or study is in sight: with none it answers status no_study and what to offer (create one). Otherwise: a neutral opening line, any open or interrupted session, days since last study and reviews due (est_review_min counts the due reviews at 2 min each; plan_today_min is the whole of today's plan, bookends and new material included, the same total chiron_plan horizon today gives), the planner's next step plus two alternatives, stale activities listed apart, open misconceptions per competency, goals with days left, evidence attached to the latest work (transcription excerpts; chiron_activity_get returns them in full), and files (flagged if changed since assessed).",
+    shape: withSel({}), run: orNoStudy(async (rt, a, o) => resume(await ctx(rt, a, o))),
   }),
   tool({
     name: "chiron_export", title: "Export records", annotations: read,

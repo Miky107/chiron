@@ -127,8 +127,8 @@ describe("MCP over Streamable HTTP", () => {
     const client = await connect(url);
     expect(client.getServerVersion()?.name).toBe("chiron");
     const r: any = await client.callTool({ name: "chiron_resume", arguments: {} });
-    expect(r.isError).toBe(true);
-    expect(JSON.parse(r.content[0].text).error.code).toBe("NO_PROJECT");
+    expect(r.isError).toBeFalsy();
+    expect(JSON.parse(r.content[0].text).data).toMatchObject({ status: "no_study" });
     await client.close();
     expect(lines.some((l) => / 200 POST \/mcp tools\/call chiron_resume$/.test(l))).toBe(true);
     expect(lines.join("\n")).not.toContain(TOKEN);
