@@ -13,8 +13,8 @@
       "onboardingSkill": "./skills/chiron-plan/SKILL.md",
       "interface": {
         "displayName": "Chiron",
-        "shortDescription": "Practice and honest assessment",
-        "longDescription": "Turns study into verifiable practice: attempts, hashed evidence, rubric assessments, progress and rediscoveries stored as readable YAML in a project folder you choose. Never executes your code.",
+        "shortDescription": "Deliberate study over time",
+        "longDescription": "Deliberate study of a subject over time: study goals and plans, sessions, practice, honest assessment and spaced review, kept as readable YAML in a .chiron/ folder you choose. Not for personal notes, reminders or ordinary coding. Never executes your code.",
         "developerName": "Miguel Cárdenas",
         "category": "Education",
         "capabilities": ["Practice records", "Evidence-backed assessment", "Spaced review"],

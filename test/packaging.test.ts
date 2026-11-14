@@ -53,6 +53,18 @@ describe("packaging", () => {
     expect(e.name).toBe(rd("plugin.json").name);
     expect(e.source).toEqual({ source: "git-subdir", url: "miguelcsx/chiron", path: "plugins/chiron", ref: "marketplace" });
   });
+  it("every catalog and listing describes the same scope as docs/SCOPE.md", () => {
+    const short = rd(".claude-plugin/marketplace.json").description;
+    expect(short).toMatch(/^Deliberate study over time/);
+    expect(rd("marketplace/.claude-plugin/marketplace.json").description).toBe(short);
+    expect(rd(".claude-plugin/marketplace.json").plugins[0].description).toBe(short);
+    const long = rd("plugin.json").description;
+    expect(rd(".claude-plugin/plugin.json").description).toBe(long);
+    const ui = rd("plugin.json").extensions["com.openai"].interface;
+    expect(ui.shortDescription).toBe("Deliberate study over time");
+    expect(ui.longDescription.startsWith(long.replace(" kept as YAML", " kept as readable YAML"))).toBe(true);
+    expect(rd("package.json").description).toMatch(/^Deliberate study of a subject over time/);
+  });
   it("Codex catalogs use only sources Codex resolves, with policy and category", () => {
     // Codex skips entries whose source is not local, url, git-subdir or npm (a github source is silently dropped).
     const root = rd(".agents/plugins/marketplace.json").plugins[0];
