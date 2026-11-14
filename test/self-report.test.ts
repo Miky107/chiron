@@ -30,6 +30,16 @@ describe("chiron_self_report", () => {
     expect(JSON.stringify(prog)).not.toMatch(/mastery_claim_supported":true/);
   });
 
+  it("never becomes open work the planner offers: the session it reports is over", async () => {
+    const h = await harness();
+    await h.data("chiron_project_init", { name: "P", objective: "o" });
+    const r = await h.data("chiron_self_report", { report: "watched a lecture", topic: "eigenvalues" });
+    const res = await h.data("chiron_resume", {});
+    const plan = await h.data("chiron_plan", { horizon: "today" });
+    expect(JSON.stringify([res.next, res.alternatives, res.stale_activities, plan.blocks, plan.deferred])).not.toContain(r.activity_id);
+    await h.data("chiron_attempt_record", { activity_id: r.activity_id, type: "retrieval", summary: "eigenvalues scale eigenvectors", fidelity: "summary", assistance_level: "none", assistance_evidence: "user_reported" });
+  });
+
   it("follow-ups never exceed the cap and the retrieval check comes first", () => {
     for (const confidence of [true, false]) for (const competencies of [true, false]) {
       const f = followUps({ topic: "t", confidence, competencies });

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { iso } from "../core/clock.js";
 import { ACTIVITY_KINDS, confidenceInput, recordId, slug } from "../domain/schema.js";
 import * as store from "../storage/store.js";
+import { closeActivity } from "../storage/study.js";
 import { orNoStudy } from "./no-study.js";
 import { append, ctx, tool, withSel, type Tool } from "./common.js";
 
@@ -68,6 +69,8 @@ export const SELF_REPORT_TOOLS: Tool[] = [
         ...(a.minutes ? { started_at: iso(new Date(at.getTime() - a.minutes * 60_000)) } : {}),
         artifacts: [], submitted_at: iso(at),
       } as never);
+      // Closed at once: the session is over, so the planner must not offer it as open work (follow-up attempts still attach to it).
+      await closeActivity(c, { activity_id: act.activity.id, status: "completed", reason: "self-report recorded after the fact" });
       const warnings = [...(act.warnings ?? []), ...att.warnings.filter((w: string) => !w.startsWith("no confidence recorded"))];
       return {
         recorded: true, activity_id: act.activity.id, attempt_id: att.attempt_id, confidence: "low", why: LOW,
