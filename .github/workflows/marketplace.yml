@@ -40,24 +40,17 @@ jobs:
       - name: Refuse changed code under the published version
         id: version
         run: node scripts/release-version.mjs
-      # Publishing the same tree again would only replace the published commit (possibly signed) with an unsigned
-      # one; tagging a release that is already on the branch records it without touching the branch.
+      # Publishing the same tree again would only add a new, unsigned commit with the same content on top of the
+      # published one (possibly signed); tagging a release that is already on the branch records it without touching
+      # the branch. A new build is committed on top of the branch's current head and pushed as a fast-forward, never
+      # force-pushed, so the marketplace history stays linear and a concurrent publish fails instead of being lost.
       - name: Publish generated marketplace branch
         id: publish
         if: steps.version.outputs.already_published != 'true'
         run: |
-          cd build/marketplace
-          git init
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add --all
-          git commit -m "release: Chiron marketplace ${GITHUB_REF_NAME}"
-          git branch -M marketplace
-          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git push --force origin marketplace
-          echo "marketplace_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          node scripts/publish-marketplace.mjs --prebuilt
       - name: Attach release.json and the plugin archive to the GitHub release
         run: |
           git fetch --quiet origin "${MARKETPLACE_SHA}"

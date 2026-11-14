@@ -1,17 +1,22 @@
-// Rebuilds build/marketplace from a clean checkout and force-updates the `marketplace` branch with it, as one
-// orphan commit. The tree is a pure function of the source commit, so running it twice publishes nothing new, and a
-// tree that differs from the published one must carry a higher version (scripts/release-version.mjs).
-// Usage: pnpm release:marketplace [--dry-run] [--force] [--remote <name>]
+// Rebuilds build/marketplace from a clean checkout and publishes it on the `marketplace` branch as a new commit whose
+// parent is the branch's current head, pushed as a plain fast-forward: the branch keeps its history and is never
+// force-pushed (a concurrent publish makes the push fail instead of being overwritten). The tree is a pure function
+// of the source commit, so running it twice publishes nothing new, and a tree that differs from the published one
+// must carry a higher version (scripts/release-version.mjs).
+// Usage: pnpm release:marketplace [--dry-run] [--force] [--prebuilt] [--remote <name>]
+//   --force     publish even when the branch already holds this tree (still a fast-forward)
+//   --prebuilt  reuse build/marketplace as `pnpm check` left it (CI) instead of rebuilding and smoke-testing it
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fetchPublished, treeOf, versionVerdict } from "./release-version.mjs";
+import { fetchPublished, githubOutput, publishCommitArgs, treeOf, versionVerdict } from "./release-version.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const dry = args.includes("--dry-run");
 const force = args.includes("--force");
+const prebuilt = args.includes("--prebuilt");
 const remote = args.includes("--remote") ? args[args.indexOf("--remote") + 1] : "origin";
 const BRANCH = "marketplace";
 const git = (a, env) => execFileSync("git", a, { cwd: root, env: { ...process.env, ...env }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -21,7 +26,7 @@ if (git(["status", "--porcelain"])) die("the working tree has uncommitted change
 const head = git(["rev-parse", "HEAD"]);
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
-for (const s of ["release.mjs", "smoke.mjs"]) execFileSync(process.execPath, [join(root, "scripts", s)], { cwd: root, stdio: "inherit" });
+if (!prebuilt) for (const s of ["release.mjs", "smoke.mjs"]) execFileSync(process.execPath, [join(root, "scripts", s)], { cwd: root, stdio: "inherit" });
 
 const tree = treeOf(git, join(root, "build", BRANCH));
 
@@ -43,7 +48,10 @@ if (dry) {
 // commit-tree ignores commit.gpgSign, so honour it here: the branch is signed exactly when main's commits are.
 let sign = false;
 try { sign = git(["config", "--type=bool", "commit.gpgSign"]) === "true"; } catch { /* unset */ }
-const commit = git(["commit-tree", ...(sign ? ["-S"] : []), tree, "-m", `release: Chiron marketplace v${version} from ${head.slice(0, 12)}`]);
+const parent = pub ? git(["rev-parse", `${pub.ref}^{commit}`]) : undefined;
+const commit = git(publishCommitArgs({ tree, parent, sign, message: `release: Chiron marketplace v${version} from ${head.slice(0, 12)}` }));
+// No --force: the remote accepts this only while its head is still `parent`.
+execFileSync("git", ["push", remote, `${commit}:refs/heads/${BRANCH}`], { cwd: root, stdio: "inherit" });
 git(["update-ref", `refs/heads/${BRANCH}`, commit]);
-execFileSync("git", ["push", "--force", remote, `refs/heads/${BRANCH}:refs/heads/${BRANCH}`], { cwd: root, stdio: "inherit" });
-console.log(`published ${remote}/${BRANCH} at ${commit} (tree ${tree.slice(0, 12)}, v${version} from ${head.slice(0, 12)})`);
+if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, githubOutput({ marketplace_sha: commit }));
+console.log(`published ${remote}/${BRANCH} at ${commit} on ${parent ? parent.slice(0, 12) : "a new branch"} (tree ${tree.slice(0, 12)}, v${version} from ${head.slice(0, 12)})`);

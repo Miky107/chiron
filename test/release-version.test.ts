@@ -5,7 +5,7 @@ import * as path from "node:path";
 import * as zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain ESM script without types
-import { compareSemver, fetchPublished, isSemver, publishedVersion, treeOf, versionVerdict } from "../scripts/release-version.mjs";
+import { checkOutputs, compareSemver, fetchPublished, githubOutput, isSemver, publishCommitArgs, publishedVersion, treeOf, versionVerdict } from "../scripts/release-version.mjs";
 
 describe("the release version rule", () => {
   it("orders versions by semver precedence, prereleases below their release", () => {
@@ -67,6 +67,31 @@ describe("the release version rule", () => {
     const commit = git(["commit-tree", tree, "-m", "m"]);
     git(["push", "--quiet", "origin", `${commit}:refs/heads/marketplace`]);
     expect(fetchPublished(git, "origin")).toEqual({ ref: "refs/remotes/origin/marketplace", tree, version: "0.4.0" });
+  });
+
+  it("skips a build the branch already holds and names the commit already published", () => {
+    const sha = "d".repeat(40);
+    expect(checkOutputs({ sameTree: true, publishedSha: sha })).toEqual({ already_published: "true", marketplace_sha: sha });
+    expect(checkOutputs({ sameTree: false, publishedSha: sha })).toEqual({ already_published: "false" });
+    expect(checkOutputs({ sameTree: false })).toEqual({ already_published: "false" });
+    expect(() => checkOutputs({ sameTree: true })).toThrow(/full commit id/);
+    expect(() => checkOutputs({ sameTree: true, publishedSha: "abc" })).toThrow(/full commit id/);
+    expect(githubOutput(checkOutputs({ sameTree: true, publishedSha: sha }))).toBe(`already_published=true\nmarketplace_sha=${sha}\n`);
+    expect(githubOutput(checkOutputs({ sameTree: false }))).toBe("already_published=false\n");
+  });
+
+  it("publishes each build as a child of the published head, so the push is a fast-forward", () => {
+    const [tree, parent] = ["e".repeat(40), "f".repeat(40)];
+    expect(publishCommitArgs({ tree, parent, message: "m", sign: true })).toEqual(["commit-tree", "-S", "-p", parent, tree, "-m", "m"]);
+    expect(publishCommitArgs({ tree, parent: undefined, message: "m", sign: false })).toEqual(["commit-tree", tree, "-m", "m"]);
+    expect(() => publishCommitArgs({ tree, parent: "", message: "m", sign: false })).toThrow(/parent must be a full object id/);
+    expect(() => publishCommitArgs({ tree: "HEAD", message: "m", sign: false })).toThrow(/tree must be/);
+    // Neither the local publish nor the release workflow may rewrite the branch.
+    for (const f of ["scripts/publish-marketplace.mjs", ".github/workflows/marketplace.yml"]) {
+      const text = fs.readFileSync(f, "utf8");
+      expect(text, f).not.toMatch(/push[^\n]*(--force|-f\b|\+refs\/)/);
+      expect(text, f).not.toMatch(/git init|--orphan/);
+    }
   });
 });
 
