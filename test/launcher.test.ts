@@ -141,8 +141,19 @@ describe("bin/chiron runtime choice", () => {
     const bare = launch(root, ["--version"], { data, offline: true });
     expect(bare.status).toBe(1);
     expect(lines(bare.stderr)).toEqual([
-      `chiron: cannot download ${BASE}/${ASSET}.gz (offline, or no curl or wget); Node.js 22 or newer is required and node is not on PATH (install it from nodejs.org)`,
+      `chiron: cannot download ${BASE}/SHA256SUMS: offline, or the server is unreachable; Node.js 22 or newer is required and node is not on PATH (install it from nodejs.org)`,
     ]);
+  });
+
+  it("names a release file the server does not have, which an offline machine cannot tell apart", () => {
+    const root = plugin(), data = tmp("data"), rel = release();
+    fs.rmSync(path.join(rel, `${ASSET}.gz`));
+    const r = launch(root, ["--version"], { data, rel });
+    expect(r.status).toBe(1);
+    expect(lines(r.stderr)).toEqual([
+      `chiron: cannot download ${BASE}/${ASSET}.gz: the release has no such file (not published yet, or the repository is private); Node.js 22 or newer is required and node is not on PATH (install it from nodejs.org)`,
+    ]);
+    expect(fs.readdirSync(cached(data))).toEqual([]);
   });
 
   it("replaces a cached binary that changed after it was verified", () => {
@@ -178,7 +189,7 @@ describe("bin/chiron runtime choice", () => {
     expect(launch(root, ["--version"], { data, rel, node: true, env: { CHIRON_RUNTIME: "node" } }).curls).toEqual([]);
     const binOnly = launch(root, ["--version"], { data, offline: true, node: true, env: { CHIRON_RUNTIME: "binary" } });
     expect(binOnly.status).toBe(1);
-    expect(binOnly.stderr).toMatch(/^chiron: cannot download .*\(offline, or no curl or wget\)\n$/);
+    expect(binOnly.stderr).toMatch(/^chiron: cannot download \S+: offline, or the server is unreachable\n$/);
     const odd = launch(root, ["hook", "session-start"], { data, rel, env: { CHIRON_RUNTIME: "python" } });
     expect(odd.status).toBe(0);
     expect(JSON.parse(odd.stdout)).toEqual({ systemMessage: "chiron: CHIRON_RUNTIME must be binary or node (got 'python')" });

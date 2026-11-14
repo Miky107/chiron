@@ -53,13 +53,28 @@ version() { sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$r
 data_dir() { echo "${CLAUDE_PLUGIN_DATA:-${PLUGIN_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/chiron}}"; }
 # want prints the sha256 that SHA256SUMS file $1 lists for asset $2 (`<sum>  <name>`, or `<sum> *<name>`).
 want() { awk -v f="$2" '$2 == f || $2 == "*" f { print $1; exit }' "$1" 2>/dev/null; }
+# fetch_reason status: what a failed fetch means, by its exit status.
+fetch_reason() {
+  case $1 in
+    22) echo "the release has no such file (not published yet, or the repository is private)" ;;
+    127) echo "neither curl nor wget is installed" ;;
+    *) echo "offline, or the server is unreachable" ;;
+  esac
+}
 
 # ---- effects --------------------------------------------------------------------------------------------------
 sum() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | awk '{ print $1; exit }'; }
+# fetch url file: exits as curl does (22 for an HTTP error such as 404; wget's 8 is mapped onto it), 127 without either.
 fetch() {
   if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 -o "$2" "$1" 2>/dev/null
-  elif command -v wget >/dev/null 2>&1; then wget -q -T 30 -O "$2" "$1"
+  elif command -v wget >/dev/null 2>&1; then wget -q -T 30 -O "$2" "$1" 2>/dev/null || { [ $? = 8 ] && return 22; return 1; }
   else return 127; fi
+}
+# fetch_all dir url file...: fetch each release file into dir; a failure is noted with the file and what its status means.
+fetch_all() {
+  into=$1 from=$2
+  shift 2
+  for f; do fetch "$from/$f" "$into/$f" || note "cannot download $from/$f: $(fetch_reason $?)" || return 1; done
 }
 # matches file asset sums: true when `file` hashes to what SHA256SUMS `sums` lists for `asset` (never for an empty list).
 matches() { w=$(want "$3" "$2") && [ -n "$w" ] && [ "$(sum "$1")" = "$w" ]; }
@@ -73,12 +88,8 @@ verified() {
 download() {
   mkdir -p "$1" 2>/dev/null || note "cannot create $1" || return 1
   tmp=$(mktemp -d "$1/.download.XXXXXX" 2>/dev/null) || note "cannot write in $1" || return 1
-  if ! fetch "$3/SHA256SUMS" "$tmp/SHA256SUMS" || ! fetch "$3/$2.gz" "$tmp/chiron.gz"; then
-    rm -rf "$tmp"
-    note "cannot download $3/$2.gz (offline, or no curl or wget)"
-    return 1
-  fi
-  if ! matches "$tmp/chiron.gz" "$2.gz" "$tmp/SHA256SUMS" || ! gzip -dc "$tmp/chiron.gz" >"$tmp/chiron" 2>/dev/null ||
+  fetch_all "$tmp" "$3" SHA256SUMS "$2.gz" || { rm -rf "$tmp"; return 1; }
+  if ! matches "$tmp/$2.gz" "$2.gz" "$tmp/SHA256SUMS" || ! gzip -dc "$tmp/$2.gz" >"$tmp/chiron" 2>/dev/null ||
     ! matches "$tmp/chiron" "$2" "$tmp/SHA256SUMS"; then
     rm -rf "$tmp"
     note "the downloaded $2 does not match the release SHA256SUMS; not installed"
