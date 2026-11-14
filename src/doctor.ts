@@ -36,20 +36,26 @@ function nodeCheck(version: string): Check {
     : { name: "node", status: "fail", detail: `Node ${version} is older than ${MIN_NODE}`, hint: `install Node.js ${MIN_NODE} or newer (nodejs.org); the MCP server exits at start on older versions` };
 }
 
-async function pluginCheck(root: string): Promise<Check[]> {
-  const server = path.join(root, "server", "main.js");
-  const manifest = path.join(root, "plugin.json");
-  const out: Check[] = [];
-  const found = await exists(server);
-  out.push(found
-    ? { name: "plugin_root", status: "pass", detail: `${root} (server/main.js present)` }
-    : { name: "plugin_root", status: "fail", detail: `no server/main.js under ${root}`, hint: "reinstall the plugin, or run pnpm build in a source checkout" });
-  if (!(await exists(manifest))) out.push({ name: "manifest", status: "warn", detail: "plugin.json not found next to the bundle (fine for a CLI-only install)" });
-  out.push({
+/** A standalone binary carries its own runtime: Node is not needed. */
+const standaloneCheck = (): Check => ({ name: "runtime", status: "pass", detail: `standalone binary (Bun ${process.versions["bun"] ?? "unknown"}); Node.js is not needed` });
+
+/** What each runtime needs on disk next to the launcher. */
+const RUNTIME_FILES = { node: path.join("server", "main.js"), standalone: path.join("bin", "chiron") } as const;
+
+async function pluginCheck(root: string | undefined, standalone: boolean): Promise<Check[]> {
+  const handshake: Check = {
     name: "server_handshake",
-    status: found && TOOLS.length > 0 ? "pass" : "fail",
+    status: TOOLS.length > 0 ? "pass" : "fail",
     detail: `${TOOLS.length} tools registered in this build; the stdio handshake is exercised by the release smoke test (doctor starts no processes)`,
-  });
+  };
+  if (!root) return [{ name: "plugin_root", status: "warn", detail: "standalone binary started outside the plugin launcher; no plugin folder to check" }, handshake];
+  const rel = RUNTIME_FILES[standalone ? "standalone" : "node"];
+  const found = await exists(path.join(root, rel));
+  const out: Check[] = [found
+    ? { name: "plugin_root", status: "pass", detail: `${root} (${rel} present)` }
+    : { name: "plugin_root", status: "fail", detail: `no ${rel} under ${root}`, hint: "reinstall the plugin, or run pnpm build in a source checkout" }];
+  if (!(await exists(path.join(root, "plugin.json")))) out.push({ name: "manifest", status: "warn", detail: "plugin.json not found next to the bundle (fine for a CLI-only install)" });
+  out.push(found ? handshake : { ...handshake, status: "fail" });
   return out;
 }
 
@@ -163,9 +169,11 @@ async function indexCheck(root: string): Promise<Check> {
   return { name: "index_cache", status: "pass", detail: `${ix.entries} records indexed (${kb} KB, rebuildable)` };
 }
 
-/** Run every check. `pluginRoot` is the folder holding server/ and cli/. */
-export async function doctor(rt: Runtime, opts: { pluginRoot: string; nodeVersion?: string; project?: { project_root?: string } | { project?: string } }) {
-  const checks: Check[] = [nodeCheck(opts.nodeVersion ?? process.versions.node), ...(await pluginCheck(opts.pluginRoot)), await serverLogCheck(rt), ...(await httpChecks(rt)), await registryCheck(rt)];
+/** Run every check. `pluginRoot` is the folder holding bin/, server/ and cli/; `standalone` means a compiled binary. */
+export async function doctor(rt: Runtime, opts: { pluginRoot: string | undefined; standalone?: boolean; nodeVersion?: string; project?: { project_root?: string } | { project?: string } }) {
+  const standalone = opts.standalone ?? false;
+  const runtime = standalone ? standaloneCheck() : nodeCheck(opts.nodeVersion ?? process.versions.node);
+  const checks: Check[] = [runtime, ...(await pluginCheck(opts.pluginRoot, standalone)), await serverLogCheck(rt), ...(await httpChecks(rt)), await registryCheck(rt)];
   try {
     const p = await resolveProject(rt, opts.project ?? {}, { discover: true });
     checks.push(...(await projectChecks(p)));

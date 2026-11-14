@@ -20,5 +20,5 @@ console.log("smoke ok:", dir);
 
 // The assembled plugin must answer initialize and tools/list over stdio, started the way its .mcp.json says.
 const { stdioCheck } = await import("./stdio-check.mjs");
-const mcp = await stdioCheck("build/marketplace/plugins/chiron", { env: { PATH: process.env.PATH, CHIRON_CONFIG_DIR: cfg } }).catch((e) => { console.error("FAIL stdio", e.message); process.exit(1); });
+const mcp = await stdioCheck("build/marketplace/plugins/chiron", { env: { PATH: process.env.PATH, CHIRON_CONFIG_DIR: cfg, CHIRON_RUNTIME: "node" } }).catch((e) => { console.error("FAIL stdio", e.message); process.exit(1); });
 console.log(`stdio ok: ${mcp.tools} tools over ${mcp.protocol}`);

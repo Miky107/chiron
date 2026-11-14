@@ -17,6 +17,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "compile": "node scripts/compile.mjs",
     "typecheck": "tsc --noEmit",
     "test": "pnpm build && vitest run",
     "test:unit": "vitest run --exclude test/packaging.test.ts --exclude test/mcp.test.ts",
@@ -24,6 +25,7 @@
     "release": "node scripts/release.mjs",
     "release:marketplace": "node scripts/publish-marketplace.mjs",
     "smoke": "node scripts/smoke.mjs",
+    "smoke:binary": "node scripts/binary-smoke.mjs",
     "check:loc": "node scripts/check-loc.mjs",
     "check:release": "node scripts/check-release.mjs",
     "check:version": "node scripts/check-version.mjs",

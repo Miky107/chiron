@@ -135,7 +135,7 @@ describe("packaging", () => {
     expect(text.match(/import [^\n]*child_process[^\n]*/g)).toEqual(['import { spawn } from "node:child_process";']);
     expect(text.match(/\bspawn\w*\(/g)).toEqual(["spawn("]);
     expect(text).toMatch(/\bspawn\(process\.execPath, args, \{ stdio: \["ignore", "pipe", "ignore"\] \}\)/);
-    expect(fs.readFileSync(path.join("src", "cli.ts"), "utf8").match(/sessionStartWithin\([^\n]*/g)).toEqual(['sessionStartWithin([process.argv[1]!, "hook", "session-start-summary"]);']);
+    expect(fs.readFileSync(path.join("src", "cli.ts"), "utf8").match(/sessionStartWithin\([^\n]*/g)).toEqual(['sessionStartWithin(selfArgs(["hook", "session-start-summary"], isStandalone(import.meta.url), process.argv[1]));']);
   });
   describe("bin/chiron launcher", () => {
     const sh = (env: Record<string, string>, args: string[]) => spawnSync("/bin/sh", [path.resolve("bin/chiron"), ...args], { env, encoding: "utf8" });
@@ -180,7 +180,7 @@ describe("packaging", () => {
       fs.copyFileSync("bin/chiron", path.join(root, "bin", "chiron"));
       const r = spawnSync("/bin/sh", [path.join(root, "bin", "chiron"), "hook", "session-start"], { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin` }, encoding: "utf8" });
       expect(r.status).toBe(0);
-      expect(JSON.parse(r.stdout).systemMessage).toMatch(/^chiron: missing .*cli\/chiron\.js \(reinstall the plugin/);
+      expect(JSON.parse(r.stdout).systemMessage).toMatch(/^chiron: .*missing .*cli\/chiron\.js \(reinstall the plugin/);
     });
     it("runs the CLI with the current node", () => {
       const r = sh({ PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin` }, ["--version"]);

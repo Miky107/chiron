@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { VERSION } from "./core/version.js";
+import { isStandalone, pluginRootOf, selfArgs } from "./core/self.js";
 import { ChironError } from "./core/errors.js";
 import { doctor } from "./doctor.js";
 import { sessionStart, sessionStartWithin } from "./hook.js";
@@ -163,7 +163,7 @@ async function main(argv: string[]) {
     const rt = defaultRuntime("cli");
     const sel = flags.get("--project");
     const project = sel ? await projectSelector(rt, sel).catch((e) => fail(e.code ?? "IO_ERROR", e.message, e.hint)) : undefined;
-    const r = await doctor(rt, { pluginRoot: path.resolve(fileURLToPath(new URL("..", import.meta.url))), ...(project ? { project } : {}) });
+    const r = await doctor(rt, { pluginRoot: pluginRootOf(import.meta.url, process.env), standalone: isStandalone(import.meta.url), ...(project ? { project } : {}) });
     return out({ ok: r.ok, data: r }, r.ok ? 0 : 1);
   }
 
@@ -202,7 +202,7 @@ async function hook(args: string[]) {
     process.exit(0);
   }
   if (args[0] !== "session-start") process.exit(0);
-  const r = await sessionStartWithin([process.argv[1]!, "hook", "session-start-summary"]);
+  const r = await sessionStartWithin(selfArgs(["hook", "session-start-summary"], isStandalone(import.meta.url), process.argv[1]));
   const json = {
     ...(r.warning ? { systemMessage: r.warning } : {}),
     ...(r.lines.length ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: r.lines.join("\n") } } : {}),
