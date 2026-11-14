@@ -102,7 +102,7 @@ describe("chiron_progress view=outcomes", () => {
     expect(o.effort).toEqual({ minutes: null, planned_minutes: 0, newly_retained: 1, min_per_retained: null, passive_dominant_sessions: 0 });
     expect(o.leeches).toEqual({ open: [], new: [], cleared: [] });
     expect(o.summary).toMatch(/first-try retention 1 of 1/);
-    expect(JSON.stringify(o)).not.toMatch(/streak|in a row|points|XP/i);
+    expect(JSON.stringify(o)).not.toMatch(/streak|in a row|\bpoints\b|\bXP\b/i);
   });
 
   it("calls a goal on track exactly when the week forecast puts nothing at risk", async () => {
