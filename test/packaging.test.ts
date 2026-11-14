@@ -88,6 +88,11 @@ describe("packaging", () => {
     }
     expect(fs.readFileSync("skills/_shared/tutor-contract.md", "utf8")).toContain("L4 bottom-out gives the answer");
   });
+  it("the CLI fallback goes through the launcher, which runs without Node", () => {
+    const fallback = fs.readFileSync("skills/_shared/cli-fallback.md", "utf8");
+    expect(fallback).toContain("`<plugin root>/bin/chiron <command>");
+    expect(fallback).not.toMatch(/\bnode\b|chiron\.js/);
+  });
   it("agents name plugin-qualified MCP tools that exist; no tutor agent", () => {
     const names = new Set(JSON.parse(execFileSync(process.execPath, ["cli/chiron.js", "tools"]).toString()).data.map((t: { tool: string }) => t.tool));
     expect(fs.readdirSync("agents").sort()).toEqual(["assessor.md", "item-author.md"]);
