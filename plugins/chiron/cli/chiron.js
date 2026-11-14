@@ -5740,7 +5740,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.2.0" : "0.0.0-dev";
+    VERSION = true ? "0.2.1" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
@@ -38307,6 +38307,7 @@ async function doctor(rt, opts) {
 }
 
 // src/hook.ts
+init_errors2();
 init_project();
 init_resume();
 var BUDGET_MS = 1500;
@@ -38328,10 +38329,18 @@ async function sessionStartLines(rt) {
 async function sessionStart(rt, budgetMs = BUDGET_MS) {
   let timer;
   const timeout = new Promise((res) => {
-    timer = setTimeout(() => res([]), budgetMs);
+    timer = setTimeout(() => res({ lines: [], warning: `chiron: the session-start summary took longer than ${budgetMs} ms and was skipped (run chiron doctor)` }), budgetMs);
   });
+  const work = sessionStartLines(rt).then(
+    (lines) => ({ lines }),
+    (e) => {
+      if (e instanceof ChironError && e.code === "NO_PROJECT") return { lines: [] };
+      const what = e instanceof ChironError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e);
+      return { lines: [], warning: `chiron: the session-start summary failed (${what}); run chiron doctor` };
+    }
+  );
   try {
-    return await Promise.race([sessionStartLines(rt).catch(() => []), timeout]);
+    return await Promise.race([work, timeout]);
   } finally {
     clearTimeout(timer);
   }
@@ -38591,8 +38600,17 @@ async function main(argv) {
 }
 async function hook(args) {
   if (args[0] !== "session-start") process.exit(0);
-  const lines = await sessionStart(defaultRuntime("hook")).catch(() => []);
-  if (lines.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: lines.join("\n") } }) + "\n");
+  let r;
+  try {
+    r = await sessionStart(defaultRuntime("hook"));
+  } catch (e) {
+    r = { lines: [], warning: `chiron: the session-start hook failed (${e instanceof Error ? e.message : String(e)}); run chiron doctor` };
+  }
+  const json2 = {
+    ...r.warning ? { systemMessage: r.warning } : {},
+    ...r.lines.length ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: r.lines.join("\n") } } : {}
+  };
+  if (Object.keys(json2).length) process.stdout.write(JSON.stringify(json2) + "\n");
   process.exit(0);
 }
 main(process.argv.slice(2)).catch((e) => out({ ok: false, error: { code: "IO_ERROR", message: e instanceof Error ? e.message : String(e) } }, 1));

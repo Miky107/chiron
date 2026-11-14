@@ -939,8 +939,8 @@ If none of these resolves, the error is `NO_PROJECT`. Its hint names the options
 
   It prints pass, warn or fail lines and exits non-zero on failure.
 - **Plugin roots.**
-  - Manifests use `${CLAUDE_PLUGIN_ROOT}`.
-  - A release smoke test confirms that the Codex manifest's `${PLUGIN_ROOT}` expands. If it does not, the Codex manifest uses a `sh -c` launcher with `${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}`.
+  - Every command goes through the plugin's `bin/chiron`, never PATH. Claude Code manifests use `${CLAUDE_PLUGIN_ROOT}/bin/chiron`.
+  - The Codex `mcp.json` uses `./bin/chiron`: the Agent Plugins spec resolves a `./` command against the plugin root and expands no placeholder in `command`.
   - State is never written under the plugin root.
 - **Multi-host.**
   - A host that wants several agents to share progress sets the same `CHIRON_CONFIG_DIR` and `CHIRON_PROJECT_ROOT` for each.
@@ -1219,14 +1219,15 @@ Each description is 200–400 characters. It leads with the trigger, quotes lite
 
 ### 17.5 Hook
 
-There is one `SessionStart` hook: `node ${CLAUDE_PLUGIN_ROOT}/cli/chiron.js hook session-start`.
+There is one `SessionStart` hook: `"${CLAUDE_PLUGIN_ROOT}"/bin/chiron hook session-start`. When the launcher cannot start Node, it prints the reason as a JSON `systemMessage` and exits 0, so the learner sees a warning instead of nothing.
 
 - The project is `CHIRON_PROJECT_ROOT` when set, else the one containing the session's folder (searched upward), else the registry default.
 - If a project resolves, it prints at most two factual lines, for example:
 
   > Study: 7 reviews due (≈12 min). Goal 'linear-algebra-exam' in 9 days. Last session 3 days ago.
 
-- If no default project resolves, it prints nothing.
+- If no project resolves at all, it prints nothing.
+- Any other failure (a `CHIRON_PROJECT_ROOT` or registry default whose folder is gone, an unreadable registry or record, the budget running out) is one `systemMessage` line naming the error and pointing to `chiron doctor`, so a broken setup is visible instead of silent.
 - It has a 2 s budget and always exits 0.
 - It never writes state.
 - The command string is static, so a host that pins hooks by hash keeps the trust it granted.

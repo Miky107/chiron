@@ -3,8 +3,8 @@
   "mcpServers": {
     "chiron": {
       "type": "stdio",
-      "command": "node",
-      "args": ["${PLUGIN_ROOT}/server/main.js"]
+      "command": "./bin/chiron",
+      "args": ["mcp"]
     }
   }
 }

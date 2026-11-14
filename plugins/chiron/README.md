@@ -174,7 +174,8 @@ Source landmarks: `src/domain/` (rules), `src/storage/` (YAML store), `src/tools
 
 ## Limitations
 
-- `${PLUGIN_ROOT}` expansion in `mcp.json` follows the Agent Plugins spec; Codex's handling of it is not documented and was not exercised here. Codex also has no session hook, so it gets no start-of-session lines.
+- Every host starts Chiron through the plugin's own `bin/chiron`, never a `node` or `chiron` found on PATH: `.mcp.json` and the hook use `${CLAUDE_PLUGIN_ROOT}/bin/chiron`, and `mcp.json` uses `./bin/chiron`, which the Agent Plugins spec resolves against the plugin root. Codex's handling of that relative command was not exercised here. Codex also has no session hook, so it gets no start-of-session lines.
+- When the session hook cannot start (no Node 22, or a missing build), it shows the reason as a warning instead of staying silent.
 - `chiron doctor` does not start the MCP server: it reads the start-up log, and the stdio handshake itself is covered by `pnpm smoke`.
 - Skill activation is measured with `eval/activation.yaml`, which needs a live model and is run by hand before a release.
 - YAML comments are preserved only in `competencies.yaml`; other records are machine-written.
