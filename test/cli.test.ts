@@ -117,6 +117,25 @@ describe("doctor and hook", () => {
     expect(code).toBe(0);
     expect(o).toBe("");
   });
+  it("the hook shows a failure to the user as a systemMessage and still exits 0", async () => {
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hookerr-"));
+    const hookOut = async (env: Record<string, string>) => {
+      const p = spawn(process.execPath, [cli, "hook", "session-start"], { cwd: empty, env: { PATH: process.env.PATH, ...env } });
+      let o = "";
+      p.stdout.on("data", (c) => (o += c));
+      const code = await new Promise((res) => p.on("close", res));
+      return { code, json: JSON.parse(o) };
+    };
+    const gone = await hookOut({ CHIRON_CONFIG_DIR: cfg, CHIRON_PROJECT_ROOT: path.join(empty, "missing") });
+    expect(gone.code).toBe(0);
+    expect(gone.json).toEqual({ systemMessage: expect.stringMatching(/^chiron: the session-start summary failed \(PROJECT_NOT_FOUND: .*missing.*\); run chiron doctor$/) });
+    const badCfg = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hookerr-cfg-"));
+    fs.writeFileSync(path.join(badCfg, "projects.yaml"), "schema: nope\n");
+    const corrupt = await hookOut({ CHIRON_CONFIG_DIR: badCfg });
+    expect(corrupt.code).toBe(0);
+    expect(corrupt.json.systemMessage).toMatch(/^chiron: the session-start summary failed \(/);
+    expect(corrupt.json.hookSpecificOutput).toBeUndefined();
+  });
 
   it("setup agents-md adds, checks and removes the managed block in the current directory", async () => {
     const f = path.join(dir, "AGENTS.md");

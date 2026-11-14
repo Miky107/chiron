@@ -6,7 +6,7 @@ import { zodToJsonSchema } from "zod-to-json-schema";
 import { VERSION } from "./core/version.js";
 import { ChironError } from "./core/errors.js";
 import { doctor } from "./doctor.js";
-import { sessionStart } from "./hook.js";
+import { sessionStart, type SessionStartResult } from "./hook.js";
 import { agentsMd } from "./setup.js";
 import { defaultRuntime } from "./runtime.js";
 import { projectSelector } from "./storage/project.js";
@@ -191,13 +191,23 @@ async function main(argv: string[]) {
 }
 
 /**
- * Host hooks. Output is the hook JSON hosts read (`hookSpecificOutput.additionalContext`), or nothing at all;
- * the exit code is always 0 so a broken project can never block a session from starting.
+ * Host hooks. Output is the hook JSON hosts read (`hookSpecificOutput.additionalContext` for the model, top-level
+ * `systemMessage` for a warning the user sees), or nothing at all; the exit code is always 0 so a broken project can
+ * never block a session from starting.
  */
 async function hook(args: string[]) {
   if (args[0] !== "session-start") process.exit(0);
-  const lines = await sessionStart(defaultRuntime("hook")).catch(() => []);
-  if (lines.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: lines.join("\n") } }) + "\n");
+  let r: SessionStartResult;
+  try {
+    r = await sessionStart(defaultRuntime("hook"));
+  } catch (e) {
+    r = { lines: [], warning: `chiron: the session-start hook failed (${e instanceof Error ? e.message : String(e)}); run chiron doctor` };
+  }
+  const json = {
+    ...(r.warning ? { systemMessage: r.warning } : {}),
+    ...(r.lines.length ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: r.lines.join("\n") } } : {}),
+  };
+  if (Object.keys(json).length) process.stdout.write(JSON.stringify(json) + "\n");
   process.exit(0);
 }
 

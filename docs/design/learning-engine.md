@@ -1226,7 +1226,8 @@ There is one `SessionStart` hook: `"${CLAUDE_PLUGIN_ROOT}"/bin/chiron hook sessi
 
   > Study: 7 reviews due (≈12 min). Goal 'linear-algebra-exam' in 9 days. Last session 3 days ago.
 
-- If no default project resolves, it prints nothing.
+- If no project resolves at all, it prints nothing.
+- Any other failure (a `CHIRON_PROJECT_ROOT` or registry default whose folder is gone, an unreadable registry or record, the budget running out) is one `systemMessage` line naming the error and pointing to `chiron doctor`, so a broken setup is visible instead of silent.
 - It has a 2 s budget and always exits 0.
 - It never writes state.
 - The command string is static, so a host that pins hooks by hash keeps the trust it granted.

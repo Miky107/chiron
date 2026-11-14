@@ -1,8 +1,9 @@
+import { ChironError } from "./core/errors.js";
 import { findProjectUp, resolveProject, type Runtime } from "./storage/project.js";
 import { resume } from "./storage/resume.js";
 
 // SessionStart hook (design §17.5): at most two factual lines about the default project, nothing when no
-// project resolves, never a write, never a failure. Facts only, no nudging (LEARNING_SCIENCE.md §15).
+// project resolves, never a write, never a blocked session. Facts only, no nudging (LEARNING_SCIENCE.md §15).
 
 const BUDGET_MS = 1500;
 
@@ -24,12 +25,33 @@ export async function sessionStartLines(rt: Runtime): Promise<string[]> {
   return lines.slice(0, 2);
 }
 
-/** Never throws and never takes longer than the budget: an empty result means "say nothing". */
-export async function sessionStart(rt: Runtime, budgetMs = BUDGET_MS): Promise<string[]> {
+export interface SessionStartResult {
+  /** Facts for the model's context; empty means "say nothing". */
+  lines: string[];
+  /** Shown to the user (the host's `systemMessage`) when the hook could not do its job; absent otherwise. */
+  warning?: string;
+}
+
+/**
+ * Never throws and never takes longer than the budget. No project at all is the normal quiet case; any other failure
+ * (an unreadable registry, a default project whose folder is gone, a corrupt file, the budget running out) comes back
+ * as a one-line warning so a broken setup is visible instead of silently saying nothing.
+ */
+export async function sessionStart(rt: Runtime, budgetMs = BUDGET_MS): Promise<SessionStartResult> {
   let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<string[]>((res) => { timer = setTimeout(() => res([]), budgetMs); });
+  const timeout = new Promise<SessionStartResult>((res) => {
+    timer = setTimeout(() => res({ lines: [], warning: `chiron: the session-start summary took longer than ${budgetMs} ms and was skipped (run chiron doctor)` }), budgetMs);
+  });
+  const work = sessionStartLines(rt).then(
+    (lines): SessionStartResult => ({ lines }),
+    (e): SessionStartResult => {
+      if (e instanceof ChironError && e.code === "NO_PROJECT") return { lines: [] };
+      const what = e instanceof ChironError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e);
+      return { lines: [], warning: `chiron: the session-start summary failed (${what}); run chiron doctor` };
+    },
+  );
   try {
-    return await Promise.race([sessionStartLines(rt).catch(() => []), timeout]);
+    return await Promise.race([work, timeout]);
   } finally {
     clearTimeout(timer);
   }
