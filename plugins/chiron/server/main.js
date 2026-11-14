@@ -17643,7 +17643,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.3.0" : "0.0.0-dev";
+    VERSION = true ? "0.3.1" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
@@ -30580,6 +30580,7 @@ var init_tools_self_report = __esm({
     init_clock();
     init_schema();
     init_store();
+    init_study();
     init_no_study();
     init_common();
     SELF_REPORT_FOLLOW_UPS = 2;
@@ -30640,6 +30641,7 @@ var init_tools_self_report = __esm({
             artifacts: [],
             submitted_at: iso(at2)
           });
+          await closeActivity(c, { activity_id: act.activity.id, status: "completed", reason: "self-report recorded after the fact" });
           const warnings = [...act.warnings ?? [], ...att.warnings.filter((w) => !w.startsWith("no confidence recorded"))];
           return {
             recorded: true,
