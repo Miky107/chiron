@@ -26,8 +26,10 @@
     "smoke": "node scripts/smoke.mjs",
     "check:loc": "node scripts/check-loc.mjs",
     "check:release": "node scripts/check-release.mjs",
+    "check:version": "node scripts/check-version.mjs",
+    "version:set": "node scripts/set-version.mjs",
     "doctor": "node cli/chiron.js doctor",
-    "check": "pnpm check:loc && pnpm typecheck && pnpm test && pnpm release && pnpm smoke"
+    "check": "pnpm check:loc && pnpm check:version && pnpm typecheck && pnpm test && pnpm release && pnpm smoke"
   },
   "dependencies": {
     "zod-to-json-schema": "3.25.2"
