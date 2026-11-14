@@ -38,20 +38,20 @@ function session(root: string, first: string, then: string[], o: LaunchOptions) 
 describe("bin/chiron mcp first start", () => {
   it("with Node, serves at once and leaves the binary downloading for the next start", async () => {
     const root = plugin(), data = tmp("data"), rel = release();
-    const t = Date.now();
-    const r = launch(root, ["mcp"], { data, rel, node: true, env: { FAKE_DELAY: "1" } });
-    expect(Date.now() - t).toBeLessThan(1500);
+    // Each release file takes 2 s: Node's session is over before the binary could be in place.
+    const r = launch(root, ["mcp"], { data, rel, node: true, env: { FAKE_DELAY: "2" } });
     expect(r.stdout.trim()).toBe("node-server");
-    for (let i = 0; i < 100 && !fs.existsSync(path.join(cached(data), ".verified")); i++) await new Promise((w) => setTimeout(w, 50));
+    expect(fs.existsSync(path.join(cached(data), ".verified"))).toBe(false);
+    for (let i = 0; i < 200 && !fs.existsSync(path.join(cached(data), ".verified")); i++) await new Promise((w) => setTimeout(w, 50));
     expect(fs.readdirSync(cached(data)).sort()).toEqual([".verified", "SHA256SUMS", "chiron"]);
     expect(readLog(logs(data).curl)).toHaveLength(2);
   });
 
   it("without Node, answers initialize from the build's answer file, then hands the stream to the binary", async () => {
     const root = plugin(), data = tmp("data"), rel = release(MCP_BINARY);
-    const r = await session(root, init(0), ['{"method":"notifications/initialized","jsonrpc":"2.0"}', LIST], { data, rel, env: { FAKE_DELAY: "1" } });
+    const r = await session(root, init(0), ['{"method":"notifications/initialized","jsonrpc":"2.0"}', LIST], { data, rel, env: { FAKE_DELAY: "2" } });
     expect(r.status, r.err).toBe(0);
-    expect(r.firstLineMs).toBeLessThan(1500);
+    expect(r.firstLineMs).toBeLessThan(2000); // before the first release file arrived
     expect(JSON.parse(r.out[0]!)).toEqual({
       result: { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: true } }, serverInfo: { name: "chiron", version: "9.8.7" } },
       jsonrpc: "2.0", id: 0,
