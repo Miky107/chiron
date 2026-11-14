@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -136,6 +136,20 @@ describe("doctor and hook", () => {
     expect(corrupt.json.systemMessage).toMatch(/^chiron: the session-start summary failed \(/);
     expect(corrupt.json.hookSpecificOutput).toBeUndefined();
   });
+  it.skipIf(process.platform === "win32")("a read that never answers gives a budget warning and the hook still exits, well before the host's timeout", async () => {
+    // A FIFO with no writer blocks the read of project.yaml forever, as a stalled network or cloud-synced folder does.
+    const stuck = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hookstall-"));
+    fs.mkdirSync(path.join(stuck, ".chiron"));
+    execFileSync("mkfifo", [path.join(stuck, ".chiron", "project.yaml")]);
+    const t0 = Date.now();
+    const p = spawn(process.execPath, [cli, "hook", "session-start"], { cwd: stuck, env: { PATH: process.env.PATH, CHIRON_CONFIG_DIR: cfg } });
+    let o = "";
+    p.stdout.on("data", (c) => (o += c));
+    const code = await new Promise((res) => p.on("close", res));
+    expect(code).toBe(0);
+    expect(Date.now() - t0).toBeLessThan(4000); // the plugin's hook timeout is 5 s; past it the host drops the output
+    expect(JSON.parse(o)).toEqual({ systemMessage: "chiron: the session-start summary took longer than 1500 ms and was skipped (run chiron doctor)" });
+  }, 15000);
 
   it("setup agents-md adds, checks and removes the managed block in the current directory", async () => {
     const f = path.join(dir, "AGENTS.md");

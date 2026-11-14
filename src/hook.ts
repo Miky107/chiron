@@ -1,9 +1,10 @@
+import { spawn } from "node:child_process";
 import { ChironError } from "./core/errors.js";
 import { findProjectUp, resolveProject, type Runtime } from "./storage/project.js";
 import { resume } from "./storage/resume.js";
 
 // SessionStart hook (design §17.5): at most two factual lines about the default project, nothing when no
-// project resolves, never a write, never a blocked session. Facts only, no nudging (LEARNING_SCIENCE.md §15).
+// project resolves, never a write, never a blocked or hung session. Facts only, no nudging (LEARNING_SCIENCE.md §15).
 
 const BUDGET_MS = 1500;
 
@@ -33,26 +34,48 @@ export interface SessionStartResult {
 }
 
 /**
- * Never throws and never takes longer than the budget. No project at all is the normal quiet case; any other failure
- * (an unreadable registry, a default project whose folder is gone, a corrupt file, the budget running out) comes back
- * as a one-line warning so a broken setup is visible instead of silently saying nothing.
+ * Never throws. No project at all is the normal quiet case; any other failure (an unreadable registry, a default
+ * project whose folder is gone, a corrupt file) comes back as a one-line warning so a broken setup is visible instead
+ * of silently saying nothing. It has no time limit of its own: `sessionStartWithin` runs it in a child process.
  */
-export async function sessionStart(rt: Runtime, budgetMs = BUDGET_MS): Promise<SessionStartResult> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<SessionStartResult>((res) => {
-    timer = setTimeout(() => res({ lines: [], warning: `chiron: the session-start summary took longer than ${budgetMs} ms and was skipped (run chiron doctor)` }), budgetMs);
-  });
-  const work = sessionStartLines(rt).then(
-    (lines): SessionStartResult => ({ lines }),
-    (e): SessionStartResult => {
-      if (e instanceof ChironError && e.code === "NO_PROJECT") return { lines: [] };
-      const what = e instanceof ChironError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e);
-      return { lines: [], warning: `chiron: the session-start summary failed (${what}); run chiron doctor` };
-    },
-  );
+export async function sessionStart(rt: Runtime): Promise<SessionStartResult> {
   try {
-    return await Promise.race([work, timeout]);
-  } finally {
-    clearTimeout(timer);
+    return { lines: await sessionStartLines(rt) };
+  } catch (e) {
+    if (e instanceof ChironError && e.code === "NO_PROJECT") return { lines: [] };
+    const what = e instanceof ChironError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e);
+    return { lines: [], warning: `chiron: the session-start summary failed (${what}); run chiron doctor` };
   }
+}
+
+/**
+ * Runs `node <args>` (the CLI's hidden `hook session-start-summary`, which prints one `SessionStartResult` as JSON)
+ * and returns its result, or a warning once `budgetMs` passes. The work runs in a child because a read that stalls
+ * (a network or cloud-synced folder that never answers) holds a libuv worker thread, and a Node process cannot exit
+ * while one is held: a timer in the same process would print its warning and then hang until the host killed the
+ * hook and threw that output away. The child is killed instead, and this process holds nothing that keeps it alive.
+ */
+export function sessionStartWithin(args: string[], budgetMs = BUDGET_MS): Promise<SessionStartResult> {
+  return new Promise((resolve) => {
+    const fail = (why: string): SessionStartResult => ({ lines: [], warning: `chiron: the session-start summary ${why} (run chiron doctor)` });
+    // stdin and stderr are not shared with the host: a child left behind must not hold the host's pipes open.
+    const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    child.stdout.setEncoding("utf8").on("data", (c: string) => (out += c));
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      child.stdout.destroy();
+      child.unref();
+      resolve(fail(`took longer than ${budgetMs} ms and was skipped`));
+    }, budgetMs);
+    child.on("error", (e) => { clearTimeout(timer); resolve(fail(`could not start (${e.message})`)); });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      try {
+        const r = JSON.parse(out) as SessionStartResult;
+        if (Array.isArray(r.lines)) return resolve(r);
+      } catch { /* reported below */ }
+      resolve(fail(`stopped without a result (${signal ?? `exit code ${code}`})`));
+    });
+  });
 }

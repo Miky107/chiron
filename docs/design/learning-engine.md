@@ -1228,7 +1228,7 @@ There is one `SessionStart` hook: `"${CLAUDE_PLUGIN_ROOT}"/bin/chiron hook sessi
 
 - If no project resolves at all, it prints nothing.
 - Any other failure (a `CHIRON_PROJECT_ROOT` or registry default whose folder is gone, an unreadable registry or record, the budget running out) is one `systemMessage` line naming the error and pointing to `chiron doctor`, so a broken setup is visible instead of silent.
-- It has a 2 s budget and always exits 0.
+- It has a 1.5 s budget and always exits 0. The summary runs in a child process that is killed when the budget runs out, because a read that stalls (a network or cloud-synced folder) would otherwise keep Node from exiting until the host's 5 s hook timeout, which discards the output.
 - It never writes state.
 - The command string is static, so a host that pins hooks by hash keeps the trust it granted.
 

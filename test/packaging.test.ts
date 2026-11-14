@@ -122,8 +122,20 @@ describe("packaging", () => {
     expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([512, 512]);
   });
-  it("src never spawns processes or evals", () => {
-    for (const f of walk("src")) expect(fs.readFileSync(f, "utf8"), f).not.toMatch(/child_process|\beval\(|new Function\(/);
+  it("src never spawns processes or evals, except the session hook re-running its own CLI under a time budget", () => {
+    const hook = path.join("src", "hook.ts");
+    for (const f of walk("src")) {
+      const text = fs.readFileSync(f, "utf8");
+      expect(text, f).not.toMatch(/\beval\(|new Function\(/);
+      if (f !== hook) expect(text, f).not.toMatch(/child_process/);
+    }
+    // The one exception runs this same Node binary (never a shell, git or learner code), so it can be killed when a
+    // read stalls; the CLI passes it its own entry point and a fixed subcommand.
+    const text = fs.readFileSync(hook, "utf8");
+    expect(text.match(/import [^\n]*child_process[^\n]*/g)).toEqual(['import { spawn } from "node:child_process";']);
+    expect(text.match(/\bspawn\w*\(/g)).toEqual(["spawn("]);
+    expect(text).toMatch(/\bspawn\(process\.execPath, args, \{ stdio: \["ignore", "pipe", "ignore"\] \}\)/);
+    expect(fs.readFileSync(path.join("src", "cli.ts"), "utf8").match(/sessionStartWithin\([^\n]*/g)).toEqual(['sessionStartWithin([process.argv[1]!, "hook", "session-start-summary"]);']);
   });
   describe("bin/chiron launcher", () => {
     const sh = (env: Record<string, string>, args: string[]) => spawnSync("/bin/sh", [path.resolve("bin/chiron"), ...args], { env, encoding: "utf8" });
