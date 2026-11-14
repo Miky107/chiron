@@ -22,8 +22,18 @@ describe("the commit-time version rule", () => {
   });
 
   it("covers what the release copies into the plugin, and not the tests or tooling", () => {
-    for (const p of ["src", "skills", "hooks", "bin", "plugin.json", ".claude-plugin/plugin.json", "mcp.json", "scripts/build.mjs"]) expect(BUNDLE_INPUTS).toContain(p);
+    for (const p of ["src", "skills", "hooks", "bin", "plugin.json", ".claude-plugin", "mcp.json", "scripts/build.mjs"]) expect(BUNDLE_INPUTS).toContain(p);
     for (const p of ["test", "scripts/check-version.mjs", ".github", "CONTRIBUTING.md"]) expect(BUNDLE_INPUTS).not.toContain(p);
+  });
+
+  it("covers every file and folder scripts/release.mjs copies into the plugin", () => {
+    const release = fs.readFileSync(new URL("../scripts/release.mjs", import.meta.url), "utf8");
+    const lists = [...release.matchAll(/for \(const \w+ of (\[[^\]]*\])\)/g)].map((m) => JSON.parse(m[1]!) as string[]);
+    const copied = lists.flat();
+    expect(copied).toContain(".claude-plugin");
+    // server/ and cli/ are esbuild outputs of src/ (and tsconfig.json, which esbuild reads).
+    for (const p of copied.filter((x) => x !== "server" && x !== "cli")) expect(BUNDLE_INPUTS, p).toContain(p);
+    for (const p of ["src", "tsconfig.json"]) expect(BUNDLE_INPUTS).toContain(p);
   });
 
   it("flags a catalog entry whose version disagrees with plugin.json", () => {

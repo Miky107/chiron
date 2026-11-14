@@ -11,11 +11,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compareSemver, isSemver } from "./release-version.mjs";
 
-/** Source paths whose content reaches build/marketplace (scripts/release.mjs copies or builds each one). */
+/**
+ * Source paths whose content reaches build/marketplace (scripts/release.mjs copies or builds each one). The whole
+ * `.claude-plugin` folder is copied into the plugin, catalog included, and esbuild reads tsconfig.json.
+ */
 export const BUNDLE_INPUTS = [
-  "plugin.json", ".claude-plugin/plugin.json", "mcp.json", "LICENSE", "README.md",
+  "plugin.json", ".claude-plugin", "mcp.json", "LICENSE", "README.md",
   "bin", "src", "skills", "agents", "hooks", "assets", "docs", "marketplace",
-  "pnpm-lock.yaml", "scripts/build.mjs", "scripts/release.mjs", "scripts/embed-skills.mjs",
+  "pnpm-lock.yaml", "tsconfig.json", "scripts/build.mjs", "scripts/release.mjs", "scripts/embed-skills.mjs",
 ];
 
 /** Catalogs whose plugin entries may carry a version. */
