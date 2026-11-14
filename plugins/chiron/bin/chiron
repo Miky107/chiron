@@ -7,7 +7,9 @@
 #   node    Node.js 22 or newer with the bundled JavaScript (server/main.js, cli/chiron.js).
 # A source checkout (src/cli.ts next to bin/) runs only Node, against the last `pnpm build`. CHIRON_RUNTIME=binary
 # or CHIRON_RUNTIME=node picks one runtime; CHIRON_RELEASE_URL replaces the download location (tests, mirrors).
-# <data> is the host's plugin data folder (CLAUDE_PLUGIN_DATA, PLUGIN_DATA), else ~/.cache/chiron.
+# A private repository's release is out of reach of a plain HTTPS request; the GitHub CLI (gh), when logged in, gets it.
+# <data> is the host's plugin data folder (CLAUDE_PLUGIN_DATA, PLUGIN_DATA, or found from the install path), else
+# ~/.cache/chiron.
 # When no runtime starts, the reasons are exactly one line on stderr and exit 1. Under `chiron hook` that line is
 # also a {"systemMessage": ...} line on stdout and exit 0, so the host shows it instead of dropping it.
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
@@ -50,16 +52,55 @@ platform() {
   echo "$os-$arch"
 }
 version() { sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$root/plugin.json" 2>/dev/null | head -n 1; }
-data_dir() { echo "${CLAUDE_PLUGIN_DATA:-${PLUGIN_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/chiron}}"; }
+repo=miguelcsx/chiron
+# sources prints where release files come from, in the order tried: a mirror (CHIRON_RELEASE_URL) alone when one is
+# set, else the public release URL and then the GitHub CLI.
+sources() { if [ -n "${CHIRON_RELEASE_URL:-}" ]; then echo url; else echo url gh; fi; }
+release_url() { echo "${CHIRON_RELEASE_URL:-https://github.com/$repo/releases/download/v$1}"; }
+data_dir() { echo "${CLAUDE_PLUGIN_DATA:-${PLUGIN_DATA:-$(host_data)}}"; }
+# host_data: the Bash tool runs bin/ without CLAUDE_PLUGIN_DATA, so a plugin installed at
+# <plugins>/cache/<marketplace>/<plugin>/<version>/ uses <plugins>/data/<plugin>@<marketplace>/ (each character other
+# than a letter, digit, _ or - written as -) once the host has created it, and ~/.cache/chiron otherwise.
+host_data() {
+  v=${root%/*} m=${v%/*} c=${m%/*}
+  d=${c%/*}/data/$(printf '%s@%s' "${v##*/}" "${m##*/}" | sed 's/[^A-Za-z0-9_-]/-/g')
+  if [ "${c##*/}" = cache ] && [ -d "$d" ]; then echo "$d"; else echo "${XDG_CACHE_HOME:-$HOME/.cache}/chiron"; fi
+}
 # want prints the sha256 that SHA256SUMS file $1 lists for asset $2 (`<sum>  <name>`, or `<sum> *<name>`).
 want() { awk -v f="$2" '$2 == f || $2 == "*" f { print $1; exit }' "$1" 2>/dev/null; }
+# fetch_reason status: what a failed fetch means, by its exit status.
+fetch_reason() {
+  case $1 in
+    22) echo "the release has no such file (not published yet, or the repository is private)" ;;
+    127) echo "neither curl nor wget is installed" ;;
+    *) echo "offline, or the server is unreachable" ;;
+  esac
+}
 
 # ---- effects --------------------------------------------------------------------------------------------------
 sum() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | awk '{ print $1; exit }'; }
+# fetch url file: exits as curl does (22 for an HTTP error such as 404; wget's 8 is mapped onto it), 127 without either.
 fetch() {
   if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 -o "$2" "$1" 2>/dev/null
-  elif command -v wget >/dev/null 2>&1; then wget -q -T 30 -O "$2" "$1"
+  elif command -v wget >/dev/null 2>&1; then wget -q -T 30 -O "$2" "$1" 2>/dev/null || { [ $? = 8 ] && return 22; return 1; }
   else return 127; fi
+}
+# fetch_all dir url file...: fetch each release file into dir; a failure is noted with the file and what its status means.
+fetch_all() {
+  into=$1 from=$2
+  shift 2
+  for f; do fetch "$from/$f" "$into/$f" || note "cannot download $from/$f: $(fetch_reason $?)" || return 1; done
+}
+# from_<source> dir version file...: fetch the release files of v<version> into dir from one source.
+from_url() { d=$1 u=$(release_url "$2"); shift 2; fetch_all "$d" "$u" "$@"; }
+from_gh() {
+  command -v gh >/dev/null 2>&1 || return 1
+  d=$1 t=v$2
+  shift 2
+  for f; do set -- "$@" -p "$f"; shift; done # each file becomes `-p <file>` (the loop's list is fixed at its start)
+  # stdin and stdout belong to the MCP client: gh must neither read nor print on them.
+  gh release download "$t" -R "$repo" -D "$d" --clobber "$@" </dev/null >/dev/null 2>&1 ||
+    note "gh release download $t -R $repo failed too (run gh auth login)"
 }
 # matches file asset sums: true when `file` hashes to what SHA256SUMS `sums` lists for `asset` (never for an empty list).
 matches() { w=$(want "$3" "$2") && [ -n "$w" ] && [ "$(sum "$1")" = "$w" ]; }
@@ -69,16 +110,14 @@ verified() {
   if [ -f "$1/.verified" ] && [ -z "$(find "$1/chiron" -newer "$1/.verified" 2>/dev/null)" ]; then return 0; fi
   matches "$1/chiron" "$2" "$1/SHA256SUMS" && : >"$1/.verified" 2>/dev/null
 }
-# download dir asset base: download, verify both the archive and the binary, then rename into place.
+# download dir asset version: download from the first source that has the files, verify both the archive and the binary, then rename into place.
 download() {
   mkdir -p "$1" 2>/dev/null || note "cannot create $1" || return 1
   tmp=$(mktemp -d "$1/.download.XXXXXX" 2>/dev/null) || note "cannot write in $1" || return 1
-  if ! fetch "$3/SHA256SUMS" "$tmp/SHA256SUMS" || ! fetch "$3/$2.gz" "$tmp/chiron.gz"; then
-    rm -rf "$tmp"
-    note "cannot download $3/$2.gz (offline, or no curl or wget)"
-    return 1
-  fi
-  if ! matches "$tmp/chiron.gz" "$2.gz" "$tmp/SHA256SUMS" || ! gzip -dc "$tmp/chiron.gz" >"$tmp/chiron" 2>/dev/null ||
+  got=''
+  for src in $(sources); do "from_$src" "$tmp" "$3" SHA256SUMS "$2.gz" && got=1 && break; done
+  [ -n "$got" ] || { rm -rf "$tmp"; return 1; }
+  if ! matches "$tmp/$2.gz" "$2.gz" "$tmp/SHA256SUMS" || ! gzip -dc "$tmp/$2.gz" >"$tmp/chiron" 2>/dev/null ||
     ! matches "$tmp/chiron" "$2" "$tmp/SHA256SUMS"; then
     rm -rf "$tmp"
     note "the downloaded $2 does not match the release SHA256SUMS; not installed"
@@ -107,7 +146,7 @@ run_binary() {
   if ! verified "$dir" "$asset"; then
     rm -f "$dir/chiron" "$dir/.verified"
     [ "$hook" != 1 ] || note "the v$ver binary is not downloaded yet (the MCP server downloads it when it starts)" || return 1
-    download "$dir" "$asset" "${CHIRON_RELEASE_URL:-https://github.com/miguelcsx/chiron/releases/download/v$ver}" || return 1
+    download "$dir" "$asset" "$ver" || return 1
   fi
   CHIRON_PLUGIN_ROOT=$root
   export CHIRON_PLUGIN_ROOT

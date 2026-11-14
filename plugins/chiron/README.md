@@ -187,7 +187,7 @@ Source landmarks: `src/domain/` (rules), `src/storage/` (YAML store), `src/tools
 
 - Every host starts Chiron through the plugin's own `bin/chiron`, never a `node` or `chiron` found on PATH: `.mcp.json` and the hook use `${CLAUDE_PLUGIN_ROOT}/bin/chiron`, and `mcp.json` uses `./bin/chiron`, which the Agent Plugins spec resolves against the plugin root. Codex's handling of that relative command was not exercised here. Codex also has no session hook, so it gets no start-of-session lines.
 - When the session hook cannot start (no executable downloaded yet and no Node 22, or a missing build), it shows the reason as a warning instead of staying silent. The hook never downloads; the MCP server's first start does.
-- The executable download is an unauthenticated HTTPS request to the GitHub release, so it works only while the repository is public; otherwise Node runs. `CHIRON_RELEASE_URL` points it at a mirror, and `CHIRON_RUNTIME=node` (or `binary`) forces one runtime.
+- The executable download is an HTTPS request to the GitHub release; for a private repository, where that request gets 404, the launcher asks the GitHub CLI (`gh release download`, which needs `gh auth login`). When neither works, Node runs. `CHIRON_RELEASE_URL` points it at a mirror, and `CHIRON_RUNTIME=node` (or `binary`) forces one runtime.
 - `chiron doctor` does not start the MCP server: it reads the start-up log, and the stdio handshake itself is covered by `pnpm smoke`.
 - Skill activation is measured with `eval/activation.yaml`, which needs a live model and is run by hand before a release.
 - YAML comments are preserved only in `competencies.yaml`; other records are machine-written.
