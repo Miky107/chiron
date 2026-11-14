@@ -38,8 +38,13 @@ jobs:
           test ! -e plugins/chiron/skills/_shared
           node plugins/chiron/server/main.js </dev/null
       - name: Refuse changed code under the published version
+        id: version
         run: node scripts/release-version.mjs
+      # Publishing the same tree again would only replace the published commit (possibly signed) with an unsigned
+      # one; tagging a release that is already on the branch records it without touching the branch.
       - name: Publish generated marketplace branch
+        id: publish
+        if: steps.version.outputs.already_published != 'true'
         run: |
           cd build/marketplace
           git init
@@ -50,5 +55,16 @@ jobs:
           git branch -M marketplace
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git push --force origin marketplace
+          echo "marketplace_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Attach release.json and the plugin archive to the GitHub release
+        run: |
+          git fetch --quiet origin "${MARKETPLACE_SHA}"
+          node scripts/release-manifest.mjs --marketplace-sha "${MARKETPLACE_SHA}"
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 ||
+            gh release create "${GITHUB_REF_NAME}" --verify-tag --title "${GITHUB_REF_NAME}" --notes "Plugin ${GITHUB_REF_NAME}; release.json pins the marketplace commit and the archive sha256."
+          gh release upload "${GITHUB_REF_NAME}" build/release/* --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MARKETPLACE_SHA: ${{ steps.publish.outputs.marketplace_sha || steps.version.outputs.marketplace_sha }}

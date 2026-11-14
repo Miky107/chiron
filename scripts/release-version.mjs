@@ -4,7 +4,7 @@
 // Run directly (`node scripts/release-version.mjs [--remote <name>]`) it checks build/marketplace against the remote
 // `marketplace` branch, which is what CI does before it force-pushes.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,7 +91,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   let pub;
   try { pub = fetchPublished(git, remote); } catch (e) { console.error(`release-version: ${e.message}`); process.exit(1); }
-  const why = versionVerdict({ version, published: pub?.version, sameTree: pub?.tree === treeOf(git, join(root, "build", "marketplace")) });
+  const sameTree = pub?.tree === treeOf(git, join(root, "build", "marketplace"));
+  const why = versionVerdict({ version, published: pub?.version, sameTree });
   if (why) { console.error(`release-version: ${why}`); process.exit(1); }
-  console.log(`release-version: v${version} may be published`);
+  // CI reads these step outputs: a build the branch already holds is not committed again (that commit would be a new,
+  // unsigned one with the same tree), and the release record then points at the commit already published.
+  if (process.env.GITHUB_OUTPUT) {
+    const lines = [`already_published=${sameTree}`, ...(sameTree ? [`marketplace_sha=${git(["rev-parse", pub.ref])}`] : [])];
+    appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n");
+  }
+  console.log(sameTree ? `release-version: ${remote}/marketplace already holds this v${version} build` : `release-version: v${version} may be published`);
 }

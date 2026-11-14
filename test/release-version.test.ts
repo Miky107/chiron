@@ -68,3 +68,26 @@ describe("the release version rule", () => {
     expect(fetchPublished(git, "origin")).toEqual({ ref: "refs/remotes/origin/marketplace", tree, version: "0.4.0" });
   });
 });
+
+describe("the release record", async () => {
+  // @ts-expect-error plain ESM script without types
+  const { releaseRecord, sha256 } = await import("../scripts/release-manifest.mjs");
+  const ids = { gitSha: "a".repeat(40), marketplaceSha: "b".repeat(40), marketplaceTree: "c".repeat(40) };
+  const sum = sha256(Buffer.from("plugin"));
+
+  it("pins the source, the published commit and every asset by sha256", () => {
+    expect(sum).toMatch(/^[0-9a-f]{64}$/);
+    expect(releaseRecord({ name: "chiron", version: "0.2.0", ...ids, assets: { any: { file: "chiron-0.2.0.tar.gz", sha256: sum } } })).toEqual({
+      schema: 1, name: "chiron", version: "0.2.0", git_sha: ids.gitSha, marketplace_sha: ids.marketplaceSha, marketplace_tree: ids.marketplaceTree,
+      assets: { any: sum }, files: { any: "chiron-0.2.0.tar.gz" },
+    });
+  });
+
+  it("refuses a record an installer could not pin", () => {
+    const ok = { name: "chiron", version: "0.2.0", ...ids, assets: { any: { file: "f", sha256: sum } } };
+    expect(() => releaseRecord({ ...ok, version: "0.2" })).toThrow(/semantic version/);
+    expect(() => releaseRecord({ ...ok, marketplaceSha: "abc" })).toThrow(/marketplace_sha/);
+    expect(() => releaseRecord({ ...ok, gitSha: undefined })).toThrow(/git_sha/);
+    expect(() => releaseRecord({ ...ok, assets: { any: { file: "f", sha256: "x" } } })).toThrow(/sha256/);
+  });
+});
