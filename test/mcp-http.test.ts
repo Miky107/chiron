@@ -136,6 +136,11 @@ describe("MCP over Streamable HTTP", () => {
 });
 
 describe("the review tool profile", () => {
+  it("the README names exactly the review tools", () => {
+    const line = fs.readFileSync("README.md", "utf8").split("\n").find((l) => l.includes("only the review profile is served"))!;
+    const listed = /only the review profile is served \(([^)]*)\)/.exec(line)![1]!.match(/chiron_\w+/g);
+    expect(listed).toEqual([...REVIEW_TOOLS]);
+  });
   it("lists exactly the review tools by default, and every tool but project init with --tools all", async () => {
     const review = await connect(url);
     expect((await review.listTools()).tools.map((t) => t.name).sort()).toEqual([...REVIEW_TOOLS].sort());
