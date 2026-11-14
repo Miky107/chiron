@@ -1,6 +1,6 @@
 {
   "name": "chiron",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Evidence-backed learning, practice and assessment engine for Claude Code, Codex and the terminal. Stores everything as YAML in a .chiron/ folder inside a project directory you choose.",
   "private": true,
   "homepage": "https://github.com/miguelcsx/chiron",
