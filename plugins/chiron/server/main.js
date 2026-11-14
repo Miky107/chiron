@@ -483,8 +483,8 @@ var init_parseUtil = __esm({
     init_errors2();
     init_en();
     makeIssue = (params) => {
-      const { data, path: path12, errorMaps, issueData } = params;
-      const fullPath = [...path12, ...issueData.path || []];
+      const { data, path: path13, errorMaps, issueData } = params;
+      const fullPath = [...path13, ...issueData.path || []];
       const fullIssue = {
         ...issueData,
         path: fullPath
@@ -792,11 +792,11 @@ var init_types = __esm({
     init_parseUtil();
     init_util();
     ParseInputLazyPath = class {
-      constructor(parent, value, path12, key) {
+      constructor(parent, value, path13, key) {
         this._cachedPath = [];
         this.parent = parent;
         this.data = value;
-        this._path = path12;
+        this._path = path13;
         this._key = key;
       }
       get path() {
@@ -4369,10 +4369,10 @@ function assignProp(target, prop, value) {
     configurable: true
   });
 }
-function getElementAtPath(obj, path12) {
-  if (!path12)
+function getElementAtPath(obj, path13) {
+  if (!path13)
     return obj;
-  return path12.reduce((acc, key) => acc?.[key], obj);
+  return path13.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys2 = Object.keys(promisesObj);
@@ -4621,11 +4621,11 @@ function aborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path12, issues) {
+function prefixIssues(path13, issues) {
   return issues.map((iss) => {
     var _a;
     (_a = iss).path ?? (_a.path = []);
-    iss.path.unshift(path12);
+    iss.path.unshift(path13);
     return iss;
   });
 }
@@ -13637,8 +13637,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path12) {
-      let input = path12;
+    function removeDotSegments(path13) {
+      let input = path13;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -13712,11 +13712,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path12) {
-      if (path12 === "" || path12[0] === "/") {
-        return removeDotSegments(path12);
+    function removeDotSegmentsRelative(path13) {
+      if (path13 === "" || path13[0] === "/") {
+        return removeDotSegments(path13);
       }
-      const segments = path12.split("/");
+      const segments = path13.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -14079,8 +14079,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path12 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path12 && path12 !== "/" ? path12 : void 0;
+        const path13 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path13 && path13 !== "/" ? path13 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -17643,7 +17643,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.3.2" : "0.0.0-dev";
+    VERSION = true ? "0.3.3" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
@@ -18511,17 +18511,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path12) {
-      const ctrl = callVisitor(key, node, visitor, path12);
+    function visit_(key, node, visitor, path13) {
+      const ctrl = callVisitor(key, node, visitor, path13);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path12, ctrl);
-        return visit_(key, ctrl, visitor, path12);
+        replaceNode(key, path13, ctrl);
+        return visit_(key, ctrl, visitor, path13);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path12 = Object.freeze(path12.concat(node));
+          path13 = Object.freeze(path13.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path12);
+            const ci = visit_(i, node.items[i], visitor, path13);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -18532,13 +18532,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path12 = Object.freeze(path12.concat(node));
-          const ck = visit_("key", node.key, visitor, path12);
+          path13 = Object.freeze(path13.concat(node));
+          const ck = visit_("key", node.key, visitor, path13);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path12);
+          const cv = visit_("value", node.value, visitor, path13);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -18559,17 +18559,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path12) {
-      const ctrl = await callVisitor(key, node, visitor, path12);
+    async function visitAsync_(key, node, visitor, path13) {
+      const ctrl = await callVisitor(key, node, visitor, path13);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path12, ctrl);
-        return visitAsync_(key, ctrl, visitor, path12);
+        replaceNode(key, path13, ctrl);
+        return visitAsync_(key, ctrl, visitor, path13);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path12 = Object.freeze(path12.concat(node));
+          path13 = Object.freeze(path13.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path12);
+            const ci = await visitAsync_(i, node.items[i], visitor, path13);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -18580,13 +18580,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path12 = Object.freeze(path12.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path12);
+          path13 = Object.freeze(path13.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path13);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path12);
+          const cv = await visitAsync_("value", node.value, visitor, path13);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -18613,23 +18613,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path12) {
+    function callVisitor(key, node, visitor, path13) {
       if (typeof visitor === "function")
-        return visitor(key, node, path12);
+        return visitor(key, node, path13);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path12);
+        return visitor.Map?.(key, node, path13);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path12);
+        return visitor.Seq?.(key, node, path13);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path12);
+        return visitor.Pair?.(key, node, path13);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path12);
+        return visitor.Scalar?.(key, node, path13);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path12);
+        return visitor.Alias?.(key, node, path13);
       return void 0;
     }
-    function replaceNode(key, path12, node) {
-      const parent = path12[path12.length - 1];
+    function replaceNode(key, path13, node) {
+      const parent = path13[path13.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -19241,10 +19241,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path12, value) {
+    function collectionFromPath(schema, path13, value) {
       let v = value;
-      for (let i = path12.length - 1; i >= 0; --i) {
-        const k = path12[i];
+      for (let i = path13.length - 1; i >= 0; --i) {
+        const k = path13[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -19263,7 +19263,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path12) => path12 == null || typeof path12 === "object" && !!path12[Symbol.iterator]().next().done;
+    var isEmptyPath = (path13) => path13 == null || typeof path13 === "object" && !!path13[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -19293,11 +19293,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path12, value) {
-        if (isEmptyPath(path12))
+      addIn(path13, value) {
+        if (isEmptyPath(path13))
           this.add(value);
         else {
-          const [key, ...rest] = path12;
+          const [key, ...rest] = path13;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -19311,8 +19311,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path12) {
-        const [key, ...rest] = path12;
+      deleteIn(path13) {
+        const [key, ...rest] = path13;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -19326,8 +19326,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path12, keepScalar) {
-        const [key, ...rest] = path12;
+      getIn(path13, keepScalar) {
+        const [key, ...rest] = path13;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -19345,8 +19345,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path12) {
-        const [key, ...rest] = path12;
+      hasIn(path13) {
+        const [key, ...rest] = path13;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -19356,8 +19356,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path12, value) {
-        const [key, ...rest] = path12;
+      setIn(path13, value) {
+        const [key, ...rest] = path13;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -21872,9 +21872,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path12, value) {
+      addIn(path13, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path12, value);
+          this.contents.addIn(path13, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -21949,14 +21949,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path12) {
-        if (Collection.isEmptyPath(path12)) {
+      deleteIn(path13) {
+        if (Collection.isEmptyPath(path13)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path12) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path13) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -21971,10 +21971,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path12, keepScalar) {
-        if (Collection.isEmptyPath(path12))
+      getIn(path13, keepScalar) {
+        if (Collection.isEmptyPath(path13))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path12, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path13, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -21985,10 +21985,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path12) {
-        if (Collection.isEmptyPath(path12))
+      hasIn(path13) {
+        if (Collection.isEmptyPath(path13))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path12) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path13) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -22005,13 +22005,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path12, value) {
-        if (Collection.isEmptyPath(path12)) {
+      setIn(path13, value) {
+        if (Collection.isEmptyPath(path13)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path12), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path13), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path12, value);
+          this.contents.setIn(path13, value);
         }
       }
       /**
@@ -23972,9 +23972,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path12) => {
+    visit.itemAtPath = (cst, path13) => {
       let item = cst;
-      for (const [field, index] of path12) {
+      for (const [field, index] of path13) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -23983,23 +23983,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path12) => {
-      const parent = visit.itemAtPath(cst, path12.slice(0, -1));
-      const field = path12[path12.length - 1][0];
+    visit.parentCollection = (cst, path13) => {
+      const parent = visit.itemAtPath(cst, path13.slice(0, -1));
+      const field = path13[path13.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path12, item, visitor) {
-      let ctrl = visitor(item, path12);
+    function _visit(path13, item, visitor) {
+      let ctrl = visitor(item, path13);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path12.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path13.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -24010,10 +24010,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path12);
+            ctrl = ctrl(item, path13);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path12) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path13) : ctrl;
     }
     exports.visit = visit;
   }
@@ -30569,6 +30569,7 @@ var init_tools_project = __esm({
 });
 
 // src/tools/tools-self-report.ts
+import * as path10 from "node:path";
 function followUps(s) {
   return FOLLOW_UPS2.filter((f) => f.when(s)).slice(0, SELF_REPORT_FOLLOW_UPS).map((f) => f.make(s));
 }
@@ -30583,9 +30584,11 @@ var init_tools_self_report = __esm({
     "use strict";
     init_zod();
     init_clock();
+    init_version();
     init_schema();
     init_store();
     init_load();
+    init_fsafe();
     init_study();
     init_no_study();
     init_common();
@@ -30627,44 +30630,46 @@ var init_tools_self_report = __esm({
           const c = await ctx(rt, a, o);
           const at2 = rt.clock.now();
           const asks = followUps({ topic: a.topic, confidence: a.self_confidence !== void 0, competencies: a.competencies.length > 0 });
-          const seen = await loadState(c, ["activity", "attempt"]);
-          const first = repeatOf(a.report, at2, seen.attempts, seen.activitys);
-          if (first) return { recorded: true, duplicate: true, activity_id: first.activity_id, attempt_id: first.id, confidence: "low", why: LOW, follow_ups: asks };
-          const act = await createActivity(c, {
-            title: `${TITLE}${a.topic}`,
-            kind: a.kind,
-            role: "practice",
-            scaffold: "full_problem",
-            goal: a.topic,
-            success_condition: "None set: reported by the learner after the fact; check it with a retrieval question before relying on it.",
-            competencies: a.competencies,
-            uncategorized: a.competencies.length === 0,
-            sources: [],
-            relations: {}
+          return withLock(path10.join(c.project.root, CHIRON_DIR, "self-report.lock"), async () => {
+            const seen = await loadState(c, ["activity", "attempt"]);
+            const first = repeatOf(a.report, at2, seen.attempts, seen.activitys);
+            if (first) return { recorded: true, duplicate: true, activity_id: first.activity_id, attempt_id: first.id, confidence: "low", why: LOW, follow_ups: asks };
+            const act = await createActivity(c, {
+              title: `${TITLE}${a.topic}`,
+              kind: a.kind,
+              role: "practice",
+              scaffold: "full_problem",
+              goal: a.topic,
+              success_condition: "None set: reported by the learner after the fact; check it with a retrieval question before relying on it.",
+              competencies: a.competencies,
+              uncategorized: a.competencies.length === 0,
+              sources: [],
+              relations: {}
+            });
+            const att = await recordAttempt(c, {
+              activity_id: act.activity.id,
+              type: "explanation",
+              summary: a.report,
+              fidelity: "summary",
+              assistance: { level: "unknown", evidence: "unknown", notes: "self-report after the fact; nothing observed", derived_from_hints: false },
+              ...a.self_confidence !== void 0 ? { self_assessment: { confidence_pct: a.self_confidence } } : {},
+              ...a.session_id ? { session_id: a.session_id } : {},
+              ...a.minutes ? { started_at: iso(new Date(at2.getTime() - a.minutes * 6e4)) } : {},
+              artifacts: [],
+              submitted_at: iso(at2)
+            });
+            await closeActivity(c, { activity_id: act.activity.id, status: "completed", reason: "self-report recorded after the fact" });
+            const warnings = [...act.warnings ?? [], ...att.warnings.filter((w) => !w.startsWith("no confidence recorded"))];
+            return {
+              recorded: true,
+              activity_id: act.activity.id,
+              attempt_id: att.attempt_id,
+              confidence: "low",
+              why: LOW,
+              follow_ups: asks,
+              ...warnings.length ? { warnings } : {}
+            };
           });
-          const att = await recordAttempt(c, {
-            activity_id: act.activity.id,
-            type: "explanation",
-            summary: a.report,
-            fidelity: "summary",
-            assistance: { level: "unknown", evidence: "unknown", notes: "self-report after the fact; nothing observed", derived_from_hints: false },
-            ...a.self_confidence !== void 0 ? { self_assessment: { confidence_pct: a.self_confidence } } : {},
-            ...a.session_id ? { session_id: a.session_id } : {},
-            ...a.minutes ? { started_at: iso(new Date(at2.getTime() - a.minutes * 6e4)) } : {},
-            artifacts: [],
-            submitted_at: iso(at2)
-          });
-          await closeActivity(c, { activity_id: act.activity.id, status: "completed", reason: "self-report recorded after the fact" });
-          const warnings = [...act.warnings ?? [], ...att.warnings.filter((w) => !w.startsWith("no confidence recorded"))];
-          return {
-            recorded: true,
-            activity_id: act.activity.id,
-            attempt_id: att.attempt_id,
-            confidence: "low",
-            why: LOW,
-            follow_ups: asks,
-            ...warnings.length ? { warnings } : {}
-          };
         }, { saved: false, report_not_saved: "No study exists, so the report was not saved; offer to create one, then record it." })
       })
     ];
@@ -33386,11 +33391,11 @@ init_errors();
 import { createHash as createHash3, randomBytes as randomBytes4, timingSafeEqual } from "node:crypto";
 import * as fs10 from "node:fs";
 import * as http from "node:http";
-import * as path11 from "node:path";
+import * as path12 from "node:path";
 
 // src/mcp.ts
 import * as fs9 from "node:fs";
-import * as path10 from "node:path";
+import * as path11 from "node:path";
 
 // node_modules/.pnpm/zod@3.25.76/node_modules/zod/v4/mini/external.js
 init_core2();
@@ -33534,11 +33539,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path12) {
-  if (path12.length === 0) {
+function getDotPath(path13) {
+  if (path13.length === 0) {
     return "object root";
   }
-  return path12.reduce((acc, seg, index) => {
+  return path13.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -37595,7 +37600,7 @@ function logLine(env, what, e) {
   const cause = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
   const stack = e instanceof Error && e.stack ? e.stack.split("\n").slice(1, 4).map((l) => l.trim()).join(" | ") : "";
   try {
-    fs9.mkdirSync(path10.dirname(file), { recursive: true });
+    fs9.mkdirSync(path11.dirname(file), { recursive: true });
     fs9.appendFileSync(file, `${(/* @__PURE__ */ new Date()).toISOString()} chiron ${VERSION} ${what}: ${cause}${stack ? ` (${stack})` : ""}
 `);
   } catch {
@@ -37644,8 +37649,8 @@ async function runStdio(profile = "all") {
 
 // src/mcp-http.ts
 init_project();
-var tokenPath = (rt) => path11.join(configDirOf(rt), "http-token");
-var listenerPath = (rt, port) => path11.join(configDirOf(rt), `http-listener-${port}.json`);
+var tokenPath = (rt) => path12.join(configDirOf(rt), "http-token");
+var listenerPath = (rt, port) => path12.join(configDirOf(rt), `http-listener-${port}.json`);
 var alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -37668,13 +37673,13 @@ function writeListener(rt, port, record2) {
     other = JSON.parse(fs10.readFileSync(main, "utf8")).pid;
   } catch {
   }
-  const file = other !== void 0 && other !== process.pid && alive(other) ? path11.join(configDirOf(rt), `http-listener-${port}-${process.pid}.json`) : main;
+  const file = other !== void 0 && other !== process.pid && alive(other) ? path12.join(configDirOf(rt), `http-listener-${port}-${process.pid}.json`) : main;
   fs10.writeFileSync(file, text2, { mode: 384 });
   return file;
 }
 var newToken = () => randomBytes4(32).toString("base64url");
 function writeToken(file) {
-  fs10.mkdirSync(path11.dirname(file), { recursive: true, mode: 448 });
+  fs10.mkdirSync(path12.dirname(file), { recursive: true, mode: 448 });
   const token = newToken();
   const tmp = `${file}.${process.pid}.tmp`;
   fs10.writeFileSync(tmp, token + "\n", { mode: 384, flag: "wx" });
@@ -37859,7 +37864,7 @@ async function runMcp(argv, env = process.env) {
       fail("INVALID_INPUT", `refusing to listen on ${host}: it is reachable from other machines`, "keep the default 127.0.0.1, or put a TLS reverse proxy in front and pass --public --allow-origin");
     }
     const served = [];
-    for (const p of projects) served.push(path11.resolve(p), (await loadProject(path11.resolve(p))).root);
+    for (const p of projects) served.push(path12.resolve(p), (await loadProject(path12.resolve(p))).root);
     const token = ensureToken(file);
     const profile = tools ?? "review";
     const { server, url, port: bound } = await startHttp({ host, port, token, allowOrigins: origins, tools: profile, env, public: flags.has("--public"), projects: served });
