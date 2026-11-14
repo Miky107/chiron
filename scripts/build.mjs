@@ -1,5 +1,6 @@
 import { build } from "esbuild";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { initializeAnswer } from "./initialize-answer.mjs";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 // Runs before any bundled code: an old Node gets a one-line cause on stderr instead of a bare CONNECTION_CLOSED.
@@ -16,4 +17,6 @@ const common = {
 };
 await build({ ...common, entryPoints: ["src/server.ts"], outfile: "server/main.js" });
 await build({ ...common, entryPoints: ["src/cli.ts"], outfile: "cli/chiron.js", banner: { js: "#!/usr/bin/env node\n" + common.banner.js } });
+// bin/chiron answers initialize with this while a first start downloads the binary (no Node on the machine).
+writeFileSync("server/initialize.txt", await initializeAnswer("server/main.js"));
 console.log(`built chiron ${pkg.version}`);

@@ -14,6 +14,13 @@ const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true })
 const FORBIDDEN = /\b(atlas|mnemo|aporia|knowledge)\b|ATLAS_VAULT|\/Users\/|\/home\//i;
 
 describe("packaging", () => {
+  it("the build writes the server's own initialize answer for the launcher's first start", () => {
+    const [versions, rest] = fs.readFileSync("server/initialize.txt", "utf8").split("\n");
+    expect(versions!.split(" ")[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const answer = JSON.parse(`{${rest}}`);
+    expect(answer).toMatchObject({ capabilities: { tools: { listChanged: true } }, serverInfo: { name: "chiron", version: rd("package.json").version } });
+    expect(answer.instructions).toMatch(/^Chiron keeps study records/);
+  });
   it("manifests validate against the vendored Agent Plugins schemas", () => {
     const ajv = new Ajv({ strict: false });
     const plugin = ajv.compile(rd("schemas/agent-plugins/plugin.schema.json"));

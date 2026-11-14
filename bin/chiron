@@ -3,7 +3,8 @@
 # `chiron mcp` serves MCP over stdio; anything else runs the CLI. It tries each runtime in order:
 #   binary  the standalone executable for this platform, kept in <data>/bin/<version>/ and run only once its sha256
 #           matched the release's SHA256SUMS. A missing one is downloaded from the GitHub release of v<version>,
-#           verified, and moved into place with a rename. A hook never downloads: it uses a cached binary or Node.
+#           verified, and moved into place with a rename. A hook never downloads: it uses a cached binary or Node, and
+#           `chiron mcp` never makes the client wait for one (see "first start" below).
 #   node    Node.js 22 or newer with the bundled JavaScript (server/main.js, cli/chiron.js).
 # A source checkout (src/cli.ts next to bin/) runs only Node, against the last `pnpm build`. CHIRON_RUNTIME=binary
 # or CHIRON_RUNTIME=node picks one runtime; CHIRON_RELEASE_URL replaces the download location (tests, mirrors).
@@ -15,7 +16,7 @@
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
 root=$(CDPATH='' cd -- "$here/.." && pwd) || exit 1
 # Reset first: an exported `hook` or `why` from the caller must never change the outcome.
-hook='' why=''
+hook='' why='' first=''
 [ "${1:-}" = hook ] && hook=1
 
 # ---- reporting ------------------------------------------------------------------------------------------------
@@ -136,6 +137,68 @@ prune() {
   done
 }
 
+# ---- first start ----------------------------------------------------------------------------------------------
+# The MCP client waits for its initialize answer, so `chiron mcp` never makes it wait for a download (tens of MB):
+#   - Node 22+ present: Node serves this session now; the binary downloads in the background for the next start.
+#   - no Node: the launcher answers initialize itself from server/initialize.txt (written by the build from the real
+#     server's answer: the protocol versions, newest first, then the rest of the result), downloads, and hands the
+#     client's stream to the binary from the initialize request on, dropping the binary's own answer to it.
+# json_field name line: the value of a top-level string or number field, as written (strings keep their quotes).
+json_field() { printf '%s\n' "$2" | sed -nE 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*("[^"]*"|-?[0-9]+).*/\1/p' | head -n 1; }
+# negotiate asked supported...: the client's protocol version when supported, else the newest one.
+negotiate() { a=$1; shift; for v; do [ "$v" != "$a" ] || { echo "$v"; return; }; done; echo "$1"; }
+# answer_initialize line: print the initialize result for request `line` (false when the build left no answer file).
+answer_initialize() {
+  f=$root/server/initialize.txt
+  [ -f "$f" ] || return 1
+  id=$(json_field id "$1") asked=$(json_field protocolVersion "$1")
+  [ -n "$id" ] || return 1
+  asked=${asked#\"} && asked=${asked%\"}
+  # shellcheck disable=SC2046 # one version per word
+  pv=$(negotiate "$asked" $(sed -n 1p "$f")) rest=$(sed -n 2p "$f")
+  printf '{"result":{"protocolVersion":"%s",%s},"jsonrpc":"2.0","id":%s}\n' "$pv" "$rest" "$id"
+}
+# drop_reply id: copy the binary's output, minus its answer to request `id` (already answered by the launcher).
+drop_reply() {
+  while IFS= read -r out; do
+    case $out in *"\"id\":$1,"* | *"\"id\":$1}"*) exec cat ;; esac
+    printf '%s\n' "$out"
+  done
+}
+# node_starts mode: Node can run this mode now (sets entry). Reasons go to `why` like any runtime's.
+node_starts() {
+  command -v node >/dev/null 2>&1 || note "Node.js 22 or newer is required and node is not on PATH (install it from nodejs.org)" || return 1
+  nv=$(node --version 2>/dev/null) || note "node is on PATH but does not run" || return 1
+  major=${nv#v}
+  major=${major%%.*}
+  case $major in '' | *[!0-9]*) note "cannot read the Node.js version from '$nv'" ; return 1 ;; esac
+  [ "$major" -ge 22 ] || note "Node.js 22 or newer is required (found $nv)" || return 1
+  entry=$root/cli/chiron.js
+  if [ "$1" = mcp ]; then entry=$root/server/main.js; fi
+  [ -f "$entry" ] || note "missing $entry (reinstall the plugin, or run pnpm build in a source checkout)" || return 1
+}
+# mcp_first_start dir asset version args...: serve while the binary downloads; returns only when it cannot (no request
+# on stdin, or no answer file), and then the caller downloads first as before.
+mcp_first_start() {
+  bdir=$1 basset=$2 bver=$3
+  shift 3
+  if [ "${CHIRON_RUNTIME:-}" != binary ]; then
+    w=$why
+    if node_starts mcp; then
+      ( download "$bdir" "$basset" "$bver" ) </dev/null >/dev/null 2>&1 &
+      shift
+      exec node "$entry" "$@"
+    fi
+    why=$w
+  fi
+  IFS= read -r line || [ -n "$line" ] || return 0
+  answer_initialize "$line" || { first=$line; return 0; }
+  download "$bdir" "$basset" "$bver" || fail "$why"
+  export CHIRON_PLUGIN_ROOT=$root
+  { printf '%s\n' "$line"; exec cat; } | "$bdir/chiron" "$@" | drop_reply "$id"
+  exit
+}
+
 # ---- runtimes -------------------------------------------------------------------------------------------------
 run_binary() {
   plat=$(platform)
@@ -146,24 +209,23 @@ run_binary() {
   if ! verified "$dir" "$asset"; then
     rm -f "$dir/chiron" "$dir/.verified"
     [ "$hook" != 1 ] || note "the v$ver binary is not downloaded yet (the MCP server downloads it when it starts)" || return 1
+    [ "${1:-}" != mcp ] || mcp_first_start "$dir" "$asset" "$ver" "$@"
     download "$dir" "$asset" "$ver" || return 1
   fi
   CHIRON_PLUGIN_ROOT=$root
   export CHIRON_PLUGIN_ROOT
-  exec "$dir/chiron" "$@"
+  replay "$dir/chiron" "$@"
 }
 run_node() {
-  command -v node >/dev/null 2>&1 || note "Node.js 22 or newer is required and node is not on PATH (install it from nodejs.org)" || return 1
-  nv=$(node --version 2>/dev/null) || note "node is on PATH but does not run" || return 1
-  major=${nv#v}
-  major=${major%%.*}
-  case $major in '' | *[!0-9]*) note "cannot read the Node.js version from '$nv'" ; return 1 ;; esac
-  [ "$major" -ge 22 ] || note "Node.js 22 or newer is required (found $nv)" || return 1
-  entry=$root/cli/chiron.js
-  if [ "${1:-}" = mcp ]; then entry=$root/server/main.js; fi
-  [ -f "$entry" ] || note "missing $entry (reinstall the plugin, or run pnpm build in a source checkout)" || return 1
+  node_starts "${1:-}" || return 1
   [ "${1:-}" != mcp ] || shift
-  exec node "$entry" "$@"
+  replay node "$entry" "$@"
+}
+# replay command...: run it with stdin as it was, putting back a request line the launcher had already read.
+replay() {
+  [ -n "$first" ] || exec "$@"
+  { printf '%s\n' "$first"; exec cat; } | "$@"
+  exit
 }
 
 case ${CHIRON_RUNTIME:-} in '' | binary | node) ;; *) fail "CHIRON_RUNTIME must be binary or node (got '$CHIRON_RUNTIME')" ;; esac
