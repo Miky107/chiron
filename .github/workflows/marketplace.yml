@@ -13,9 +13,28 @@ permissions:
   contents: write
 
 jobs:
+  # The standalone executables bin/chiron downloads. Built on macOS, which cross-compiles the Linux ones, so the macOS
+  # builds are made and signed (ad hoc) by Bun on their own platform; the darwin-arm64 one is smoke-tested here.
+  binaries:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.2 }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release && node scripts/compile.mjs
+      - run: node scripts/binary-smoke.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: binaries, path: build/bin/, if-no-files-found: error }
+
   publish:
     # A versioned installation must never receive builds from main.
     if: startsWith(github.ref, 'refs/tags/v')
+    needs: binaries
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +56,20 @@ jobs:
           node -e 'const m=JSON.parse(require("fs").readFileSync("plugins/chiron/plugin.json","utf8")); const i=m.extensions?.["com.openai"]?.interface; if(!i?.composerIcon||!i?.logo) throw new Error("Codex icons are missing")'
           test ! -e plugins/chiron/skills/_shared
           node plugins/chiron/server/main.js </dev/null
+      - uses: actions/download-artifact@v4
+        with: { name: binaries, path: build/bin }
+      - name: Smoke-test the linux-x64 binary as the assembled plugin starts it, without Node
+        run: chmod +x build/bin/chiron-* && node scripts/binary-smoke.mjs
+      # The binaries go on the release before the marketplace branch moves: a plugin update must never point at a
+      # version whose executables are not downloadable yet.
+      - name: Upload the binaries and SHA256SUMS to the GitHub release
+        run: |
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 ||
+            gh release create "${GITHUB_REF_NAME}" --verify-tag --title "${GITHUB_REF_NAME}" --notes "${NOTES}"
+          gh release upload "${GITHUB_REF_NAME}" build/bin/SHA256SUMS build/bin/*.gz build/bin/chiron-linux-x64 build/bin/chiron-linux-arm64 build/bin/chiron-darwin-arm64 build/bin/chiron-darwin-x64 --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTES: "Plugin ${{ github.ref_name }}; release.json pins the marketplace commit and the archive sha256; chiron-<platform>(.gz) are the standalone executables bin/chiron downloads, checked against SHA256SUMS."
       - name: Refuse changed code under the published version
         id: version
         run: node scripts/release-version.mjs
@@ -55,8 +88,6 @@ jobs:
         run: |
           git fetch --quiet origin "${MARKETPLACE_SHA}"
           node scripts/release-manifest.mjs --marketplace-sha "${MARKETPLACE_SHA}"
-          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 ||
-            gh release create "${GITHUB_REF_NAME}" --verify-tag --title "${GITHUB_REF_NAME}" --notes "Plugin ${GITHUB_REF_NAME}; release.json pins the marketplace commit and the archive sha256."
           gh release upload "${GITHUB_REF_NAME}" build/release/* --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

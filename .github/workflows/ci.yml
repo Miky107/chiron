@@ -15,3 +15,15 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+  # The standalone executable for linux-x64, built and started as the plugin starts it (no Node on its PATH).
+  binary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.2 }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release && pnpm compile --host && pnpm smoke:binary
