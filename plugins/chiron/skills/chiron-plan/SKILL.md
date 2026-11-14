@@ -30,15 +30,15 @@ Run the same tools, with the same rules, through the plugin's CLI: `<plugin root
 
 Chiron keeps all its data as readable YAML in a `.chiron/` folder inside a directory the user chooses. Nothing is created anywhere else.
 
-1. Ask which existing folder should hold the project. Never pick one yourself and never assume the current directory.
-2. Ask for a short name and the objective in the learner's words: what they want to be able to *do*.
+1. Folder: if the workspace's own instructions (AGENTS.md, CLAUDE.md) say where study projects live, use that rule without asking. Otherwise ask which existing folder should hold the project; never assume the current directory.
+2. Name and objective: take them from the request when it states a subject and what to reach ("learn linear algebra in 3 weeks"); ask only for what is missing.
 3. Call `chiron_project_init` with `project_root` (absolute), `name`, `objective` and `timezone` only if the learner named one. Do not ask for it or wait on it: without one it records this computer's zone, and when `timezone_source` is `detected` you tell the learner in one line which zone was used and that `chiron_project_settings` changes it. It is idempotent. Tell the user exactly what was created (`.chiron/` only).
 4. Offer `chiron_project_register` with an alias. Ask before passing `default: true` (sessions anywhere then open this project); never set it on your own. It is reversible.
 5. Call `chiron_project_status` and confirm it reads back before saying the project is ready.
 
 ## Map the ground
 
-Ask for the syllabus, chapter list or exam topics before writing anything; if the learner has none, say the map is provisional and revise it when they do. Break the course, syllabus or chapter into small, observable competencies, each a skill you could watch someone do. Register them in one call with `chiron_competency_upsert` (`competencies: [...]`, with `prerequisites` only where one truly cannot be learned without the other: a prerequisite blocks new work until it is learned). Foundations the goal builds on go in `prerequisites`; look-alike methods the learner must tell apart go in `confusable_with`, not in prerequisites. Name every prerequisite you inferred rather than read in their syllabus and confirm it with the learner before recording it. Use `dry_run: true` first for a large syllabus and show the learner the list.
+Use the syllabus, chapter list or exam topics if the learner has them. If not, do not wait: register a provisional map of the standard topics, say it is provisional, and revise it when they share one. Break the course, syllabus or chapter into small, observable competencies, each a skill you could watch someone do. Register them in one call with `chiron_competency_upsert` (`competencies: [...]`, with `prerequisites` only where one truly cannot be learned without the other: a prerequisite blocks new work until it is learned). Foundations the goal builds on go in `prerequisites`; look-alike methods the learner must tell apart go in `confusable_with`, not in prerequisites. Name every prerequisite you inferred rather than read in their syllabus and confirm it with the learner before recording it. Use `dry_run: true` first for a large syllabus and show the learner the list.
 
 ## Goals
 
