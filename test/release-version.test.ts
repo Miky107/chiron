@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import * as zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain ESM script without types
 import { compareSemver, fetchPublished, isSemver, publishedVersion, treeOf, versionVerdict } from "../scripts/release-version.mjs";
@@ -71,7 +72,7 @@ describe("the release version rule", () => {
 
 describe("the release record", async () => {
   // @ts-expect-error plain ESM script without types
-  const { releaseRecord, sha256 } = await import("../scripts/release-manifest.mjs");
+  const { pluginArchive, releaseRecord, sha256 } = await import("../scripts/release-manifest.mjs");
   const ids = { gitSha: "a".repeat(40), marketplaceSha: "b".repeat(40), marketplaceTree: "c".repeat(40) };
   const sum = sha256(Buffer.from("plugin"));
 
@@ -81,6 +82,25 @@ describe("the release record", async () => {
       schema: 1, name: "chiron", version: "0.2.0", git_sha: ids.gitSha, marketplace_sha: ids.marketplaceSha, marketplace_tree: ids.marketplaceTree,
       assets: { any: sum }, files: { any: "chiron-0.2.0.tar.gz" },
     });
+  });
+
+  it("builds the plugin archive stamped with the commit's time, so a rebuild gives the same sha256", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-relarc-"));
+    const cfg = path.join(dir, "gitconfig");
+    fs.writeFileSync(cfg, "[user]\n\tname = Test\n\temail = test@example.invalid\n");
+    const env = { PATH: process.env["PATH"], HOME: dir, GIT_CONFIG_GLOBAL: cfg, GIT_CONFIG_NOSYSTEM: "1" };
+    const git = (a: string[], enc: BufferEncoding | "buffer" = "utf8") => execFileSync("git", a, { cwd: dir, env, encoding: enc as BufferEncoding, stdio: "pipe" });
+    git(["init", "--quiet"]);
+    // A commit dated far from now (fast-import sets its time without touching any identity setting): an archive
+    // stamped with the current time could not match it.
+    const stream = "commit refs/heads/main\ncommitter T <t@example.invalid> 1000000000 +0000\ndata 1\nm\nM 644 inline plugins/chiron/plugin.json\ndata 2\n{}\n";
+    execFileSync("git", ["fast-import", "--quiet"], { cwd: dir, env, input: stream, stdio: ["pipe", "pipe", "pipe"] });
+    const tgz: Buffer = pluginArchive(git, "refs/heads/main", "chiron");
+    const tar = zlib.gunzipSync(tgz);
+    expect(tar.subarray(0, 7).toString()).toBe("chiron/");
+    // ustar header: mtime is 12 octal bytes at offset 136.
+    expect(parseInt(tar.subarray(136, 148).toString(), 8)).toBe(1000000000);
+    expect(sha256(pluginArchive(git, "refs/heads/main", "chiron"))).toBe(sha256(tgz));
   });
 
   it("refuses a record an installer could not pin", () => {

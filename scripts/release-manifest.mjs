@@ -1,6 +1,7 @@
 // Writes the per-release machine-readable record that installers pin against, and the plugin archive it hashes:
 //   build/release/release.json         {schema, name, version, git_sha, marketplace_sha, marketplace_tree, assets, files}
-//   build/release/<name>-<version>.tar.gz   `git archive` of plugins/<name> in the published marketplace commit
+//   build/release/<name>-<version>.tar.gz   `git archive` of plugins/<name> in the published marketplace commit, stamped
+//                                           with that commit's time so anyone can rebuild it and get the same sha256
 // The plugin is platform-independent (Node), so it has one asset, keyed "any". Both files are uploaded to the GitHub
 // release of the tag by the marketplace workflow.
 // Usage: node scripts/release-manifest.mjs --marketplace-sha <commit> [--git-sha <commit>] [--out <dir>]
@@ -15,6 +16,15 @@ export const SCHEMA = 1;
 const SHA1 = /^[0-9a-f]{40}$/;
 
 export const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
+
+/**
+ * The plugin folder of a marketplace commit as a .tar.gz, byte for byte the same on every run. Archiving a tree (as
+ * opposed to a commit) stamps each entry with the current time, so the time is pinned to the commit's own.
+ */
+export function pluginArchive(git, commit, name) {
+  const time = String(git(["log", "-1", "--format=%ct", commit])).trim();
+  return git(["archive", "--format=tar.gz", `--mtime=@${time}`, `--prefix=${name}/`, `${commit}:plugins/${name}`], "buffer");
+}
 
 /** The release record. Throws on a field that would make it unusable to a pinning installer. */
 export function releaseRecord({ name, version, gitSha, marketplaceSha, marketplaceTree, assets }) {
@@ -45,7 +55,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const published = JSON.parse(git(["show", `${marketplaceSha}:plugins/${name}/.claude-plugin/plugin.json`])).version;
     if (published !== version) die(`${marketplaceSha.slice(0, 12)} holds v${published}, not v${version}`);
     const file = `${name}-${version}.tar.gz`;
-    const tgz = git(["archive", "--format=tar.gz", `--prefix=${name}/`, `${marketplaceSha}:plugins/${name}`], "buffer");
+    const tgz = pluginArchive(git, marketplaceSha, name);
     const record = releaseRecord({
       name, version,
       gitSha: opt("--git-sha", process.env.GITHUB_SHA ?? git(["rev-parse", "HEAD"]).trim()),
