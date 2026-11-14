@@ -5740,7 +5740,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.4.0" : "0.0.0-dev";
+    VERSION = true ? "0.4.1" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
