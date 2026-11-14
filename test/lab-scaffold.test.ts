@@ -61,8 +61,7 @@ describe("lab scaffolds (U8)", () => {
     expect(a.test_command).toBe("nix shell nixpkgs#cargo -c cargo test");
     expect(a.hidden_test_command).toContain("(cd \"$d\" && nix shell nixpkgs#cargo -c cargo test)");
     expect(a.warnings.join(" ")).toMatch(/cargo is not on PATH: the commands run through the runner prefix/);
-    const marker = path.join(h.dir, ".chiron", "project.yaml");
-    await fs.appendFile(marker, "settings:\n  runner_prefix: nix shell nixpkgs#cmake nixpkgs#gcc -c\n");
+    await h.data("chiron_project_settings", { runner_prefix: "nix shell nixpkgs#cmake nixpkgs#gcc -c" });
     const b = await lab({ language: "cpp", dir: "labs/c", files: [{ path: "CMakeLists.txt", content: "", visibility: "learner" }] });
     expect(b.test_command).toBe("nix shell nixpkgs#cmake nixpkgs#gcc -c sh -c 'cmake -S . -B build && cmake --build build && ctest --test-dir build'");
     expect((await h.error("chiron_lab_create", { competency: "loops", format: "kata", dir: "labs/x", runner_prefix: "a\nb", files: [] })).code).toBe("INVALID_INPUT");

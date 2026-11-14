@@ -30,7 +30,7 @@ Chiron keeps all its data as readable YAML in a `.chiron/` folder inside a direc
 
 1. Ask which existing folder should hold the project. Never pick one yourself and never assume the current directory.
 2. Ask for a short name and the objective in the learner's words: what they want to be able to *do*.
-3. Call `chiron_project_init` with `project_root` (absolute), `name`, `objective` and the learner's IANA `timezone` (ask if unsure; weekdays and due dates use it). It is idempotent. Tell the user exactly what was created (`.chiron/` only).
+3. Call `chiron_project_init` with `project_root` (absolute), `name`, `objective` and `timezone` only if the learner named one. Do not ask for it or wait on it: without one it records this computer's zone, and when `timezone_source` is `detected` you tell the learner in one line which zone was used and that `chiron_project_settings` changes it. It is idempotent. Tell the user exactly what was created (`.chiron/` only).
 4. Offer `chiron_project_register` with an alias. Ask before passing `default: true` (sessions anywhere then open this project); never set it on your own. It is reversible.
 5. Call `chiron_project_status` and confirm it reads back before saying the project is ready.
 

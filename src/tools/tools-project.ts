@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ChironError } from "../core/errors.js";
-import { IMPORTANCE, WEEKDAYS, externalRef, isoDate, recordId, slug } from "../domain/schema.js";
+import { IMPORTANCE, WEEKDAYS, externalRef, isoDate, recordId, runnerPrefix, slug } from "../domain/schema.js";
 import { upsertCompetencies, upsertCompetency } from "../storage/competencies.js";
-import { initProject, registerProject, unregisterProject } from "../storage/project.js";
+import type { ZoneSource } from "../core/timezone.js";
+import { initProject, registerProject, unregisterProject, updateSettings } from "../storage/project.js";
+import { audit } from "../storage/records.js";
 import * as store from "../storage/store.js";
 import { setGoal } from "../storage/study.js";
 import { ctx, idem, read, tool, withSel, type Tool } from "./common.js";
@@ -14,16 +16,36 @@ const competencyFields = {
   external_refs: z.array(externalRef).max(20).optional(),
 };
 
-/** Project lifecycle, competencies and goals. */
+/** What init says about the zone it recorded: a detected one is reported so the learner can correct it, never asked first. */
+function zoneReport(timezone: string | undefined, source: ZoneSource | undefined) {
+  if (!timezone) return { timezone: "UTC", note: "this project counts study days in UTC; set the learner's zone with chiron_project_settings" };
+  if (source === "given" || source === undefined) return { timezone };
+  return { timezone, timezone_source: source, note: `study days follow ${timezone} (${source === "detected" ? "this computer's zone" : "no zone was found"}); tell the learner in one line, and change it with chiron_project_settings if it is wrong` };
+}
+
+/** Project lifecycle, settings, competencies and goals. */
 export const PROJECT_TOOLS: Tool[] = [
   tool({
     name: "chiron_project_init", title: "Initialize a Chiron project", annotations: idem,
-    description: "Create .chiron/ inside an existing directory the user chose: ask the learner which folder, name and timezone to use; never default to the current directory or read the zone from the host clock. Creates only Chiron metadata; never touches other files. Pass timezone (the learner's IANA zone) so study days and weekdays follow the learner's clock; without it days are counted in UTC. Read chiron_project_status back before telling the learner the project is ready. Idempotent: on an initialized project it returns created: false (and which requested fields differ) and changes nothing.",
-    shape: { project_root: z.string().min(1), name: z.string().min(1).max(200), objective: z.string().min(1).max(2000), timezone: z.string().min(1).max(60).optional() },
+    description: "Create .chiron/ inside an existing directory the learner chose (ask which folder; never default to the current directory). Creates only Chiron metadata; never touches other files. timezone is optional: pass it when the learner named one; otherwise the zone of this computer is recorded. Do not hold setup on it: when timezone_source is detected, tell the learner in one line which zone was used and that chiron_project_settings changes it. Read chiron_project_status back before telling the learner the project is ready. Idempotent: on an initialized project it returns created: false (and which requested fields differ) and changes nothing.",
+    shape: { project_root: z.string().min(1), name: z.string().min(1).max(200), objective: z.string().min(1).max(2000), timezone: z.string().min(1).max(60).optional().describe("The learner's IANA zone, e.g. America/Bogota, when they named one.") },
     run: async (rt, a) => {
       const r = await initProject(rt, a);
-      const tz = r.project.meta.settings?.timezone;
-      return { created: r.created, project_id: r.project.meta.id, root: r.project.root, timezone: tz ?? "UTC", ...(r.differs ? { differs: r.differs } : {}), ...(tz ? {} : { note: "study days are counted in UTC; pass timezone at init to use the learner's clock" }) };
+      return { created: r.created, project_id: r.project.meta.id, root: r.project.root, ...(r.differs ? { differs: r.differs } : {}), ...zoneReport(r.project.meta.settings?.timezone, r.timezone_source) };
+    },
+  }),
+  tool({
+    name: "chiron_project_settings", title: "Change project settings", annotations: idem,
+    description: "Change the learner's time zone (IANA, e.g. Europe/Madrid), the hour a study day starts (HH:MM, default 04:00, so late-night work counts for the day before) or the lab runner prefix. Fields left out keep their value; with none it returns the current settings.",
+    shape: withSel({
+      timezone: z.string().min(1).max(60).optional(), day_starts_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+      runner_prefix: runnerPrefix.optional().describe("Put in front of every lab test command, e.g. `nix shell nixpkgs#cargo -c`."),
+    }),
+    run: async (rt, a, o) => {
+      const c = await ctx(rt, a, o);
+      const r = await updateSettings(rt, c.project, { timezone: a.timezone, day_starts_at: a.day_starts_at, runner_prefix: a.runner_prefix });
+      if (r.changed.length) await audit(c, `settings:${r.changed.join(",")}`, c.project.meta.id);
+      return r;
     },
   }),
   tool({
