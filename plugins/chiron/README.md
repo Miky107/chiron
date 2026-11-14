@@ -62,9 +62,20 @@ Chiron records what you actually did, with what help, and what the evidence supp
 ### Claude Code
 
 ```bash
-claude plugin marketplace add miguelcsx/chiron
+claude plugin marketplace add miguelcsx/chiron@marketplace
 claude plugin install chiron@chiron
 ```
+
+To set it up for everyone working in a project, commit this to the project's `.claude/settings.json`. The `marketplace` branch lists the plugin by a relative path, so once the folder is trusted this file alone installs it (run `/reload-plugins`, or set `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1` for `claude -p`):
+
+```json
+{
+  "extraKnownMarketplaces": { "chiron": { "source": { "source": "github", "repo": "miguelcsx/chiron", "ref": "marketplace" } } },
+  "enabledPlugins": { "chiron@chiron": true }
+}
+```
+
+The plugin needs no runtime of its own: on first start `bin/chiron` downloads the standalone executable for the machine (macOS or glibc Linux, arm64 or x64) from the GitHub release of its version into the plugin data folder, checks it against the release's `SHA256SUMS`, and reuses it afterwards. Without network, or on another platform, it runs the bundled JavaScript with Node.js 22 or newer instead.
 
 ### Codex
 
@@ -175,7 +186,8 @@ Source landmarks: `src/domain/` (rules), `src/storage/` (YAML store), `src/tools
 ## Limitations
 
 - Every host starts Chiron through the plugin's own `bin/chiron`, never a `node` or `chiron` found on PATH: `.mcp.json` and the hook use `${CLAUDE_PLUGIN_ROOT}/bin/chiron`, and `mcp.json` uses `./bin/chiron`, which the Agent Plugins spec resolves against the plugin root. Codex's handling of that relative command was not exercised here. Codex also has no session hook, so it gets no start-of-session lines.
-- When the session hook cannot start (no Node 22, or a missing build), it shows the reason as a warning instead of staying silent.
+- When the session hook cannot start (no executable downloaded yet and no Node 22, or a missing build), it shows the reason as a warning instead of staying silent. The hook never downloads; the MCP server's first start does.
+- The executable download is an unauthenticated HTTPS request to the GitHub release, so it works only while the repository is public; otherwise Node runs. `CHIRON_RELEASE_URL` points it at a mirror, and `CHIRON_RUNTIME=node` (or `binary`) forces one runtime.
 - `chiron doctor` does not start the MCP server: it reads the start-up log, and the stdio handshake itself is covered by `pnpm smoke`.
 - Skill activation is measured with `eval/activation.yaml`, which needs a live model and is run by hand before a release.
 - YAML comments are preserved only in `competencies.yaml`; other records are machine-written.

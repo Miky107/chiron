@@ -1,13 +1,25 @@
 #!/bin/sh
-# Chiron launcher. Stable across releases: hosts may pin this path.
-# `chiron mcp` serves MCP over stdio; anything else runs the CLI.
-# Any failure before Node starts is exactly one line on stderr and exit 1. Under `chiron hook` it is also a
-# {"systemMessage": ...} line on stdout and exit 0, so the host shows the reason instead of dropping it.
+# Chiron launcher. Stable across releases: hosts may pin this path; only ../plugin.json's version changes.
+# `chiron mcp` serves MCP over stdio; anything else runs the CLI. It tries each runtime in order:
+#   binary  the standalone executable for this platform, kept in <data>/bin/<version>/ and run only once its sha256
+#           matched the release's SHA256SUMS. A missing one is downloaded from the GitHub release of v<version>,
+#           verified, and moved into place with a rename. A hook never downloads: it uses a cached binary or Node.
+#   node    Node.js 22 or newer with the bundled JavaScript (server/main.js, cli/chiron.js).
+# A source checkout (src/cli.ts next to bin/) runs only Node, against the last `pnpm build`. CHIRON_RUNTIME=binary
+# or CHIRON_RUNTIME=node picks one runtime; CHIRON_RELEASE_URL replaces the download location (tests, mirrors).
+# <data> is the host's plugin data folder (CLAUDE_PLUGIN_DATA, PLUGIN_DATA), else ~/.cache/chiron.
+# When no runtime starts, the reasons are exactly one line on stderr and exit 1. Under `chiron hook` that line is
+# also a {"systemMessage": ...} line on stdout and exit 0, so the host shows it instead of dropping it.
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
 root=$(CDPATH='' cd -- "$here/.." && pwd) || exit 1
+# Reset first: an exported `hook` or `why` from the caller must never change the outcome.
+hook='' why=''
+[ "${1:-}" = hook ] && hook=1
+
+# ---- reporting ------------------------------------------------------------------------------------------------
 fail() {
   echo "chiron: $*" >&2
-  if [ "${hook:-}" = 1 ]; then
+  if [ "$hook" = 1 ]; then
     # JSON-escape with builtins only: PATH may hold nothing usable when this runs.
     rest="chiron: $*" msg=
     while [ -n "$rest" ]; do
@@ -19,20 +31,104 @@ fail() {
   fi
   exit 1
 }
-# Reset first: an exported `hook` from the caller must never turn an MCP or CLI failure into exit 0.
-hook=
-[ "${1:-}" = hook ] && hook=1
-command -v node >/dev/null 2>&1 || fail "Node.js 22 or newer is required and node is not on PATH (install it from nodejs.org)"
-ver=$(node --version 2>/dev/null) || fail "node is on PATH but does not run"
-major=${ver#v}
-major=${major%%.*}
-case $major in '' | *[!0-9]*) fail "cannot read the Node.js version from '$ver'" ;; esac
-[ "$major" -ge 22 ] || fail "Node.js 22 or newer is required (found $ver)"
-if [ "${1:-}" = mcp ]; then
-  shift
-  entry=$root/server/main.js
-else
+# note records why a runtime could not start; the reasons of every runtime tried end up on the one failure line.
+note() { why="${why:+$why; }$*"; return 1; }
+
+# ---- decisions (no side effects) ------------------------------------------------------------------------------
+runtimes() {
+  case ${CHIRON_RUNTIME:-} in
+    binary | node) echo "$CHIRON_RUNTIME" ;;
+    '') if [ -f "$root/src/cli.ts" ]; then echo node; else echo binary node; fi ;;
+  esac
+}
+# platform prints the release asset suffix for this machine, or nothing when no standalone binary is built for it.
+platform() {
+  case $(uname -s 2>/dev/null) in Darwin) os=darwin ;; Linux) os=linux ;; *) return 0 ;; esac
+  case $(uname -m 2>/dev/null) in arm64 | aarch64) arch=arm64 ;; x86_64 | amd64) arch=x64 ;; *) return 0 ;; esac
+  # The Linux binaries link against glibc; a musl system (Alpine) uses Node instead.
+  if [ "$os" = linux ] && ls /lib/ld-musl-* >/dev/null 2>&1; then return 0; fi
+  echo "$os-$arch"
+}
+version() { sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$root/plugin.json" 2>/dev/null | head -n 1; }
+data_dir() { echo "${CLAUDE_PLUGIN_DATA:-${PLUGIN_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/chiron}}"; }
+# want prints the sha256 that SHA256SUMS file $1 lists for asset $2 (`<sum>  <name>`, or `<sum> *<name>`).
+want() { awk -v f="$2" '$2 == f || $2 == "*" f { print $1; exit }' "$1" 2>/dev/null; }
+
+# ---- effects --------------------------------------------------------------------------------------------------
+sum() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | awk '{ print $1; exit }'; }
+fetch() {
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 -o "$2" "$1" 2>/dev/null
+  elif command -v wget >/dev/null 2>&1; then wget -q -T 30 -O "$2" "$1"
+  else return 127; fi
+}
+# matches file asset sums: true when `file` hashes to what SHA256SUMS `sums` lists for `asset` (never for an empty list).
+matches() { w=$(want "$3" "$2") && [ -n "$w" ] && [ "$(sum "$1")" = "$w" ]; }
+# verified dir asset: the cached binary passed its check and has not changed since (a stamp newer than the binary).
+verified() {
+  [ -x "$1/chiron" ] || return 1
+  if [ -f "$1/.verified" ] && [ -z "$(find "$1/chiron" -newer "$1/.verified" 2>/dev/null)" ]; then return 0; fi
+  matches "$1/chiron" "$2" "$1/SHA256SUMS" && : >"$1/.verified" 2>/dev/null
+}
+# download dir asset base: download, verify both the archive and the binary, then rename into place.
+download() {
+  mkdir -p "$1" 2>/dev/null || note "cannot create $1" || return 1
+  tmp=$(mktemp -d "$1/.download.XXXXXX" 2>/dev/null) || note "cannot write in $1" || return 1
+  if ! fetch "$3/SHA256SUMS" "$tmp/SHA256SUMS" || ! fetch "$3/$2.gz" "$tmp/chiron.gz"; then
+    rm -rf "$tmp"
+    note "cannot download $3/$2.gz (offline, or no curl or wget)"
+    return 1
+  fi
+  if ! matches "$tmp/chiron.gz" "$2.gz" "$tmp/SHA256SUMS" || ! gzip -dc "$tmp/chiron.gz" >"$tmp/chiron" 2>/dev/null ||
+    ! matches "$tmp/chiron" "$2" "$tmp/SHA256SUMS"; then
+    rm -rf "$tmp"
+    note "the downloaded $2 does not match the release SHA256SUMS; not installed"
+    return 1
+  fi
+  chmod 755 "$tmp/chiron" && mv -f "$tmp/SHA256SUMS" "$1/SHA256SUMS" && mv -f "$tmp/chiron" "$1/chiron" && : >"$1/.verified"
+  ok=$?
+  rm -rf "$tmp"
+  [ "$ok" = 0 ] || note "cannot move the binary into $1" || return 1
+  prune "$1"
+}
+# prune keeps only the current version's binary: every other <data>/bin/<version>/ is left over from an update.
+prune() {
+  for old in "${1%/*}"/[0-9]*; do
+    [ "$old" = "$1" ] || [ ! -d "$old" ] || rm -rf "$old"
+  done
+}
+
+# ---- runtimes -------------------------------------------------------------------------------------------------
+run_binary() {
+  plat=$(platform)
+  [ -n "$plat" ] || note "no standalone binary for $(uname -s)/$(uname -m)" || return 1
+  ver=$(version)
+  [ -n "$ver" ] || note "cannot read the version from $root/plugin.json" || return 1
+  dir=$(data_dir)/bin/$ver asset=chiron-$plat
+  if ! verified "$dir" "$asset"; then
+    rm -f "$dir/chiron" "$dir/.verified"
+    [ "$hook" != 1 ] || note "the v$ver binary is not downloaded yet (the MCP server downloads it when it starts)" || return 1
+    download "$dir" "$asset" "${CHIRON_RELEASE_URL:-https://github.com/miguelcsx/chiron/releases/download/v$ver}" || return 1
+  fi
+  CHIRON_PLUGIN_ROOT=$root
+  export CHIRON_PLUGIN_ROOT
+  exec "$dir/chiron" "$@"
+}
+run_node() {
+  command -v node >/dev/null 2>&1 || note "Node.js 22 or newer is required and node is not on PATH (install it from nodejs.org)" || return 1
+  nv=$(node --version 2>/dev/null) || note "node is on PATH but does not run" || return 1
+  major=${nv#v}
+  major=${major%%.*}
+  case $major in '' | *[!0-9]*) note "cannot read the Node.js version from '$nv'" ; return 1 ;; esac
+  [ "$major" -ge 22 ] || note "Node.js 22 or newer is required (found $nv)" || return 1
   entry=$root/cli/chiron.js
-fi
-[ -f "$entry" ] || fail "missing $entry (reinstall the plugin, or run pnpm build in a source checkout)"
-exec node "$entry" "$@"
+  if [ "${1:-}" = mcp ]; then entry=$root/server/main.js; fi
+  [ -f "$entry" ] || note "missing $entry (reinstall the plugin, or run pnpm build in a source checkout)" || return 1
+  [ "${1:-}" != mcp ] || shift
+  exec node "$entry" "$@"
+}
+
+case ${CHIRON_RUNTIME:-} in '' | binary | node) ;; *) fail "CHIRON_RUNTIME must be binary or node (got '$CHIRON_RUNTIME')" ;; esac
+for r in $(runtimes); do
+  "run_$r" "$@"
+done
+fail "$why"
