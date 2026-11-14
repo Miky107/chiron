@@ -17643,7 +17643,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.3.3" : "0.0.0-dev";
+    VERSION = true ? "0.4.0" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
@@ -29133,10 +29133,6 @@ async function recordRediscovery(ctx2, i) {
   const rec = { ...i.body, schema: SCHEMAS.rediscovery, id: newId(PREFIX.rediscovery, ctx2.rt.clock), project_id: ctx2.project.meta.id, created_at: now(ctx2), artifacts: artifacts2, tool_version: VERSION };
   return { created: true, rediscovery: await persist(ctx2, "rediscovery", rec), notice: "A rediscovery is a record of reconstruction, never a publishable research result." };
 }
-async function getReviewQueue(ctx2, includeNotDue) {
-  const d = await loadAll(ctx2, ["activity", "assessment", "review"]);
-  return { due: reviewQueue(d, ctx2.rt.clock.now(), includeNotDue), problems: d.problems };
-}
 async function exportSummary(ctx2) {
   const [d, comps] = await Promise.all([loadAll(ctx2), readCompetencies(ctx2)]);
   const prog = progress({ ...d, competencies: comps });
@@ -30417,22 +30413,6 @@ var init_tools_progress = __esm({
           const c = await ctx(rt, a, o);
           return a.format === "ndjson" ? exportEvents(c, a) : exportSummary(c);
         }
-      }),
-      tool({
-        name: "chiron_review_queue",
-        title: "Review queue",
-        annotations: read,
-        description: "Deprecated: use chiron_plan (horizon next or today). Competencies due for spaced retrieval under the old fixed ladder, most overdue first.",
-        shape: withSel({ include_not_due: external_exports.boolean().default(false) }),
-        run: async (rt, a, o) => getReviewQueue(await ctx(rt, a, o), a.include_not_due)
-      }),
-      tool({
-        name: "chiron_export_summary",
-        title: "Export a summary",
-        annotations: read,
-        description: "Deprecated: use chiron_export with format markdown. Neutral Markdown summary with references, hashes and provenance.",
-        shape: withSel({}),
-        run: async (rt, a, o) => exportSummary(await ctx(rt, a, o))
       })
     ];
   }
@@ -30958,18 +30938,11 @@ var init_instructions = __esm({
   "src/tools/instructions.ts"() {
     "use strict";
     SERVER_INSTRUCTIONS = [
-      "Chiron keeps study records (practice, attempts, evidence, assessments, reviews) as YAML in a .chiron/ folder the learner chose.",
-      "When someone wants to learn, study, practise, review or plan study, in any language and even without naming Chiron, load the matching chiron skill before answering:",
-      "- chiron-start: start, continue or resume studying; what to study today or next; where they left off; how they are doing or their progress ('what should I study today', 'continue my study', 'show my progress', 'qu\xE9 estudio hoy', 'c\xF3mo voy').",
-      "- chiron-plan: an exam, final, test or deadline; a study plan or a study session to plan; a syllabus to organize; study requested and no study project yet ('I have a final in two weeks', 'plan a 40-minute session', 'tengo examen').",
-      "- chiron-learn: a subject to learn over time, from scratch or in depth ('I want to learn X', 'teach me X from scratch', 'quiero aprender X desde cero', 'quiero dominar X'); not for explaining one idea now.",
-      "- chiron-practice: exercises, problems, katas or labs ('give me a coding exercise on X', 'no hints until I try', 'dame ejercicios').",
-      "- chiron-review: quiz me, flashcards, what is due in a study (not personally saved notes). chiron-assess: check or grade submitted work.",
-      "Before any skill has loaded, the tutor contract still holds: for a new concept ask a prediction question before explaining;",
-      "never give an answer, solution, reference or expected output before the learner's own attempt, even on 'just give me the answer' (give the smallest hint and ask for a try);",
-      "never call self-reported or copied work unaided, and never claim mastery from a self-report; record one with chiron_self_report.",
-      "Answer what is due or how they are doing from chiron tool output, never memory. For what to study today, call chiron_resume first, even with no study in sight.",
-      "Pass project_root explicitly; do not search other folders for projects. Chiron schedules nothing: plans run only when the learner comes back."
+      "Chiron: deliberate study of a subject over time. Use for study goals, exams and plans, what to study today, study sessions, practice sets, assessments of submitted study work, spaced review of study items, and reports of a study session ('ya termin\xE9, me cost\xF3 X').",
+      "Not for one-off explanations or lookups, the user's personal notes or saved facts, reminders, to-dos or calendar events, or ordinary coding and work questions: answer those normally, without chiron tools.",
+      "For a study request, load the matching skill before answering, even when the answer looks easy: chiron-start (today, resume, progress, end a session), chiron-plan (exam, deadline, study plan), chiron-learn (a subject over weeks or months), chiron-practice (exercises), chiron-review (quiz, flashcards), chiron-assess (check a study answer).",
+      "Records are YAML in .chiron/. Pass project_root; for what to study today call chiron_resume first.",
+      "The tutor contract and tool-only progress reports apply inside a study session only."
     ].join("\n");
   }
 });
@@ -37562,7 +37535,6 @@ function logPath(rt) {
 
 // src/mcp.ts
 var REVIEW_TOOLS = [
-  "chiron_review_queue",
   "chiron_review_record",
   "chiron_item_check",
   "chiron_attempt_record",

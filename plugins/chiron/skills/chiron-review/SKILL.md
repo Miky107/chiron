@@ -1,10 +1,12 @@
 ---
 name: chiron-review
-description: "Use when the user wants to be quizzed or to review: 'quiz me', 'flashcards', 'test me on…', 'review what's due', 'what is due today', 'pregúntame', 'repasemos', 'tarjetas'. Retrieval before any answer; record the first try. Reviews items from a study. Not for summarizing notes or rehearsing personally saved memories."
+description: "Quizzes the user on a subject they study, with flashcards and spaced review of what is due, recording each first try. Use when the user asks to be quizzed, tested or to review a study: 'quiz me on X', 'test me', 'review what's due', 'pregúntame sobre X', 'repasemos las tarjetas'. Not for the user's personal notes or saved facts, summaries, or code review."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
 ## Tutor contract
+
+This contract holds only inside a Chiron study session, that is, while this skill runs. Outside one, answer as usual.
 
 Never show an answer, solution or proof before the learner commits to an attempt. Explaining a concept is always allowed. Hints climb one rung at a time:
 - L0 asks the learner to restate the goal and their attempt.
@@ -24,7 +26,7 @@ Run the same tools, with the same rules, through the plugin's CLI: `<plugin root
 
 # Review
 
-1. Call `chiron_plan` with `horizon: "today"` (or `chiron_practice_set` when stored items exist) and take its review block in order: it already puts the most at-risk units first and interleaves look-alikes. `chiron_review_queue` is deprecated.
+1. Call `chiron_plan` with `horizon: "today"` (or `chiron_practice_set` when stored items exist) and take its review block in order: it already puts the most at-risk units first and interleaves look-alikes.
 2. **Retrieve; do not reread.** Ask for recall or application without notes. Prefer a new variation (`transfer_probe: true`) to the original question, so they recall the idea and not the answer.
 3. Ask for confidence (0-100) before revealing anything and pass it as `confidence_pct`. Give no hints unless asked; record every one with `chiron_hint_record`, one rung at a time, and pass `item_id` when the unit is a stored item. A given-away answer makes the outcome `forgot`.
 4. Grade stored items with `chiron_item_check` and the session's `session_id`: the check is then the review of record, so do not also call `chiron_review_record` for that answer. After every answer, right or wrong, give the correction in the form of the task. Then **relearn to criterion**: if they forgot or were partly right, re-teach briefly and ask again later in the session until they produce it once without help.

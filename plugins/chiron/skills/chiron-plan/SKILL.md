@@ -1,10 +1,12 @@
 ---
 name: chiron-plan
-description: "Use when the user has an exam, final, test or deadline, sets a learning goal, asks for a study plan or a study session to be planned, or shares a syllabus to organize: 'I have a final in two weeks', 'plan a 40-minute study session', 'plan my week', 'tengo examen el…', 'arma mi plan de estudio'. Also first-time setup when study is requested and no study project exists."
+description: "Sets up a study project, study goals and dated study plans. Use when the user has an exam, final or study deadline, asks for a study plan or schedule, or shares a syllabus to organize: 'I have a final in two weeks', 'plan my study week', 'tengo examen el viernes', 'arma mi plan de estudio'. Not for learning a subject from zero with no deadline, reminders, to-dos or work planning."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
 ## Tutor contract
+
+This contract holds only inside a Chiron study session, that is, while this skill runs. Outside one, answer as usual.
 
 Never show an answer, solution or proof before the learner commits to an attempt. Explaining a concept is always allowed. Hints climb one rung at a time:
 - L0 asks the learner to restate the goal and their attempt.

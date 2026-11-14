@@ -44,7 +44,7 @@ This design turns Chiron into a learning engine. The engine decides what the lea
 | Labs | Agent-placed exercise directories. Hidden tests and the reference live under `.chiron/labs/`. Chiron detects the toolchain and the agent runs the tests. |
 | Evidence | PDF, images and notebooks are added as hashed evidence. An optional transcription is labeled with its fidelity. |
 | Project resolution | Explicit `project_root`, then explicit alias, then `CHIRON_PROJECT_ROOT`, then the registry `default`, then cwd discovery (CLI only). Init is idempotent. |
-| Tools | 28 MCP tools. `review_queue` and `export_summary` become aliases deprecated for one minor version. |
+| Tools | 28 MCP tools. `review_queue` and `export_summary` become aliases deprecated for one minor version (removed in 0.4.0). |
 | Skills | 6, down from 8: start, plan, learn, practice, review, assess. The tutor contract is embedded in each skill at build time. |
 | Agents | `assessor` (read-only, plus an inline fallback for hosts without subagents) and an optional `item-author`. No tutor subagent. |
 | Hooks | One SessionStart line stating facts (reviews due, goal date). It always exits 0. |
@@ -1020,7 +1020,7 @@ If none of these resolves, the error is `NO_PROJECT`. Its hint names the options
 | 27 | `chiron_rediscovery_record` | A | unchanged; now feeds progress (bug 14) |
 | 28 | `chiron_export` | R | new: markdown or ndjson with `since`; replaces `export_summary` |
 
-`chiron_review_queue` and `chiron_export_summary` remain one minor version as aliases. Their descriptions start with "Deprecated: use …".
+`chiron_review_queue` and `chiron_export_summary` remained one minor version as aliases whose descriptions started with "Deprecated: use …". They were removed from the tool list in 0.4.0 (see `docs/SCOPE.md`).
 
 ### 16.3 Schemas of new and changed tools
 
@@ -1222,7 +1222,7 @@ Each description is 200–400 characters. It leads with the trigger, quotes lite
 There is one `SessionStart` hook: `"${CLAUDE_PLUGIN_ROOT}"/bin/chiron hook session-start`. When the launcher cannot start Node, it prints the reason as a JSON `systemMessage` and exits 0, so the learner sees a warning instead of nothing.
 
 - The project is `CHIRON_PROJECT_ROOT` when set, else the one containing the session's folder (searched upward), else the registry default.
-- If a project resolves, it prints at most two factual lines, for example:
+- If a project resolves, it prints at most one factual line (two before 0.4.0), for example:
 
   > Study: 7 reviews due (≈12 min). Goal 'linear-algebra-exam' in 9 days. Last session 3 days ago.
 
@@ -1234,7 +1234,7 @@ There is one `SessionStart` hook: `"${CLAUDE_PLUGIN_ROOT}"/bin/chiron hook sessi
 
 ### 17.6 Activation evaluation
 
-An `eval/activation.yaml` file holds 41 prompts (36 at first, plus 5 activation misses from QA round 1):
+Until 0.4.0 an `eval/activation.yaml` file held 41 prompts (36 at first, plus 5 activation misses from QA round 1). Since 0.4.0 the runnable `evals/routing/` suite for `claude plugin eval` replaces it, with the scope in `docs/SCOPE.md`. The original file had:
 
 - 6 positive prompts per skill, in English and Spanish;
 - 6 hard negatives, such as "what is a derivative" with no wish to learn, "write this function for me" in the user's real project, and "summarize my notes".
