@@ -92,3 +92,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MARKETPLACE_SHA: ${{ steps.publish.outputs.marketplace_sha || steps.version.outputs.marketplace_sha }}
+      # The immutable pin for this release: marketplace-v<version> names the marketplace commit above, created once and
+      # never moved, so a consumer pins one release while the branch moves on.
+      - name: Tag the release's marketplace commit
+        run: node scripts/marketplace-tag.mjs --marketplace-sha "${MARKETPLACE_SHA}"
+        env:
+          MARKETPLACE_SHA: ${{ steps.publish.outputs.marketplace_sha || steps.version.outputs.marketplace_sha }}
