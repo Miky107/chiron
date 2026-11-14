@@ -33,15 +33,15 @@ export function noStudy(reason: string, registered: { alias: string; root: strin
   };
 }
 
-/** Run a read tool; when no study resolves, answer with noStudy instead of an error. */
-export function orNoStudy<A>(run: (rt: Runtime, a: A, o: InvokeOpts) => Promise<unknown>) {
+/** Run a tool; when no study resolves, answer with noStudy (plus `extra`, e.g. what was not saved) instead of an error. */
+export function orNoStudy<A>(run: (rt: Runtime, a: A, o: InvokeOpts) => Promise<unknown>, extra: Record<string, unknown> = {}) {
   return async (rt: Runtime, a: A, o: InvokeOpts): Promise<unknown> => {
     try {
       return await run(rt, a, o);
     } catch (e) {
       if (!(e instanceof ChironError) || !NO_STUDY_CODES.has(e.code)) throw e;
       const reg = await readRegistry(rt).catch(() => ({ projects: [] as { alias: string; root: string }[] }));
-      return noStudy(e.message, rt.servedRoots ? [] : reg.projects.map(({ alias, root }) => ({ alias, root })));
+      return { ...noStudy(e.message, rt.servedRoots ? [] : reg.projects.map(({ alias, root }) => ({ alias, root }))), ...extra };
     }
   };
 }

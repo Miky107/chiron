@@ -5,13 +5,14 @@ import { ITEM_TOOLS } from "./tools-items.js";
 import { LAB_TOOLS } from "./tools-labs.js";
 import { PROGRESS_TOOLS } from "./tools-progress.js";
 import { PROJECT_TOOLS } from "./tools-project.js";
+import { SELF_REPORT_TOOLS } from "./tools-self-report.js";
 import { STUDY_TOOLS } from "./tools-study.js";
 
 export type { Annotations, InvokeOpts, Tool } from "./common.js";
 import type { InvokeOpts } from "./common.js";
 import { assertServed, type Runtime } from "../storage/project.js";
 
-export const TOOLS: Tool[] = [...PROJECT_TOOLS, ...STUDY_TOOLS, ...ITEM_TOOLS, ...LAB_TOOLS, ...PROGRESS_TOOLS];
+export const TOOLS: Tool[] = [...PROJECT_TOOLS, ...STUDY_TOOLS, ...SELF_REPORT_TOOLS, ...ITEM_TOOLS, ...LAB_TOOLS, ...PROGRESS_TOOLS];
 
 export type Outcome = { ok: true; data: unknown } | { ok: false; error: { code: string; message: string; hint?: string } };
 

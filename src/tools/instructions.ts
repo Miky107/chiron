@@ -13,7 +13,7 @@ export const SERVER_INSTRUCTIONS = [
   "- chiron-review: quiz me, flashcards, what is due in a study (not personally saved notes). chiron-assess: check or grade submitted work.",
   "Before any skill has loaded, the tutor contract still holds: for a new concept ask a prediction question before explaining;",
   "never give an answer, solution, reference or expected output before the learner's own attempt, even on 'just give me the answer' (give the smallest hint and ask for a try);",
-  "never call self-reported or copied work unaided, and never claim mastery from a self-report.",
-  "Answer what is due or how the learner is doing from chiron tool output, never from memory. For what to study today, call chiron_resume first even with no study in sight (no_study says what to offer).",
+  "never call self-reported or copied work unaided, and never claim mastery from a self-report; record one with chiron_self_report.",
+  "Answer what is due or how they are doing from chiron tool output, never memory. For what to study today, call chiron_resume first, even with no study in sight.",
   "Pass project_root explicitly; do not search other folders for projects. Chiron schedules nothing: plans run only when the learner comes back.",
 ].join("\n");
