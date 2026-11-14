@@ -187,6 +187,23 @@ describe("bin/chiron runtime choice", () => {
     expect(r.ghs).toEqual([]);
   });
 
+  it("a Bash-tool run, which gets no CLAUDE_PLUGIN_DATA, reuses the host's data folder for an installed plugin", () => {
+    const plugins = tmp("plugins"), home = tmp("home"), rel = release();
+    const root = path.join(plugins, "cache", "m.x", "chiron", VERSION);
+    fs.mkdirSync(path.dirname(root), { recursive: true });
+    fs.renameSync(plugin(), root);
+    const hostData = path.join(plugins, "data", "chiron-m-x");
+    fs.mkdirSync(hostData, { recursive: true });
+    const r = launch(root, ["--version"], { data: home, rel, env: { CLAUDE_PLUGIN_DATA: "" } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(fs.readdirSync(path.join(hostData, "bin"))).toEqual([VERSION]);
+    expect(fs.existsSync(path.join(home, ".cache", "chiron"))).toBe(false);
+
+    fs.rmSync(hostData, { recursive: true });
+    launch(root, ["--version"], { data: home, rel, env: { CLAUDE_PLUGIN_DATA: "" } });
+    expect(fs.readdirSync(path.join(home, ".cache", "chiron", "bin"))).toEqual([VERSION]);
+  });
+
   it("replaces a cached binary that changed after it was verified", () => {
     const root = plugin(), data = tmp("data"), rel = release();
     launch(root, ["--version"], { data, rel });

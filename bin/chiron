@@ -8,7 +8,8 @@
 # A source checkout (src/cli.ts next to bin/) runs only Node, against the last `pnpm build`. CHIRON_RUNTIME=binary
 # or CHIRON_RUNTIME=node picks one runtime; CHIRON_RELEASE_URL replaces the download location (tests, mirrors).
 # A private repository's release is out of reach of a plain HTTPS request; the GitHub CLI (gh), when logged in, gets it.
-# <data> is the host's plugin data folder (CLAUDE_PLUGIN_DATA, PLUGIN_DATA), else ~/.cache/chiron.
+# <data> is the host's plugin data folder (CLAUDE_PLUGIN_DATA, PLUGIN_DATA, or found from the install path), else
+# ~/.cache/chiron.
 # When no runtime starts, the reasons are exactly one line on stderr and exit 1. Under `chiron hook` that line is
 # also a {"systemMessage": ...} line on stdout and exit 0, so the host shows it instead of dropping it.
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
@@ -56,7 +57,15 @@ repo=miguelcsx/chiron
 # set, else the public release URL and then the GitHub CLI.
 sources() { if [ -n "${CHIRON_RELEASE_URL:-}" ]; then echo url; else echo url gh; fi; }
 release_url() { echo "${CHIRON_RELEASE_URL:-https://github.com/$repo/releases/download/v$1}"; }
-data_dir() { echo "${CLAUDE_PLUGIN_DATA:-${PLUGIN_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/chiron}}"; }
+data_dir() { echo "${CLAUDE_PLUGIN_DATA:-${PLUGIN_DATA:-$(host_data)}}"; }
+# host_data: the Bash tool runs bin/ without CLAUDE_PLUGIN_DATA, so a plugin installed at
+# <plugins>/cache/<marketplace>/<plugin>/<version>/ uses <plugins>/data/<plugin>@<marketplace>/ (each character other
+# than a letter, digit, _ or - written as -) once the host has created it, and ~/.cache/chiron otherwise.
+host_data() {
+  v=${root%/*} m=${v%/*} c=${m%/*}
+  d=${c%/*}/data/$(printf '%s@%s' "${v##*/}" "${m##*/}" | sed 's/[^A-Za-z0-9_-]/-/g')
+  if [ "${c##*/}" = cache ] && [ -d "$d" ]; then echo "$d"; else echo "${XDG_CACHE_HOME:-$HOME/.cache}/chiron"; fi
+}
 # want prints the sha256 that SHA256SUMS file $1 lists for asset $2 (`<sum>  <name>`, or `<sum> *<name>`).
 want() { awk -v f="$2" '$2 == f || $2 == "*" f { print $1; exit }' "$1" 2>/dev/null; }
 # fetch_reason status: what a failed fetch means, by its exit status.
