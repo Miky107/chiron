@@ -21,6 +21,14 @@ describe("packaging", () => {
     expect(answer).toMatchObject({ capabilities: { tools: { listChanged: true } }, serverInfo: { name: "chiron", version: rd("package.json").version } });
     expect(answer.instructions).toMatch(/^Chiron keeps study records/);
   });
+  it("the build writes the stdio server's tools/list answer, one line, for the same first start", () => {
+    const text = fs.readFileSync("server/tools.json", "utf8");
+    expect(text.trimEnd().split("\n")).toHaveLength(1);
+    const { tools, nextCursor } = JSON.parse(text);
+    expect(nextCursor).toBeUndefined();
+    expect(tools.map((t: { name: string }) => t.name)).toContain("chiron_self_report");
+    expect(tools.every((t: { inputSchema?: { type?: string } }) => t.inputSchema?.type === "object")).toBe(true);
+  });
   it("manifests validate against the vendored Agent Plugins schemas", () => {
     const ajv = new Ajv({ strict: false });
     const plugin = ajv.compile(rd("schemas/agent-plugins/plugin.schema.json"));

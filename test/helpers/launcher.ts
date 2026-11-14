@@ -52,7 +52,9 @@ export function release(binary = FAKE_BINARY, sums?: (s: Record<string, string>)
 
 /** What the build writes to server/initialize.txt: the protocol versions (newest first), then the rest of the answer. */
 export const INITIALIZE = '2025-11-25 2025-06-18 2024-11-05\n"capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"chiron","version":"9.8.7"}\n';
-export function plugin({ source = false, initialize = true } = {}) {
+/** What the build writes to server/tools.json: the stdio server's tools/list result. */
+export const TOOLS_LIST = '{"tools":[{"name":"chiron_static","inputSchema":{"type":"object"}}]}\n';
+export function plugin({ source = false, initialize = true, tools = true } = {}) {
   const root = tmp("root");
   fs.mkdirSync(path.join(root, "bin"));
   fs.copyFileSync("bin/chiron", path.join(root, "bin", "chiron"));
@@ -62,6 +64,7 @@ export function plugin({ source = false, initialize = true } = {}) {
     fs.writeFileSync(path.join(root, dir, dir === "cli" ? "chiron.js" : "main.js"), `console.log(${JSON.stringify(label)}, process.argv.slice(2).join(" "));\n`);
   }
   if (initialize) fs.writeFileSync(path.join(root, "server", "initialize.txt"), INITIALIZE);
+  if (tools) fs.writeFileSync(path.join(root, "server", "tools.json"), TOOLS_LIST);
   if (source) fs.mkdirSync(path.join(root, "src")), fs.writeFileSync(path.join(root, "src", "cli.ts"), "");
   return root;
 }

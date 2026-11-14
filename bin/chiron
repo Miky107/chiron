@@ -151,8 +151,11 @@ prune() {
 # The MCP client waits for its initialize answer, so `chiron mcp` never makes it wait for a download (tens of MB):
 #   - Node 22+ present: Node serves this session now; the binary downloads in the background for the next start.
 #   - no Node: the launcher answers initialize itself from server/initialize.txt (written by the build from the real
-#     server's answer: the protocol versions, newest first, then the rest of the result), downloads, and hands the
-#     client's stream to the binary from the initialize request on, dropping the binary's own answer to it.
+#     server's answer: the protocol versions, newest first, then the rest of the result) and starts the download.
+#     While it runs, `chiron mcp` (every tool) also answers tools/list from server/tools.json (the real server's
+#     tools/list result) and ping, and keeps notifications; the first other request waits for the download. Then the
+#     client's stream goes to the binary from the initialize request on: initialize, the kept notifications, that
+#     request and the rest, dropping the binary's own answer to initialize.
 # json_field name line: the value of a top-level string or number field, as written (strings keep their quotes).
 json_field() { printf '%s\n' "$2" | sed -nE 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*("[^"]*"|-?[0-9]+).*/\1/p' | head -n 1; }
 # negotiate asked supported...: the client's protocol version when supported, else the newest one.
@@ -203,10 +206,38 @@ mcp_first_start() {
   fi
   IFS= read -r line || [ -n "$line" ] || return 0
   answer_initialize "$line" || { first=$line; return 0; }
-  download "$bdir" "$basset" "$bver" || fail "$why"
+  init_id=$id kept=''
+  if [ "$#" = 1 ] && [ -f "$root/server/tools.json" ]; then
+    # The subshell's one-line reason reaches stderr itself: its `why` dies with it.
+    ( download "$bdir" "$basset" "$bver" || { echo "chiron: $why" >&2; exit 1; } ) </dev/null >/dev/null &
+    dl=$!
+    serve_static
+    wait "$dl" || exit 1
+    [ -n "$kept" ] || exit 0 # the client closed the session before asking for anything else
+  else
+    download "$bdir" "$basset" "$bver" || fail "$why"
+  fi
   export CHIRON_PLUGIN_ROOT=$root
-  { printf '%s\n' "$line"; exec cat; } | "$bdir/chiron" "$@" | drop_reply "$id"
+  { printf '%s\n%s' "$line" "$kept"; exec cat; } | "$bdir/chiron" "$@" | drop_reply "$init_id"
   exit
+}
+# serve_static: answer what the shipped files can (tools/list, ping) and keep notifications in `kept`, until the first
+# other request, which is kept too, or the end of input (`kept` then holds no request, and is emptied).
+serve_static() {
+  while IFS= read -r req || [ -n "$req" ]; do
+    m=$(json_field method "$req") rid=$(json_field id "$req")
+    case $req in *'"tools/call"'*) m='' ;; esac # a tool's arguments may hold any text, "method" included
+    [ -n "$rid" ] || case $m in '"tools/list"' | '"ping"') m='' ;; esac
+    case $m in
+      '"tools/list"') printf '{"result":%s,"jsonrpc":"2.0","id":%s}\n' "$(cat "$root/server/tools.json")" "$rid" ;;
+      '"ping"') printf '{"result":{},"jsonrpc":"2.0","id":%s}\n' "$rid" ;;
+      '"notifications/'*) kept="$kept$req
+" ;;
+      *) kept="$kept$req
+"; return 0 ;;
+    esac
+  done
+  kept=''
 }
 
 # ---- runtimes -------------------------------------------------------------------------------------------------

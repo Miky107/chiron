@@ -75,7 +75,7 @@ To set it up for everyone working in a project, commit this to the project's `.c
 }
 ```
 
-The plugin needs no runtime of its own: on first start `bin/chiron` downloads the standalone executable for the machine (macOS or glibc Linux, arm64 or x64) from the GitHub release of its version into the plugin data folder, checks it against the release's `SHA256SUMS`, and reuses it afterwards. Without network, or on another platform, it runs the bundled JavaScript with Node.js 22 or newer instead.
+The plugin needs no runtime of its own: on first start `bin/chiron` downloads the standalone executable for the machine (macOS or glibc Linux, arm64 or x64) from the GitHub release of its version into the plugin data folder, checks it against the release's `SHA256SUMS`, and reuses it afterwards. While that first download runs, the MCP server answers `initialize` and `tools/list` from files shipped in the plugin, so the host lists Chiron's tools at once; the first tool call waits for the download. Without network, or on another platform, it runs the bundled JavaScript with Node.js 22 or newer instead.
 
 ### Codex
 
