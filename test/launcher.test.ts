@@ -28,6 +28,13 @@ name=\${1#${BASE}/}
 [ -f "$FAKE_RELEASE/$name" ] || exit 22
 cp "$FAKE_RELEASE/$name" "$out"
 `;
+/** gh serves the same fake release (as for a logged-in user of a private repository) unless FAKE_GH_FAIL is set. */
+const FAKE_GH = `#!/bin/sh
+echo "$*" >>"$FAKE_GH_LOG"
+[ -z "$FAKE_GH_FAIL" ] || exit 1
+while [ $# -gt 0 ]; do case $1 in -D) dir=$2; shift ;; -p) files="$files $2"; shift ;; esac; shift; done
+for f in $files; do cp "$FAKE_RELEASE/$f" "$dir/$f" || exit 1; done
+`;
 /** System tools the launcher may call; everything else (node in particular) is absent unless added. */
 const TOOLS = ["uname", "sed", "head", "awk", "mkdir", "mktemp", "rm", "mv", "chmod", "gzip", "find", "shasum", "sha256sum", "cp", "ls", "perl"];
 
@@ -62,19 +69,21 @@ function toolsDir(withNode: boolean) {
   }
   if (withNode) fs.symlinkSync(process.execPath, path.join(dir, "node"));
   fs.writeFileSync(path.join(dir, "curl"), FAKE_CURL, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "gh"), FAKE_GH, { mode: 0o755 });
   return dir;
 }
 
-interface Run { status: number | null; stdout: string; stderr: string; curls: string[] }
+interface Run { status: number | null; stdout: string; stderr: string; curls: string[]; ghs: string[] }
 function launch(root: string, args: string[], o: { data: string; rel?: string; node?: boolean; offline?: boolean; env?: Record<string, string> }): Run {
-  const log = path.join(o.data, "curl.log");
+  const log = path.join(o.data, "curl.log"), ghLog = path.join(o.data, "gh.log");
+  const read = (f: string) => (fs.existsSync(f) ? lines(fs.readFileSync(f, "utf8")) : []);
   const env = {
     PATH: toolsDir(o.node ?? false), HOME: o.data, CLAUDE_PLUGIN_DATA: o.data, CHIRON_RELEASE_URL: BASE,
-    FAKE_LOG: log, FAKE_RELEASE: o.rel ?? "", FAKE_OFFLINE: o.offline ? "1" : "", ...o.env,
+    FAKE_LOG: log, FAKE_GH_LOG: ghLog, FAKE_RELEASE: o.rel ?? "", FAKE_OFFLINE: o.offline ? "1" : "", ...o.env,
   };
-  fs.rmSync(log, { force: true });
+  fs.rmSync(log, { force: true }), fs.rmSync(ghLog, { force: true });
   const r = spawnSync(SH, [path.join(root, "bin", "chiron"), ...args], { env, encoding: "utf8" });
-  return { status: r.status, stdout: r.stdout, stderr: r.stderr, curls: fs.existsSync(log) ? lines(fs.readFileSync(log, "utf8")) : [] };
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, curls: read(log), ghs: read(ghLog) };
 }
 
 const cached = (data: string) => path.join(data, "bin", VERSION);
@@ -154,6 +163,28 @@ describe("bin/chiron runtime choice", () => {
       `chiron: cannot download ${BASE}/${ASSET}.gz: the release has no such file (not published yet, or the repository is private); Node.js 22 or newer is required and node is not on PATH (install it from nodejs.org)`,
     ]);
     expect(fs.readdirSync(cached(data))).toEqual([]);
+  });
+
+  it("gets a private repository's release through a logged-in gh when the public URL has nothing", () => {
+    const root = plugin(), data = tmp("data"), rel = release();
+    const r = launch(root, ["mcp"], { data, rel, env: { CHIRON_RELEASE_URL: "" } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim()).toBe(`binary root=${root} args=mcp`);
+    expect(r.curls).toEqual([expect.stringContaining(`https://github.com/miguelcsx/chiron/releases/download/v${VERSION}/SHA256SUMS`)]);
+    expect(r.ghs).toEqual([`release download v${VERSION} -R miguelcsx/chiron -D ${r.ghs[0]?.split(" ")[6]} --clobber -p SHA256SUMS -p ${ASSET}.gz`]);
+    expect(r.ghs[0]?.split(" ")[6]).toMatch(new RegExp(`^${cached(data)}/\\.download\\.`));
+    expect(fs.readdirSync(cached(data)).sort()).toEqual([".verified", "SHA256SUMS", "chiron"]);
+
+    const failed = launch(root, ["--version"], { data: tmp("data"), rel, env: { CHIRON_RELEASE_URL: "", FAKE_GH_FAIL: "1" } });
+    expect(failed.status).toBe(1);
+    expect(lines(failed.stderr)).toHaveLength(1);
+    expect(failed.stderr).toMatch(/no such file .*; gh release download v9\.8\.7 -R miguelcsx\/chiron failed too \(run gh auth login\); Node\.js 22/);
+  });
+
+  it("never asks gh for a mirror's files", () => {
+    const r = launch(plugin(), ["--version"], { data: tmp("data"), offline: true });
+    expect(r.curls).toHaveLength(1);
+    expect(r.ghs).toEqual([]);
   });
 
   it("replaces a cached binary that changed after it was verified", () => {
