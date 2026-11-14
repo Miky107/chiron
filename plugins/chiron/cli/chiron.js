@@ -5740,7 +5740,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.2.1" : "0.0.0-dev";
+    VERSION = true ? "0.2.2" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
@@ -38310,6 +38310,7 @@ async function doctor(rt, opts) {
 init_errors2();
 init_project();
 init_resume();
+import { spawn } from "node:child_process";
 var BUDGET_MS = 1500;
 async function sessionStartLines(rt) {
   const local = rt.env["CHIRON_PROJECT_ROOT"] ? void 0 : await findProjectUp(rt.cwd);
@@ -38326,24 +38327,41 @@ async function sessionStartLines(rt) {
   if (open5) lines.push(`A session opened ${open5.started_at.slice(0, 10)} was left open; resume with chiron_resume.`);
   return lines.slice(0, 2);
 }
-async function sessionStart(rt, budgetMs = BUDGET_MS) {
-  let timer;
-  const timeout = new Promise((res) => {
-    timer = setTimeout(() => res({ lines: [], warning: `chiron: the session-start summary took longer than ${budgetMs} ms and was skipped (run chiron doctor)` }), budgetMs);
-  });
-  const work = sessionStartLines(rt).then(
-    (lines) => ({ lines }),
-    (e) => {
-      if (e instanceof ChironError && e.code === "NO_PROJECT") return { lines: [] };
-      const what = e instanceof ChironError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e);
-      return { lines: [], warning: `chiron: the session-start summary failed (${what}); run chiron doctor` };
-    }
-  );
+async function sessionStart(rt) {
   try {
-    return await Promise.race([work, timeout]);
-  } finally {
-    clearTimeout(timer);
+    return { lines: await sessionStartLines(rt) };
+  } catch (e) {
+    if (e instanceof ChironError && e.code === "NO_PROJECT") return { lines: [] };
+    const what = e instanceof ChironError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e);
+    return { lines: [], warning: `chiron: the session-start summary failed (${what}); run chiron doctor` };
   }
+}
+function sessionStartWithin(args, budgetMs = BUDGET_MS) {
+  return new Promise((resolve5) => {
+    const fail2 = (why) => ({ lines: [], warning: `chiron: the session-start summary ${why} (run chiron doctor)` });
+    const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "ignore"] });
+    let out2 = "";
+    child.stdout.setEncoding("utf8").on("data", (c) => out2 += c);
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      child.stdout.destroy();
+      child.unref();
+      resolve5(fail2(`took longer than ${budgetMs} ms and was skipped`));
+    }, budgetMs);
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      resolve5(fail2(`could not start (${e.message})`));
+    });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      try {
+        const r = JSON.parse(out2);
+        if (Array.isArray(r.lines)) return resolve5(r);
+      } catch {
+      }
+      resolve5(fail2(`stopped without a result (${signal ?? `exit code ${code}`})`));
+    });
+  });
 }
 
 // src/setup.ts
@@ -38599,13 +38617,12 @@ async function main(argv) {
   out(res, res.ok ? 0 : 1);
 }
 async function hook(args) {
-  if (args[0] !== "session-start") process.exit(0);
-  let r;
-  try {
-    r = await sessionStart(defaultRuntime("hook"));
-  } catch (e) {
-    r = { lines: [], warning: `chiron: the session-start hook failed (${e instanceof Error ? e.message : String(e)}); run chiron doctor` };
+  if (args[0] === "session-start-summary") {
+    process.stdout.write(JSON.stringify(await sessionStart(defaultRuntime("hook"))) + "\n");
+    process.exit(0);
   }
+  if (args[0] !== "session-start") process.exit(0);
+  const r = await sessionStartWithin([process.argv[1], "hook", "session-start-summary"]);
   const json2 = {
     ...r.warning ? { systemMessage: r.warning } : {},
     ...r.lines.length ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: r.lines.join("\n") } } : {}
