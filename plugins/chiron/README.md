@@ -75,7 +75,9 @@ To set it up for everyone working in a project, commit this to the project's `.c
 }
 ```
 
-The plugin needs no runtime of its own: on first start `bin/chiron` downloads the standalone executable for the machine (macOS or glibc Linux, arm64 or x64) from the GitHub release of its version into the plugin data folder, checks it against the release's `SHA256SUMS`, and reuses it afterwards. Without network, or on another platform, it runs the bundled JavaScript with Node.js 22 or newer instead.
+`"ref": "marketplace"` follows the latest release. To pin one, use its tag instead: every release from 0.3.1 on publishes `marketplace-v<version>` (for example `"ref": "marketplace-v0.3.2"`), which names that release's commit on the `marketplace` branch and is never moved; upgrading is changing that one string.
+
+The plugin needs no runtime of its own: on first start `bin/chiron` downloads the standalone executable for the machine (macOS or glibc Linux, arm64 or x64) from the GitHub release of its version into the plugin data folder, checks it against the release's `SHA256SUMS`, and reuses it afterwards. While that first download runs, the MCP server answers `initialize` and `tools/list` from files shipped in the plugin, so the host lists Chiron's tools at once; the first tool call waits for the download. Without network, or on another platform, it runs the bundled JavaScript with Node.js 22 or newer instead.
 
 ### Codex
 
@@ -181,7 +183,7 @@ pnpm check      # size limit, typecheck, tests, release assembly, smoke
 pnpm release    # assembles build/marketplace
 ```
 
-Source landmarks: `src/domain/` (rules), `src/storage/` (YAML store), `src/tools/registry.ts` (tool list shared by MCP and CLI), `src/cli.ts`, `scripts/release.mjs`. See [CONTRIBUTING.md](CONTRIBUTING.md). Tagging `v<version>` publishes the `marketplace` branch.
+Source landmarks: `src/domain/` (rules), `src/storage/` (YAML store), `src/tools/registry.ts` (tool list shared by MCP and CLI), `src/cli.ts`, `scripts/release.mjs`. See [CONTRIBUTING.md](CONTRIBUTING.md). Tagging `v<version>` publishes the `marketplace` branch and tags its commit `marketplace-v<version>`.
 
 ## Limitations
 

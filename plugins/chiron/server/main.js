@@ -17643,7 +17643,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.3.1" : "0.0.0-dev";
+    VERSION = true ? "0.3.2" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
@@ -30572,7 +30572,12 @@ var init_tools_project = __esm({
 function followUps(s) {
   return FOLLOW_UPS2.filter((f) => f.when(s)).slice(0, SELF_REPORT_FOLLOW_UPS).map((f) => f.make(s));
 }
-var SELF_REPORT_FOLLOW_UPS, FOLLOW_UPS2, LOW, SELF_REPORT_TOOLS;
+function repeatOf(report, now2, attempts, activities) {
+  const reports = new Set(activities.filter((a) => a.title.startsWith(TITLE)).map((a) => a.id));
+  const since = now2.getTime() - SELF_REPORT_REPEAT_MINUTES * 6e4;
+  return attempts.filter((t) => reports.has(t.activity_id) && sameText(t.summary, report) && Date.parse(t.submitted_at) >= since && Date.parse(t.submitted_at) <= now2.getTime()).sort((x, y) => Date.parse(y.submitted_at) - Date.parse(x.submitted_at))[0];
+}
+var SELF_REPORT_FOLLOW_UPS, FOLLOW_UPS2, SELF_REPORT_REPEAT_MINUTES, TITLE, sameText, LOW, SELF_REPORT_TOOLS;
 var init_tools_self_report = __esm({
   "src/tools/tools-self-report.ts"() {
     "use strict";
@@ -30580,6 +30585,7 @@ var init_tools_self_report = __esm({
     init_clock();
     init_schema();
     init_store();
+    init_load();
     init_study();
     init_no_study();
     init_common();
@@ -30598,13 +30604,16 @@ var init_tools_self_report = __esm({
         make: () => ({ ask: "Which skill in this study was it for?", record: "chiron_competency_upsert if it is new; later work names it" })
       }
     ];
+    SELF_REPORT_REPEAT_MINUTES = 30;
+    TITLE = "Self-report: ";
+    sameText = (a, b) => a.trim().replace(/\s+/g, " ") === b.trim().replace(/\s+/g, " ");
     LOW = "self-reported after the fact: nothing was observed, so assistance is unknown and it supports no level until a follow-up or later work checks it";
     SELF_REPORT_TOOLS = [
       tool({
         name: "chiron_self_report",
         title: "Record what the learner says they studied",
         annotations: append,
-        description: "Use when the learner tells you what they studied or did on their own (e.g. 'I read chapter 3 and did the exercises'), with or without a plan or open activity. Records their account as low-confidence evidence (its own activity and a user-reported attempt with unknown assistance) and returns at most two follow_ups: ask them one at a time, accept a 'no', and record answers as the follow_up says. Pass the learner's words, not your summary of what they probably learned. With no study set up it answers status no_study and saves nothing.",
+        description: `Use when the learner tells you what they studied or did on their own (e.g. 'I read chapter 3 and did the exercises'), with or without a plan or open activity. Records their account as low-confidence evidence (its own activity and a user-reported attempt with unknown assistance) and returns at most two follow_ups: ask them one at a time, accept a 'no', and record answers as the follow_up says. Pass the learner's words, not your summary of what they probably learned. The same words again within ${SELF_REPORT_REPEAT_MINUTES} minutes return the first record (duplicate: true), never a copy. With no study set up it answers status no_study and saves nothing.`,
         shape: withSel({
           report: external_exports.string().min(1).max(4e3).describe("What the learner said they did or learned, in their words."),
           topic: external_exports.string().min(1).max(200).describe("What it was about, in a few words."),
@@ -30617,8 +30626,12 @@ var init_tools_self_report = __esm({
         run: orNoStudy(async (rt, a, o) => {
           const c = await ctx(rt, a, o);
           const at2 = rt.clock.now();
+          const asks = followUps({ topic: a.topic, confidence: a.self_confidence !== void 0, competencies: a.competencies.length > 0 });
+          const seen = await loadState(c, ["activity", "attempt"]);
+          const first = repeatOf(a.report, at2, seen.attempts, seen.activitys);
+          if (first) return { recorded: true, duplicate: true, activity_id: first.activity_id, attempt_id: first.id, confidence: "low", why: LOW, follow_ups: asks };
           const act = await createActivity(c, {
-            title: `Self-report: ${a.topic}`,
+            title: `${TITLE}${a.topic}`,
             kind: a.kind,
             role: "practice",
             scaffold: "full_problem",
@@ -30649,7 +30662,7 @@ var init_tools_self_report = __esm({
             attempt_id: att.attempt_id,
             confidence: "low",
             why: LOW,
-            follow_ups: followUps({ topic: a.topic, confidence: a.self_confidence !== void 0, competencies: a.competencies.length > 0 }),
+            follow_ups: asks,
             ...warnings.length ? { warnings } : {}
           };
         }, { saved: false, report_not_saved: "No study exists, so the report was not saved; offer to create one, then record it." })
