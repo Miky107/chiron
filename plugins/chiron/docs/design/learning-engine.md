@@ -899,7 +899,7 @@ If none of these resolves, the error is `NO_PROJECT`. Its hint names the options
 - **`chiron_project_init` is idempotent:**
   - On a directory that already has a matching `.chiron/project.yaml`, it returns `{created: false, project_id, root}`.
   - If the name or objective differs, it returns `{created: false, differs: [...]}` and changes nothing.
-  - An optional `timezone` (IANA) is stored as `settings.timezone` on a new project; the result always names the zone in use (`UTC` when unset).
+  - An optional `timezone` (IANA) is stored as `settings.timezone` on a new project. Without one, init records the detected zone (a valid `TZ`, else the host's, else `UTC`) and returns `timezone_source: detected` with a one-line note for the learner; setup never waits on the question. `chiron_project_settings` changes the zone, `day_starts_at` or `runner_prefix` later.
   - `PROJECT_EXISTS` is removed.
 - **Choosing a folder.** The setup skill uses an env or registry default when one exists. Otherwise the agent proposes `<cwd>/study` or a folder the learner names, and confirms in one line. It never asks open-ended questions about paths.
 - **`chiron_project_register`** gains `default: boolean`.

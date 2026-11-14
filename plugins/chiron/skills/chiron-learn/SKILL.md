@@ -24,7 +24,7 @@ Run the same tools, with the same rules, through the plugin's CLI: `node <plugin
 
 # Learn a new concept
 
-0. **First time only, set up the project with the learner.** Ask which existing folder should hold it, what to call it and their timezone; never default to the current directory or the host clock. Run `chiron_project_init`, then read `chiron_project_status` back before saying it is ready.
+0. **First time only, set up the project with the learner.** Ask which existing folder should hold it and what to call it; never default to the current directory. Run `chiron_project_init` (pass `timezone` only if the learner named one; otherwise it records this computer's zone and you say which in one line), then read `chiron_project_status` back before saying it is ready.
 1. **Name the competency.** If it is not registered, add it with `chiron_competency_upsert`. Say which prerequisites you infer and confirm them with the learner before recording them ("I'd treat X as a prerequisite; do you already know it?"). If `chiron_progress` shows `blocked_by`, offer the prerequisite first.
 2. **Prequestions before teaching.** Create a `diagnostic` activity and ask two or three short questions *before* explaining, even if the learner expects to fail. Record the answers with `chiron_attempt_record` (assistance `none` if no hints). Guessing first, then learning, improves later recall, and shows where to start.
 3. **Productive failure, only for a new concept the learner already has some footing in:** pose one problem they can attack several ways, let them try, then teach the canonical method by comparing it with their attempts. For a complete novice, go straight to a worked example.

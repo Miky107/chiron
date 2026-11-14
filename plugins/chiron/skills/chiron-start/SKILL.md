@@ -26,13 +26,14 @@ Run the same tools, with the same rules, through the plugin's CLI: `node <plugin
 
 This is the router: it opens the session and hands each intent to its owner skill.
 
-1. Find the project: `project_root`, a registered alias, or discovery from the current folder. Stay inside that project; never search sibling folders for other `.chiron/` data. If none resolves, hand off to `chiron-plan` (first-time setup).
-2. Call `chiron_resume`. Report briefly: time since the last study, reviews due and their estimated minutes, the open activity, interrupted sessions, unresolved misconceptions and the files the learner can open. If a file's currency is `changed`, say that the earlier assessment refers to an older version.
+1. Call `chiron_resume` first, with `project_root` or a registered alias when you know one, and without either otherwise; never decide from the folder listing that there is nothing to study. Stay inside the project it resolves; never search sibling folders for other `.chiron/` data.
+2. If it answers `status: "no_study"`, say in one line that no study is set up yet and offer to create one (follow its `offer`; hand off to `chiron-plan` when the learner accepts). Otherwise report briefly: time since the last study, reviews due and their estimated minutes, the open activity, interrupted sessions, unresolved misconceptions and the files the learner can open. If a file's currency is `changed`, say that the earlier assessment refers to an older version.
 3. Call `chiron_session_start` (with the goal if there is one) and offer the plan it returns: the opening retrieval, due reviews, open work, then new material only if the plan allows it. Every entry has a reason; say it, and accept a "no".
 4. For "how am I doing", call `chiron_progress` (or `view: "timeline"` for the week by week view; when it answers `detail: "summary"`, call it again with `competency` for the one that matters) and report in plain words: the level reached and whether it is `provisional` or `corroborated`; whether independence and retention are confirmed; `blocked_by`; any calibration pattern. If a row has `evidence_changed`, say the assessment refers to an older version of those files. Answer "what is due" from a tool call (`chiron_plan` today or `chiron_resume`), never from memory; every level, count and "saved" you report must come from a tool result of this session. Say "mastered" only when `mastery_claim_supported` is true. Never invent scores or percentages and never report streaks.
 5. Report any `problems` (corrupt or unsupported records); do not paper over them. When `problems_total` is present, only the first 20 are listed: say how many there are in all.
-6. Hand off: due reviews → `chiron-review`; new concept → `chiron-learn`; exercises, labs, proofs → `chiron-practice`; submitted work → `chiron-assess`; goals and plans → `chiron-plan`.
-7. Before stopping, run the closing retrieval and call `chiron_session_end`.
+6. When the learner says what they studied on their own ("I did chapter 3 yesterday"), call `chiron_self_report` with their words, even with no plan or open activity; it is low-confidence evidence. Ask at most its `follow_ups`, one at a time, and accept a "no".
+7. Hand off: due reviews → `chiron-review`; new concept → `chiron-learn`; exercises, labs, proofs → `chiron-practice`; submitted work → `chiron-assess`; goals and plans → `chiron-plan`.
+8. Before stopping, run the closing retrieval and call `chiron_session_end`.
 
 | Tool | CLI |
 | --- | --- |

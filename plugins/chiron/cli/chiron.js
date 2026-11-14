@@ -5740,7 +5740,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.2.4" : "0.0.0-dev";
+    VERSION = true ? "0.3.0" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
@@ -13465,6 +13465,34 @@ var init_clock = __esm({
   }
 });
 
+// src/core/timezone.ts
+function isZone(zone) {
+  if (!zone) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function detectTimezone(env, host = hostZone) {
+  const found = [env["TZ"]?.replace(/^:/, ""), host()].find(isZone);
+  return found ? { timezone: found, source: "detected" } : { timezone: "UTC", source: "default" };
+}
+var hostZone;
+var init_timezone = __esm({
+  "src/core/timezone.ts"() {
+    "use strict";
+    hostZone = () => {
+      try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone;
+      } catch {
+        return void 0;
+      }
+    };
+  }
+});
+
 // src/domain/schema-core.ts
 var isoTimestamp, isoDate, recordId, slug, sha256Hex, commit40, tag, ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, LEVELS, OUTCOMES, NOVELTY, SCAFFOLDS, TRANSFER_DISTANCE, CONFIDENCE, CONFIDENCE_WORDS, CONFIDENCE_HELP, confidenceInput, IMPORTANCE, WEEKDAYS, sourceRef, externalRef, artifactRef, runnerPrefix, settingsSchema, projectSchema, competencySchema, competenciesFileSchema, registrySchema;
 var init_schema_core = __esm({
@@ -14053,6 +14081,7 @@ __export(project_exports, {
   SUBDIRS: () => SUBDIRS,
   assertServed: () => assertServed,
   configDirOf: () => configDirOf,
+  defaultSettings: () => defaultSettings,
   findProjectUp: () => findProjectUp,
   initProject: () => initProject,
   loadProject: () => loadProject,
@@ -14060,7 +14089,8 @@ __export(project_exports, {
   readRegistry: () => readRegistry,
   registerProject: () => registerProject,
   resolveProject: () => resolveProject,
-  unregisterProject: () => unregisterProject
+  unregisterProject: () => unregisterProject,
+  updateSettings: () => updateSettings
 });
 import * as fsp4 from "node:fs/promises";
 import * as os from "node:os";
@@ -14179,14 +14209,13 @@ schema: ${SCHEMAS.competencies}
 competencies: {}
 `);
 }
+function initZone(rt, given) {
+  if (given === void 0) return detectTimezone(rt.env);
+  if (!isZone(given)) throw new ChironError("INVALID_INPUT", `unknown timezone: ${given}`, "Pass an IANA zone such as Europe/Madrid or America/Bogota.");
+  return { timezone: given, source: "given" };
+}
 async function initProject(rt, input) {
-  if (input.timezone !== void 0) {
-    try {
-      new Intl.DateTimeFormat("en", { timeZone: input.timezone });
-    } catch {
-      throw new ChironError("INVALID_INPUT", `unknown timezone: ${input.timezone}`, "Pass an IANA zone such as Europe/Madrid or America/Bogota.");
-    }
-  }
+  const zone = initZone(rt, input.timezone);
   const target = path4.resolve(rt.cwd, input.project_root);
   if (!await isDir(target)) throw new ChironError("PROJECT_NOT_FOUND", `init target is not an existing directory: ${target}`, "Chiron does not create the working folder; create it first.");
   const root = await fsp4.realpath(target);
@@ -14213,10 +14242,10 @@ async function initProject(rt, input) {
     name: input.name,
     objective: input.objective,
     created_at: iso(rt.clock.now()),
-    ...input.timezone ? { settings: { timezone: input.timezone, day_starts_at: "04:00", snapshot_max_file_mb: 20, snapshot_max_total_mb: 200, stale_activity_days: 14 } } : {}
+    settings: defaultSettings(zone.timezone)
   };
   await createTextExclusive(marker, stringifyYaml(meta));
-  return { project: { root, meta }, created: true };
+  return { project: { root, meta }, created: true, timezone_source: zone.source };
 }
 async function writeRegistry(rt, reg) {
   const dir = configDirOf(rt);
@@ -14249,12 +14278,28 @@ async function unregisterProject(rt, project) {
     return { removed: true };
   });
 }
-var SUBDIRS, GITATTRIBUTES, registryPath, NOT_SERVED_REMOTELY;
+async function updateSettings(rt, project, patch) {
+  if (patch.timezone !== void 0 && !isZone(patch.timezone)) throw new ChironError("INVALID_INPUT", `unknown timezone: ${patch.timezone}`, "Pass an IANA zone such as Europe/Madrid or America/Bogota.");
+  const marker = path4.join(project.root, CHIRON_DIR, "project.yaml");
+  return withLock(marker + ".lock", async () => {
+    const { meta } = await loadProject(project.root);
+    const before = meta.settings ?? defaultSettings("UTC");
+    const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== void 0));
+    const settings = { ...before, ...given };
+    const changed = Object.keys(given).filter((k) => before[k] !== settings[k]);
+    if (!changed.length && meta.settings) return { settings: meta.settings, changed };
+    const next2 = validateRecord(projectSchema, { ...meta, settings }, marker, SCHEMAS.project);
+    await atomicWriteText(marker, stringifyYaml(next2));
+    return { settings: (await loadProject(project.root)).meta.settings, changed };
+  });
+}
+var SUBDIRS, GITATTRIBUTES, registryPath, NOT_SERVED_REMOTELY, defaultSettings;
 var init_project = __esm({
   "src/storage/project.ts"() {
     "use strict";
     init_clock();
     init_errors2();
+    init_timezone();
     init_version();
     init_schema();
     init_fsafe();
@@ -14280,6 +14325,7 @@ var init_project = __esm({
     GITATTRIBUTES = "*.jsonl merge=union\n";
     registryPath = (rt) => path4.join(configDirOf(rt), "projects.yaml");
     NOT_SERVED_REMOTELY = ["chiron_project_init"];
+    defaultSettings = (timezone) => ({ timezone, day_starts_at: "04:00", snapshot_max_file_mb: 20, snapshot_max_total_mb: 200, stale_activity_days: 14 });
   }
 });
 
@@ -31723,14 +31769,14 @@ function simulate(c, list, deferred, budget, b, n) {
   const windowCap = examWindowCap(budget);
   let gated = false;
   const dueAt = [...c.states.values()].filter((s) => s.due_at).map((s) => Date.parse(s.due_at));
-  const followUps = /* @__PURE__ */ new Map();
+  const followUps2 = /* @__PURE__ */ new Map();
   let part2 = [];
   const days = [];
   let carry = list.filter((e) => e.rule !== "new" && e.rule !== "prerequisite").length;
   for (let i = 0; i < n; i++) {
     const t = c.now.getTime() + i * DAY;
     const study = isStudy(t);
-    carry += (i === 0 ? 0 : dueAt.filter((x) => x > c.now.getTime() + (i - 1) * DAY && x <= t).length) + (followUps.get(i) ?? 0);
+    carry += (i === 0 ? 0 : dueAt.filter((x) => x > c.now.getTime() + (i - 1) * DAY && x <= t).length) + (followUps2.get(i) ?? 0);
     const day = { date: studyDay(t, c.d.settings), study_day: study, est_min: 0, reviews: 0, new: [], reason: "not one of the goal's study days: nothing planned" };
     const why = [];
     const done = [];
@@ -31773,7 +31819,7 @@ function simulate(c, list, deferred, budget, b, n) {
           introduced.add(next2.target);
           if (split) part2.push(next2.target);
           else done.push(next2.target);
-          for (const f of FOLLOW_UPS) followUps.set(i + f, (followUps.get(i + f) ?? 0) + 1);
+          for (const f of FOLLOW_UPS) followUps2.set(i + f, (followUps2.get(i + f) ?? 0) + 1);
         }
         if (day.new.length) why.push(`new: ${day.new.join(", ")} (next in prerequisite and importance order, ${NEW_MIN} min each, or ${PART1_MIN} for a part 1, fit in the ${budget} min budget)`);
         else if (queue.length) why.push(gated ? "no new material: the two days before the target date cannot retrieve another started unit" : `no new material: not even part 1 of the next unit (${PART1_MIN} min) fits after the reviews`);
@@ -34891,6 +34937,39 @@ var init_resume = __esm({
   }
 });
 
+// src/tools/no-study.ts
+function noStudy(reason, registered) {
+  const pick2 = registered.length ? " If one of the registered projects is the study, ask which and call this tool again with its alias as project." : "";
+  return {
+    status: "no_study",
+    reason,
+    message: "No study is set up yet, so nothing is due and there is no plan for today.",
+    offer: `Say so in one line and offer to create one: ask what they want to learn and which existing folder should hold it, then call chiron_project_init (the time zone is detected; never ask for it).${pick2}`,
+    next_call: { tool: "chiron_project_init", needs: ["project_root", "name", "objective"] },
+    ...registered.length ? { registered } : {}
+  };
+}
+function orNoStudy(run, extra = {}) {
+  return async (rt, a, o) => {
+    try {
+      return await run(rt, a, o);
+    } catch (e) {
+      if (!(e instanceof ChironError) || !NO_STUDY_CODES.has(e.code)) throw e;
+      const reg = await readRegistry(rt).catch(() => ({ projects: [] }));
+      return { ...noStudy(e.message, rt.servedRoots ? [] : reg.projects.map(({ alias, root }) => ({ alias, root }))), ...extra };
+    }
+  };
+}
+var NO_STUDY_CODES;
+var init_no_study = __esm({
+  "src/tools/no-study.ts"() {
+    "use strict";
+    init_errors2();
+    init_project();
+    NO_STUDY_CODES = /* @__PURE__ */ new Set(["NO_PROJECT", "PROJECT_NOT_FOUND"]);
+  }
+});
+
 // src/tools/tools-progress.ts
 var PROGRESS_TOOLS;
 var init_tools_progress = __esm({
@@ -34903,6 +34982,7 @@ var init_tools_progress = __esm({
     init_study();
     init_views();
     init_common();
+    init_no_study();
     PROGRESS_TOOLS = [
       tool({
         name: "chiron_plan",
@@ -34910,7 +34990,7 @@ var init_tools_progress = __esm({
         annotations: read,
         description: "The planner. horizon=next gives the one next step plus alternatives; today gives a budgeted session (opening retrieval, due reviews interleaved, drills, open work, new material only when the success band and backlog allow, closing retrieval); week forecasts seven days. Every entry carries the rule and reason that put it there; deferred work gives its cause in reason (budget, backlog, band, prerequisites, look-alikes) and what to do when it is taken up in step; each week day says why it holds what it holds.",
         shape: withSel({ horizon: external_exports.enum(["next", "today", "week"]).default("next"), goal_id: recordId.optional(), budget_min: external_exports.number().int().min(5).max(600).optional(), session_id: recordId.optional() }),
-        run: async (rt, a, o) => getPlan(await ctx(rt, a, o), a)
+        run: orNoStudy(async (rt, a, o) => getPlan(await ctx(rt, a, o), a))
       }),
       tool({
         name: "chiron_progress",
@@ -34924,9 +35004,9 @@ var init_tools_progress = __esm({
         name: "chiron_resume",
         title: "Resume where you left off",
         annotations: read,
-        description: "Use at the start of a conversation about studying: a neutral opening line, any open or interrupted session, days since last study and reviews due (est_review_min counts the due reviews at 2 min each; plan_today_min is the whole of today's plan, bookends and new material included, the same total chiron_plan horizon today gives), the planner's next step plus two alternatives, stale activities listed apart, open misconceptions per competency, goals with days left, evidence attached to the latest work (transcription excerpts; chiron_activity_get returns them in full), and files (flagged if changed since assessed).",
+        description: "Call first whenever the learner asks what to study today or next, or where they left off, even when no .chiron/ folder or study is in sight: with none it answers status no_study and what to offer (create one). Otherwise: a neutral opening line, any open or interrupted session, days since last study and reviews due (est_review_min counts the due reviews at 2 min each; plan_today_min is the whole of today's plan, bookends and new material included, the same total chiron_plan horizon today gives), the planner's next step plus two alternatives, stale activities listed apart, open misconceptions per competency, goals with days left, evidence attached to the latest work (transcription excerpts; chiron_activity_get returns them in full), and files (flagged if changed since assessed).",
         shape: withSel({}),
-        run: async (rt, a, o) => resume(await ctx(rt, a, o))
+        run: orNoStudy(async (rt, a, o) => resume(await ctx(rt, a, o)))
       }),
       tool({
         name: "chiron_export",
@@ -34960,6 +35040,11 @@ var init_tools_progress = __esm({
 });
 
 // src/tools/tools-project.ts
+function zoneReport(timezone, source) {
+  if (!timezone) return { timezone: "UTC", note: "this project counts study days in UTC; set the learner's zone with chiron_project_settings" };
+  if (source === "given" || source === void 0) return { timezone };
+  return { timezone, timezone_source: source, note: `study days follow ${timezone} (${source === "detected" ? "this computer's zone" : "no zone was found"}); tell the learner in one line, and change it with chiron_project_settings if it is wrong` };
+}
 var competencyFields, PROJECT_TOOLS;
 var init_tools_project = __esm({
   "src/tools/tools-project.ts"() {
@@ -34969,6 +35054,7 @@ var init_tools_project = __esm({
     init_schema();
     init_competencies();
     init_project();
+    init_records();
     init_store();
     init_study();
     init_common();
@@ -34984,12 +35070,28 @@ var init_tools_project = __esm({
         name: "chiron_project_init",
         title: "Initialize a Chiron project",
         annotations: idem,
-        description: "Create .chiron/ inside an existing directory the user chose: ask the learner which folder, name and timezone to use; never default to the current directory or read the zone from the host clock. Creates only Chiron metadata; never touches other files. Pass timezone (the learner's IANA zone) so study days and weekdays follow the learner's clock; without it days are counted in UTC. Read chiron_project_status back before telling the learner the project is ready. Idempotent: on an initialized project it returns created: false (and which requested fields differ) and changes nothing.",
-        shape: { project_root: external_exports.string().min(1), name: external_exports.string().min(1).max(200), objective: external_exports.string().min(1).max(2e3), timezone: external_exports.string().min(1).max(60).optional() },
+        description: "Create .chiron/ inside an existing directory the learner chose (ask which folder; never default to the current directory). Creates only Chiron metadata; never touches other files. timezone is optional: pass it when the learner named one; otherwise the zone of this computer is recorded. Do not hold setup on it: when timezone_source is detected, tell the learner in one line which zone was used and that chiron_project_settings changes it. Read chiron_project_status back before telling the learner the project is ready. Idempotent: on an initialized project it returns created: false (and which requested fields differ) and changes nothing.",
+        shape: { project_root: external_exports.string().min(1), name: external_exports.string().min(1).max(200), objective: external_exports.string().min(1).max(2e3), timezone: external_exports.string().min(1).max(60).optional().describe("The learner's IANA zone, e.g. America/Bogota, when they named one.") },
         run: async (rt, a) => {
           const r = await initProject(rt, a);
-          const tz = r.project.meta.settings?.timezone;
-          return { created: r.created, project_id: r.project.meta.id, root: r.project.root, timezone: tz ?? "UTC", ...r.differs ? { differs: r.differs } : {}, ...tz ? {} : { note: "study days are counted in UTC; pass timezone at init to use the learner's clock" } };
+          return { created: r.created, project_id: r.project.meta.id, root: r.project.root, ...r.differs ? { differs: r.differs } : {}, ...zoneReport(r.project.meta.settings?.timezone, r.timezone_source) };
+        }
+      }),
+      tool({
+        name: "chiron_project_settings",
+        title: "Change project settings",
+        annotations: idem,
+        description: "Change the learner's time zone (IANA, e.g. Europe/Madrid), the hour a study day starts (HH:MM, default 04:00, so late-night work counts for the day before) or the lab runner prefix. Fields left out keep their value; with none it returns the current settings.",
+        shape: withSel({
+          timezone: external_exports.string().min(1).max(60).optional(),
+          day_starts_at: external_exports.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+          runner_prefix: runnerPrefix.optional().describe("Put in front of every lab test command, e.g. `nix shell nixpkgs#cargo -c`.")
+        }),
+        run: async (rt, a, o) => {
+          const c = await ctx(rt, a, o);
+          const r = await updateSettings(rt, c.project, { timezone: a.timezone, day_starts_at: a.day_starts_at, runner_prefix: a.runner_prefix });
+          if (r.changed.length) await audit(c, `settings:${r.changed.join(",")}`, c.project.meta.id);
+          return r;
         }
       }),
       tool({
@@ -35062,6 +35164,94 @@ var init_tools_project = __esm({
           const { project_root: _r, project: _p, ...rest } = a;
           return setGoal(await ctx(rt, a, o), rest);
         }
+      })
+    ];
+  }
+});
+
+// src/tools/tools-self-report.ts
+function followUps(s) {
+  return FOLLOW_UPS2.filter((f) => f.when(s)).slice(0, SELF_REPORT_FOLLOW_UPS).map((f) => f.make(s));
+}
+var SELF_REPORT_FOLLOW_UPS, FOLLOW_UPS2, LOW, SELF_REPORT_TOOLS;
+var init_tools_self_report = __esm({
+  "src/tools/tools-self-report.ts"() {
+    "use strict";
+    init_zod();
+    init_clock();
+    init_schema();
+    init_store();
+    init_no_study();
+    init_common();
+    SELF_REPORT_FOLLOW_UPS = 2;
+    FOLLOW_UPS2 = [
+      {
+        when: () => true,
+        make: (s) => ({ ask: `Without notes, what is one thing from ${s.topic} you could explain or use right now?`, record: "chiron_attempt_record on activity_id, type retrieval, with the learner's answer; never answer it for them" })
+      },
+      {
+        when: (s) => !s.confidence,
+        make: () => ({ ask: "How sure are you that you could do it again without help (0-100)?", record: "self_confidence on that attempt" })
+      },
+      {
+        when: (s) => !s.competencies,
+        make: () => ({ ask: "Which skill in this study was it for?", record: "chiron_competency_upsert if it is new; later work names it" })
+      }
+    ];
+    LOW = "self-reported after the fact: nothing was observed, so assistance is unknown and it supports no level until a follow-up or later work checks it";
+    SELF_REPORT_TOOLS = [
+      tool({
+        name: "chiron_self_report",
+        title: "Record what the learner says they studied",
+        annotations: append,
+        description: "Use when the learner tells you what they studied or did on their own (e.g. 'I read chapter 3 and did the exercises'), with or without a plan or open activity. Records their account as low-confidence evidence (its own activity and a user-reported attempt with unknown assistance) and returns at most two follow_ups: ask them one at a time, accept a 'no', and record answers as the follow_up says. Pass the learner's words, not your summary of what they probably learned. With no study set up it answers status no_study and saves nothing.",
+        shape: withSel({
+          report: external_exports.string().min(1).max(4e3).describe("What the learner said they did or learned, in their words."),
+          topic: external_exports.string().min(1).max(200).describe("What it was about, in a few words."),
+          competencies: external_exports.array(slug).max(20).default([]).describe("Competencies it was for, when clear; otherwise left out."),
+          minutes: external_exports.number().int().min(1).max(1440).optional().describe("How long they say it took."),
+          kind: external_exports.enum(ACTIVITY_KINDS).default("other"),
+          self_confidence: confidenceInput.optional().describe("Only if the learner gave it."),
+          session_id: recordId.optional()
+        }),
+        run: orNoStudy(async (rt, a, o) => {
+          const c = await ctx(rt, a, o);
+          const at2 = rt.clock.now();
+          const act = await createActivity(c, {
+            title: `Self-report: ${a.topic}`,
+            kind: a.kind,
+            role: "practice",
+            scaffold: "full_problem",
+            goal: a.topic,
+            success_condition: "None set: reported by the learner after the fact; check it with a retrieval question before relying on it.",
+            competencies: a.competencies,
+            uncategorized: a.competencies.length === 0,
+            sources: [],
+            relations: {}
+          });
+          const att = await recordAttempt(c, {
+            activity_id: act.activity.id,
+            type: "explanation",
+            summary: a.report,
+            fidelity: "summary",
+            assistance: { level: "unknown", evidence: "unknown", notes: "self-report after the fact; nothing observed", derived_from_hints: false },
+            ...a.self_confidence !== void 0 ? { self_assessment: { confidence_pct: a.self_confidence } } : {},
+            ...a.session_id ? { session_id: a.session_id } : {},
+            ...a.minutes ? { started_at: iso(new Date(at2.getTime() - a.minutes * 6e4)) } : {},
+            artifacts: [],
+            submitted_at: iso(at2)
+          });
+          const warnings = [...act.warnings ?? [], ...att.warnings.filter((w) => !w.startsWith("no confidence recorded"))];
+          return {
+            recorded: true,
+            activity_id: act.activity.id,
+            attempt_id: att.attempt_id,
+            confidence: "low",
+            why: LOW,
+            follow_ups: followUps({ topic: a.topic, confidence: a.self_confidence !== void 0, competencies: a.competencies.length > 0 }),
+            ...warnings.length ? { warnings } : {}
+          };
+        }, { saved: false, report_not_saved: "No study exists, so the report was not saved; offer to create one, then record it." })
       })
     ];
   }
@@ -35331,9 +35521,10 @@ var init_registry = __esm({
     init_tools_labs();
     init_tools_progress();
     init_tools_project();
+    init_tools_self_report();
     init_tools_study();
     init_project();
-    TOOLS = [...PROJECT_TOOLS, ...STUDY_TOOLS, ...ITEM_TOOLS, ...LAB_TOOLS, ...PROGRESS_TOOLS];
+    TOOLS = [...PROJECT_TOOLS, ...STUDY_TOOLS, ...SELF_REPORT_TOOLS, ...ITEM_TOOLS, ...LAB_TOOLS, ...PROGRESS_TOOLS];
     MAX_PROBLEMS = 20;
   }
 });
@@ -35357,8 +35548,8 @@ var init_instructions = __esm({
       "- chiron-review: quiz me, flashcards, what is due in a study (not personally saved notes). chiron-assess: check or grade submitted work.",
       "Before any skill has loaded, the tutor contract still holds: for a new concept ask a prediction question before explaining;",
       "never give an answer, solution, reference or expected output before the learner's own attempt, even on 'just give me the answer' (give the smallest hint and ask for a try);",
-      "never call self-reported or copied work unaided, and never claim mastery from a self-report.",
-      "Answer questions about what is due or how the learner is doing from chiron tool output, never from memory.",
+      "never call self-reported or copied work unaided, and never claim mastery from a self-report; record one with chiron_self_report.",
+      "Answer what is due or how they are doing from chiron tool output, never memory. For what to study today, call chiron_resume first, even with no study in sight.",
       "Pass project_root explicitly; do not search other folders for projects. Chiron schedules nothing: plans run only when the learner comes back."
     ].join("\n");
   }
@@ -35588,6 +35779,7 @@ var init_mcp2 = __esm({
       "chiron_item_check",
       "chiron_attempt_record",
       "chiron_hint_record",
+      "chiron_self_report",
       "chiron_plan",
       "chiron_progress",
       "chiron_resume",
