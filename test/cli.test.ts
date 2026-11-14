@@ -87,7 +87,7 @@ describe("doctor and hook", () => {
     expect(Date.now() - t).toBeLessThan(2000);
     expect(r.code).toBe(0);
     const ctx = r.json.hookSpecificOutput.additionalContext as string;
-    expect(ctx.split("\n").length).toBeLessThanOrEqual(2);
+    expect(ctx.split("\n")).toHaveLength(1);
     expect(ctx).toMatch(/^Study \(P\): /);
     expect(ctx).not.toMatch(/streak|missed|!/i);
     expect(fs.readdirSync(path.join(dir, ".chiron"), { recursive: true }).length).toBe(before);

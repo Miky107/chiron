@@ -4,6 +4,8 @@ import * as path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { systemClock } from "../src/core/clock.js";
 import { invoke } from "../src/tools/registry.js";
+import { ctx } from "../src/tools/common.js";
+import { getReviewQueue } from "../src/storage/store.js";
 import type { Runtime } from "../src/storage/project.js";
 
 // Regression tests for evidence semantics: what counts as corroboration, review start and confident error.
@@ -27,7 +29,7 @@ async function solve(outcome: string, level: string, assistance = "none", attemp
   return data("chiron_assessment_record", { activity_id: act, attempt_ids: [att], assessment: body(outcome, level, over) });
 }
 const progress = async () => (await data("chiron_progress", { competency: "c" })).competencies[0];
-const queue = async () => (await data("chiron_review_queue", { include_not_due: true })).due as any[];
+const queue = async () => (await getReviewQueue(await ctx(rt, { project_root: dir }, { discover: false }), true)).due as any[];
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "chiron-sem-"));
@@ -69,7 +71,7 @@ describe("evidence semantics", () => {
   });
   it("exports misconceptions, feedback and next steps", async () => {
     await solve("does_not_meet", "", "none", {}, { misconceptions: [{ tag: "sign", description: "drops the sign" }], feedback: "watch the sign" });
-    const out = (await data("chiron_export_summary")).content as string;
+    const out = (await data("chiron_export", { format: "markdown" })).content as string;
     expect(out).toMatch(/misconception `sign`: drops the sign/);
     expect(out).toMatch(/feedback: watch the sign/);
     expect(out).toMatch(/next \(practice\): retry/);

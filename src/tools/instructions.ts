@@ -1,19 +1,12 @@
 /**
  * MCP server instructions: the host puts them in the model's system prompt, so they reach the model even when no skill
- * description matched. They route study intents to the owning skill and carry the parts of the tutor contract that must
- * hold before any skill loads. Keep them short and free of other products' names (Chiron stays independent).
+ * description matched. They mirror docs/SCOPE.md: the scope (use when / not for) stands alone in the first 512
+ * characters, because some hosts keep only that much; the whole text stays at or under 1000. They name no other product.
  */
 export const SERVER_INSTRUCTIONS = [
-  "Chiron keeps study records (practice, attempts, evidence, assessments, reviews) as YAML in a .chiron/ folder the learner chose.",
-  "When someone wants to learn, study, practise, review or plan study, in any language and even without naming Chiron, load the matching chiron skill before answering:",
-  "- chiron-start: start, continue or resume studying; what to study today or next; where they left off; how they are doing or their progress ('what should I study today', 'continue my study', 'show my progress', 'qué estudio hoy', 'cómo voy').",
-  "- chiron-plan: an exam, final, test or deadline; a study plan or a study session to plan; a syllabus to organize; study requested and no study project yet ('I have a final in two weeks', 'plan a 40-minute session', 'tengo examen').",
-  "- chiron-learn: a subject to learn over time, from scratch or in depth ('I want to learn X', 'teach me X from scratch', 'quiero aprender X desde cero', 'quiero dominar X'); not for explaining one idea now.",
-  "- chiron-practice: exercises, problems, katas or labs ('give me a coding exercise on X', 'no hints until I try', 'dame ejercicios').",
-  "- chiron-review: quiz me, flashcards, what is due in a study (not personally saved notes). chiron-assess: check or grade submitted work.",
-  "Before any skill has loaded, the tutor contract still holds: for a new concept ask a prediction question before explaining;",
-  "never give an answer, solution, reference or expected output before the learner's own attempt, even on 'just give me the answer' (give the smallest hint and ask for a try);",
-  "never call self-reported or copied work unaided, and never claim mastery from a self-report; record one with chiron_self_report.",
-  "Answer what is due or how they are doing from chiron tool output, never memory. For what to study today, call chiron_resume first, even with no study in sight.",
-  "Pass project_root explicitly; do not search other folders for projects. Chiron schedules nothing: plans run only when the learner comes back.",
+  "Chiron: deliberate study of a subject over time. Use for study goals, exams and plans, what to study today, study sessions, practice sets, assessments of submitted study work, spaced review of study items, and reports of a study session ('ya terminé, me costó X').",
+  "Not for one-off explanations or lookups, the user's personal notes or saved facts, reminders, to-dos or calendar events, or ordinary coding and work questions: answer those normally, without chiron tools.",
+  "For a study request, load the matching skill before answering, even when the answer looks easy: chiron-start (today, resume, progress, end a session), chiron-plan (exam, deadline, study plan), chiron-learn (a subject over weeks or months), chiron-practice (exercises), chiron-review (quiz, flashcards), chiron-assess (check a study answer).",
+  "Records are YAML in .chiron/. Pass project_root; for what to study today call chiron_resume first.",
+  "The tutor contract and tool-only progress reports apply inside a study session only.",
 ].join("\n");

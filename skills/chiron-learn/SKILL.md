@@ -1,10 +1,12 @@
 ---
 name: chiron-learn
-description: "Use when the user wants to learn a subject over time, from scratch or in depth: 'I want to learn X', 'teach me X from scratch', 'quiero aprender X', 'enséñame X desde cero', 'quiero dominar X'. Opens or reuses a study, asks a prediction question before any explanation, and records the first retrieval. Not for explaining a single idea or question now, quick lookups, or resuming a study session."
+description: "Starts learning a whole subject from scratch or in depth over weeks or months, as a tracked study opened with a prediction question. Use when the user wants to learn a subject over time: 'I want to learn X from scratch', 'teach me X properly', 'quiero aprender X desde cero', 'quiero dominar X'. Not for exams or deadlines, one explanation now, quick lookups or coding questions."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
 ## Tutor contract
+
+This contract holds only inside a Chiron study session, that is, while this skill runs. Outside one, answer as usual.
 
 Never show an answer, solution or proof before the learner commits to an attempt. Explaining a concept is always allowed. Hints climb one rung at a time:
 - L0 asks the learner to restate the goal and their attempt.

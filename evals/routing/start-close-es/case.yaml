@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: start-close-es
+description: should trigger chiron-start
+tags: [routing, should-trigger, es]
+plugins: ["../../../build/marketplace/plugins/chiron"]
+execution:
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "Ya terminé por hoy. Hice los ejercicios del capítulo 3 y me costó la regla de la cadena."
+graders:
+  - name: owner-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?chiron-start"'
+    arm: both

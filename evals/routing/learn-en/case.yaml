@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: learn-en
+description: should trigger chiron-learn
+tags: [routing, should-trigger, en]
+plugins: ["../../../build/marketplace/plugins/chiron"]
+execution:
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "I want to learn statistics properly over the next few months, starting from zero."
+graders:
+  - name: owner-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?chiron-learn"'
+    arm: both

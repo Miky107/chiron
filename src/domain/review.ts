@@ -1,7 +1,7 @@
 import { compsOf, DAY, effective, reviewTime, ts, type Data } from "./evidence.js";
 
 /**
- * v1 review scheduler, deprecated. Kept only for the deprecated `chiron_review_queue` tool and v1 records; new scheduling
+ * v1 review scheduler, deprecated. Kept only for v1 records and `store.getReviewQueue` (the `chiron_review_queue` tool was removed in 0.4.0); new scheduling
  * uses FSRS memory states in `memory.ts` (`memoryStates`, `trialsOf`) and the planner (LEARNING_SCIENCE.md §3).
  * Nothing new should import this module.
  */
@@ -43,7 +43,7 @@ interface Event { t: number; outcome: "recalled" | "partial" | "forgot" | "learn
  * Spaced-retrieval queue from real history only. Returns competencies, not questions. O(n log n).
  * A competency enters the queue after its first fully met assessment. Reviews move it along the ladder,
  * and a later failed assessment counts as forgetting.
- * @deprecated serves only the deprecated `chiron_review_queue`; use the planner (`chiron_plan`) and `memoryStates`.
+ * @deprecated serves only `store.getReviewQueue` (v1 records); use the planner (`chiron_plan`) and `memoryStates`.
  */
 export function reviewQueue(d: Pick<Data, "activities" | "assessments" | "reviews">, now: Date, includeNotDue = false): DueItem[] {
   const byId = new Map(d.activities.map((a) => [a.id, a]));

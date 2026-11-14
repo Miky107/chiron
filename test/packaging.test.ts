@@ -19,7 +19,7 @@ describe("packaging", () => {
     expect(versions!.split(" ")[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const answer = JSON.parse(`{${rest}}`);
     expect(answer).toMatchObject({ capabilities: { tools: { listChanged: true } }, serverInfo: { name: "chiron", version: rd("package.json").version } });
-    expect(answer.instructions).toMatch(/^Chiron keeps study records/);
+    expect(answer.instructions).toMatch(/^Chiron: deliberate study of a subject over time\./);
   });
   it("the build writes the stdio server's tools/list answer, one line, for the same first start", () => {
     const text = fs.readFileSync("server/tools.json", "utf8");
@@ -53,6 +53,18 @@ describe("packaging", () => {
     expect(e.name).toBe(rd("plugin.json").name);
     expect(e.source).toEqual({ source: "git-subdir", url: "miguelcsx/chiron", path: "plugins/chiron", ref: "marketplace" });
   });
+  it("Codex catalogs use only sources Codex resolves, with policy and category", () => {
+    // Codex skips entries whose source is not local, url, git-subdir or npm (a github source is silently dropped).
+    const root = rd(".agents/plugins/marketplace.json").plugins[0];
+    expect(root.source).toEqual({ source: "git-subdir", url: "https://github.com/miguelcsx/chiron.git", path: "./plugins/chiron", ref: "marketplace" });
+    const branch = rd("marketplace/.agents/plugins/marketplace.json").plugins[0];
+    expect(branch.source).toEqual({ source: "local", path: "./plugins/chiron" });
+    for (const e of [root, branch]) {
+      expect(e.name).toBe(rd("plugin.json").name);
+      expect(e.policy).toEqual({ installation: "AVAILABLE", authentication: "ON_INSTALL" });
+      expect(e.category).toBe("Education");
+    }
+  });
   it("release gate accepts only the matching tag", () => {
     const v = rd("package.json").version;
     const gate = (ref?: string) => {
@@ -66,7 +78,7 @@ describe("packaging", () => {
     expect(gate()).toBe(false);
   });
   const SKILLS = fs.readdirSync("skills").filter((d) => !d.startsWith("_")).sort();
-  it("ships exactly the six intent-owning skills, each with a sharp description", () => {
+  it("ships exactly the six intent-owning skills, each with a short third-person description that says when and when not", () => {
     expect(SKILLS).toEqual(["chiron-assess", "chiron-learn", "chiron-plan", "chiron-practice", "chiron-review", "chiron-start"]);
     for (const d of SKILLS) {
       const t = fs.readFileSync(`skills/${d}/SKILL.md`, "utf8");
@@ -74,15 +86,22 @@ describe("packaging", () => {
       expect(m, d).not.toBeNull();
       expect(m![1]!.length, d).toBeGreaterThanOrEqual(200);
       expect(m![1]!.length, d).toBeLessThanOrEqual(400);
-      expect(m![1]!, d).toMatch(/^Use (when|right after)/);
+      expect(m![1]!, d).toMatch(/^[A-Z][a-z]+s[ ,]/);
+      expect(m![1]!, d).toMatch(/\. Use (when|before) [^.]+: '.+'\. Not for [^.]+\.$/);
       expect(m![1]!.toLowerCase(), d).not.toContain("chiron");
     }
   });
-  it("descriptions leave single explanations and personal notes to other tools", () => {
+  it("descriptions keep the scope: session close in chiron-start, reminders and plain coding left out", () => {
     const desc = (d: string) => /^description: "([^"\n]+)"$/m.exec(fs.readFileSync(`skills/${d}/SKILL.md`, "utf8"))![1]!;
-    expect(desc("chiron-learn")).toBe("Use when the user wants to learn a subject over time, from scratch or in depth: 'I want to learn X', 'teach me X from scratch', 'quiero aprender X', 'enséñame X desde cero', 'quiero dominar X'. Opens or reuses a study, asks a prediction question before any explanation, and records the first retrieval. Not for explaining a single idea or question now, quick lookups, or resuming a study session.");
-    expect(desc("chiron-start").endsWith(" Not for recalling personal notes or saved facts.")).toBe(true);
-    expect(desc("chiron-review").endsWith(" Reviews items from a study. Not for summarizing notes or rehearsing personally saved memories.")).toBe(true);
+    expect(desc("chiron-start")).toContain("'ya terminé, me costó X'");
+    expect(desc("chiron-plan")).toContain("reminders, to-dos or work planning");
+    expect(desc("chiron-learn")).toContain("one explanation now, quick lookups or coding questions");
+    expect(desc("chiron-practice")).toContain("Not for quizzes or flashcards, nor for writing, fixing or reviewing real code");
+    expect(desc("chiron-review")).toContain("Not for the user's personal notes or saved facts");
+    expect(SKILLS.map(desc).join("").length).toBeLessThanOrEqual(2400);
+  });
+  it("the tutor contract is scoped to a study session", () => {
+    expect(fs.readFileSync("skills/_shared/tutor-contract.md", "utf8")).toContain("holds only inside a Chiron study session");
   });
   it("every skill embeds the shared tutor contract and CLI fallback byte for byte, right after the frontmatter", () => {
     const shared = ["tutor-contract.md", "cli-fallback.md"].map((f) => fs.readFileSync(`skills/_shared/${f}`, "utf8").trim()).join("\n\n");
@@ -118,11 +137,17 @@ describe("packaging", () => {
     expect(Object.keys(h)).toEqual(["SessionStart"]);
     expect(h.SessionStart[0].hooks[0].command).toBe('"${CLAUDE_PLUGIN_ROOT}"/bin/chiron hook session-start');
   });
-  it("activation eval covers every skill and the hard negatives", () => {
-    const cases = (parseYaml(fs.readFileSync("eval/activation.yaml", "utf8")) as { cases: { expect: string; prompt: string }[] }).cases;
-    expect(cases).toHaveLength(41);
-    for (const d of [...SKILLS, "none"]) expect(cases.filter((c) => c.expect === d).length, d).toBeGreaterThanOrEqual(5);
-    expect(cases.filter((c) => c.expect === "none")).toHaveLength(6);
+  it("routing eval: each skill triggers in English and Spanish; coding, reminders, notes and explanations do not", () => {
+    const cases = fs.readdirSync("evals/routing").map((n) => ({ n, c: parseYaml(fs.readFileSync(`evals/routing/${n}/case.yaml`, "utf8")) as { name: string; tags: string[]; graders: { tool?: string; input_match?: string; max?: number }[]; context?: { scaffold_script?: string } } }));
+    for (const { n, c } of cases) expect(c.name, n).toBe(n);
+    for (const d of SKILLS) for (const lang of ["en", "es"]) {
+      expect(cases.some(({ c }) => c.tags.includes("should-trigger") && c.tags.includes(lang) && c.graders.some((g) => g.tool === "Skill" && g.input_match?.includes(d))), `${d} ${lang}`).toBe(true);
+    }
+    const neg = cases.filter(({ c }) => c.tags.includes("should-not-trigger"));
+    expect(neg.length).toBeGreaterThanOrEqual(8);
+    for (const { n, c } of neg) expect(c.graders.some((g) => g.tool === "Skill" && g.max === 0), n).toBe(true);
+    expect(neg.some(({ c }) => c.context?.scaffold_script === "code-repo.sh")).toBe(true);
+    expect(neg.some(({ n }) => n.startsWith("reminder-"))).toBe(true);
   });
   it("onboarding points at the plan skill", () => {
     expect(rd("plugin.json").extensions["com.openai"].onboardingSkill).toBe("./skills/chiron-plan/SKILL.md");

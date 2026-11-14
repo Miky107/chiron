@@ -1,0 +1,12 @@
+{
+  "name": "chiron",
+  "interface": { "displayName": "Chiron" },
+  "plugins": [
+    {
+      "name": "chiron",
+      "source": { "source": "git-subdir", "url": "https://github.com/miguelcsx/chiron.git", "path": "./plugins/chiron", "ref": "marketplace" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Education"
+    }
+  ]
+}

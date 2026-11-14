@@ -181,8 +181,9 @@ describe("read models", () => {
     expect(ex.content.split("\n").map((l: string) => JSON.parse(l).kind)).toEqual(["review"]);
     expect((await h.data("chiron_plan", { horizon: "week" })).days).toHaveLength(7);
   });
-  it("keeps deprecated tools working and labelled", () => {
-    for (const n of ["chiron_review_queue", "chiron_export_summary"]) expect(TOOLS.find((t) => t.name === n)!.description).toMatch(/^Deprecated: use /);
+  it("lists no deprecated tools and no duplicates", () => {
+    for (const n of ["chiron_review_queue", "chiron_export_summary"]) expect(TOOLS.find((t) => t.name === n), n).toBeUndefined();
+    expect(TOOLS.every((t) => !/^Deprecated/.test(t.description))).toBe(true);
     expect(new Set(TOOLS.map((t) => t.name)).size).toBe(TOOLS.length);
   });
 });

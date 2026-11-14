@@ -37,7 +37,7 @@ Usage:
   chiron tools                                   every command with its description (JSON)
   chiron schema <command>                        JSON Schema of a command's input
   chiron doctor [--project <p>]                  check Node, plugin files, registry and project; exit 1 on a failure
-  chiron hook session-start                      host SessionStart hook: up to two factual lines, always exit 0
+  chiron hook session-start                      host SessionStart hook: at most one factual line, always exit 0
   chiron setup agents-md [--file <f>] [--check] [--remove]
                                                  manage a short Chiron block in AGENTS.md (or --file); --check
                                                  writes nothing and exits 1 if a change is due; --remove restores the file

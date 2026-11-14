@@ -23,15 +23,18 @@ describe("MCP server over stdio through bin/chiron (real SDK client)", () => {
   it("lists tools with honest annotations", async () => {
     const { tools } = await client.listTools();
     const by = Object.fromEntries(tools.map((t) => [t.name, t]));
-    for (const n of ["chiron_project_status", "chiron_resume", "chiron_progress", "chiron_export_summary", "chiron_review_queue"]) expect(by[n]?.annotations?.readOnlyHint, n).toBe(true);
+    for (const n of ["chiron_project_status", "chiron_resume", "chiron_progress"]) expect(by[n]?.annotations?.readOnlyHint, n).toBe(true);
     for (const n of ["chiron_attempt_record", "chiron_assessment_record", "chiron_project_init"]) expect(by[n]?.annotations?.readOnlyHint, n).toBe(false);
+    for (const n of ["chiron_export_summary", "chiron_review_queue"]) expect(by[n], n).toBeUndefined();
     expect(tools.every((t) => t.annotations?.openWorldHint === false && t.annotations?.destructiveHint === false)).toBe(true);
   });
-  it("sends instructions that route study intents to the skills and hold the tutor contract", () => {
+  it("sends instructions whose first 512 characters state the scope alone, at most 1000 in total", () => {
     const ins = client.getInstructions() ?? "";
-    for (const s of ["chiron-start", "chiron-plan", "chiron-learn", "chiron-practice", "chiron-review", "chiron-assess"]) expect(ins).toContain(s);
-    for (const p of ["quiero aprender", "what should I study today", "continue my study", "give me a coding exercise", "I have a final in two weeks", "just give me the answer"]) expect(ins).toContain(p);
-    expect(ins.length).toBeLessThan(2000);
+    const head = ins.slice(0, 512);
+    for (const p of ["deliberate study of a subject over time", "what to study today", "ya terminé, me costó X", "Not for one-off explanations", "reminders, to-dos", "ordinary coding and work questions"]) expect(head).toContain(p);
+    for (const s of ["chiron-start", "chiron-plan", "chiron-learn", "chiron-practice", "chiron-review", "chiron-assess", "chiron_resume", "project_root"]) expect(ins).toContain(s);
+    expect(ins).toContain("inside a study session only");
+    expect(ins.length).toBeLessThanOrEqual(1000);
   });
   it("never guesses the project from its own working directory", async () => {
     const r = await call("chiron_project_status", {});

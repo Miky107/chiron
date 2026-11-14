@@ -20,7 +20,7 @@ type Env = Record<string, string | undefined>;
 
 /** Tool profiles. `review` is what a session away from the project needs: review, practice, plan and progress; no project, registry or export tools. */
 export const REVIEW_TOOLS = [
-  "chiron_review_queue", "chiron_review_record", "chiron_item_check", "chiron_attempt_record", "chiron_hint_record", "chiron_self_report",
+  "chiron_review_record", "chiron_item_check", "chiron_attempt_record", "chiron_hint_record", "chiron_self_report",
   "chiron_plan", "chiron_progress", "chiron_resume", "chiron_session_start", "chiron_session_end",
 ] as const;
 export type ToolProfile = "review" | "all";

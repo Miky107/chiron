@@ -1,11 +1,11 @@
 {
   "name": "chiron",
-  "description": "Evidence-backed practice and assessment for any learning project.",
+  "description": "Deliberate study over time: plans, practice, assessment and spaced review.",
   "owner": { "name": "Miguel Cárdenas", "url": "https://github.com/miguelcsx" },
   "plugins": [
     {
       "name": "chiron",
-      "description": "Evidence-backed practice and assessment for any learning project.",
+      "description": "Deliberate study over time: plans, practice, assessment and spaced review.",
       "category": "education",
       "source": { "source": "git-subdir", "url": "miguelcsx/chiron", "path": "plugins/chiron", "ref": "marketplace" }
     }

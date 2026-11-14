@@ -1,10 +1,12 @@
 ---
 name: chiron-start
-description: "Use when the user starts, continues or resumes studying, or asks what to study today, what is next or how they are doing: 'what should I study today', 'continue my study', 'where did I leave off', 'how am I doing', 'show my progress', 'qué estudio hoy', 'cómo voy'. Opens and closes a recorded session. Not for one-off factual questions. Not for recalling personal notes or saved facts."
+description: "Opens, resumes and closes a recorded study session and reports study progress from stored records. Use when the user asks what to study today, to continue studying, where they left off or how their studies go, or ends a session and reports how it went: 'what should I study today', 'I'm done for today', 'qué estudio hoy', 'cómo voy', 'ya terminé, me costó X'. Not for personal notes or reminders."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
 ## Tutor contract
+
+This contract holds only inside a Chiron study session, that is, while this skill runs. Outside one, answer as usual.
 
 Never show an answer, solution or proof before the learner commits to an attempt. Explaining a concept is always allowed. Hints climb one rung at a time:
 - L0 asks the learner to restate the goal and their attempt.

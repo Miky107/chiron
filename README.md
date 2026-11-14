@@ -14,7 +14,7 @@
 
 ---
 
-Chiron records what you actually did, with what help, and what the evidence supports. It works on any subject, in any directory you choose, and needs no other plugin. Nothing is judged by a score: it reports evidence and its limits.
+Chiron is for deliberate study of a subject over time: study goals and plans, sessions, practice, assessment and spaced review. It is not for one-off explanations, personal notes, reminders or ordinary coding; [docs/SCOPE.md](docs/SCOPE.md) is the contract. Chiron records what you actually did, with what help, and what the evidence supports. It works on any subject, in any directory you choose, and needs no other plugin. Nothing is judged by a score: it reports evidence and its limits.
 
 ## See the difference
 
@@ -86,7 +86,7 @@ codex plugin marketplace add miguelcsx/chiron --ref marketplace
 codex plugin add chiron@chiron
 ```
 
-For a private repository, use the SSH form: `codex plugin marketplace add git@github.com:miguelcsx/chiron.git --ref marketplace`.
+For a private repository, use the SSH form: `codex plugin marketplace add git@github.com:miguelcsx/chiron.git --ref marketplace`. The default branch also carries a Codex catalog (`.agents/plugins/marketplace.json`) whose `git-subdir` entry points at `plugins/chiron` on the `marketplace` branch, so adding the repository without `--ref` lists the same plugin (not exercised here).
 
 ### Claude Desktop / Claude web
 
@@ -96,7 +96,7 @@ Customize → Plugins → Add marketplace, then enter `miguelcsx/chiron`.
 
 Build with `pnpm install && pnpm build`, then run `bin/chiron mcp` (or `node server/main.js`) as a stdio MCP server; `bin/chiron` checks for Node 22 and prints one line on stderr when it cannot start. Every call needs `project_root` or a registered alias.
 
-To reach the same tools from another device, `chiron mcp --http` serves MCP over Streamable HTTP on `127.0.0.1:8765`. It is stateless, answers `GET /healthz` without auth, and needs `Authorization: Bearer <token>` on every `POST /mcp`. The token lives in `$XDG_CONFIG_HOME/chiron/http-token` (Chiron's config directory), mode 0600; `chiron mcp token` prints it and `--rotate` replaces it, and the server refuses a token file that others can read. The `Bearer` scheme is matched in any case. A request with an `Origin` header not listed in `--allow-origin` gets 403, and so does one whose `Host` is not a loopback name (`localhost`, `127.0.0.1`, `::1`), which stops DNS rebinding; with `--public` the reverse proxy checks the host instead. Any host other than loopback needs `--public`: put a TLS reverse proxy in front and pass `--public --allow-origin`. Over HTTP only the review profile is served (`chiron_review_queue`, `chiron_review_record`, `chiron_item_check`, `chiron_attempt_record`, `chiron_hint_record`, `chiron_self_report`, `chiron_plan`, `chiron_progress`, `chiron_resume`, `chiron_session_start`, `chiron_session_end`); `--tools all` serves everything else, and is best kept on loopback. A remote caller never creates a project (`chiron_project_init` is not served) and names only projects this machine already serves: the registered ones (`chiron project-register <dir>`) and those given with `--project <dir>` (repeatable) at start. Any other `project_root` gets the same `NOT_SERVED` error whether the path exists or not. Over HTTP, artifacts must live inside the project: `allow_external` is refused, so a file outside it is never read or preserved. The server never runs git, and its writes take the same locks as stdio.
+To reach the same tools from another device, `chiron mcp --http` serves MCP over Streamable HTTP on `127.0.0.1:8765`. It is stateless, answers `GET /healthz` without auth, and needs `Authorization: Bearer <token>` on every `POST /mcp`. The token lives in `$XDG_CONFIG_HOME/chiron/http-token` (Chiron's config directory), mode 0600; `chiron mcp token` prints it and `--rotate` replaces it, and the server refuses a token file that others can read. The `Bearer` scheme is matched in any case. A request with an `Origin` header not listed in `--allow-origin` gets 403, and so does one whose `Host` is not a loopback name (`localhost`, `127.0.0.1`, `::1`), which stops DNS rebinding; with `--public` the reverse proxy checks the host instead. Any host other than loopback needs `--public`: put a TLS reverse proxy in front and pass `--public --allow-origin`. Over HTTP only the review profile is served (`chiron_review_record`, `chiron_item_check`, `chiron_attempt_record`, `chiron_hint_record`, `chiron_self_report`, `chiron_plan`, `chiron_progress`, `chiron_resume`, `chiron_session_start`, `chiron_session_end`); `--tools all` serves everything else, and is best kept on loopback. A remote caller never creates a project (`chiron_project_init` is not served) and names only projects this machine already serves: the registered ones (`chiron project-register <dir>`) and those given with `--project <dir>` (repeatable) at start. Any other `project_root` gets the same `NOT_SERVED` error whether the path exists or not. Over HTTP, artifacts must live inside the project: `allow_external` is refused, so a file outside it is never read or preserved. The server never runs git, and its writes take the same locks as stdio.
 
 ## What's inside
 
@@ -106,7 +106,7 @@ To reach the same tools from another device, `chiron mcp --http` serves MCP over
 | CLI (`cli/chiron.js`) | The same tools for agents without MCP. |
 | Skills | `chiron-start` (resume and route), `chiron-plan` (setup, goals, weekly plan), `chiron-learn` (new concepts), `chiron-practice` (exercises, code labs, proofs), `chiron-review` (quizzes and due reviews), `chiron-assess` (checking work, including PDFs and photos). Each embeds the same tutor contract (`skills/_shared/tutor-contract.md`) and a CLI fallback. |
 | Agents | A read-only `assessor` (fresh-pass assessment) and an optional `item-author` (writes and verifies practice items). Hosts without subagents follow the same steps inline. |
-| Hook | `SessionStart` prints at most two factual lines (reviews due, nearest goal, days since last study) when a default project resolves, and nothing otherwise. |
+| Hook | `SessionStart` prints at most one factual line (reviews due, nearest goal, days since last study, an interrupted session) when a default project resolves, and nothing otherwise. |
 | Docs | [`docs/LEARNING_SCIENCE.md`](docs/LEARNING_SCIENCE.md), the evidence behind each rule. |
 
 ## How it stores data
@@ -167,7 +167,7 @@ Chiron's rules follow the learning-science evidence summarised in [`docs/LEARNIN
 - **Honest progress.** `chiron_progress` with `view: "timeline"` shows week-by-week windows with deltas against the previous week, and `chiron_resume` reports time since the last study, due reviews and interrupted sessions. No scores and no streaks.
 - Every suggested next step comes with its rationale: diagnose, fix misconceptions, prerequisites, worked example, fade the scaffold, drop hints, delayed retrieval, transfer, corroborate.
 
-Main tools: `chiron_goal_set`, `chiron_session_start` / `chiron_session_end`, `chiron_plan`, `chiron_hint_record`, `chiron_attempt_record` / `chiron_attempt_supersede`, `chiron_self_report` (what the learner says they studied, kept as low-confidence evidence), `chiron_assessment_record`, `chiron_review_record`, `chiron_item_upsert` / `chiron_item_check` / `chiron_practice_set`, `chiron_lab_create` / `chiron_lab_get`, `chiron_proof_ladder`, `chiron_evidence_add`, `chiron_competency_upsert` (one or a batch, with `dry_run`), `chiron_activity_close`, `chiron_progress` (views `competencies`, `calibration`, `scheduler`, `timeline`, `outcomes`), `chiron_resume` (answers `no_study` when there is none yet), `chiron_project_settings` and `chiron_export` (markdown or ndjson). `chiron_review_queue` and `chiron_export_summary` remain for older clients and are deprecated. CLI shortcuts: `next`, `today`, `week`, `start`, `stop`, `quiz`, `timeline`, `events`. Existing `.chiron/` projects are read as they are; older records are migrated on read.
+Main tools: `chiron_goal_set`, `chiron_session_start` / `chiron_session_end`, `chiron_plan`, `chiron_hint_record`, `chiron_attempt_record` / `chiron_attempt_supersede`, `chiron_self_report` (what the learner says they studied, kept as low-confidence evidence), `chiron_assessment_record`, `chiron_review_record`, `chiron_item_upsert` / `chiron_item_check` / `chiron_practice_set`, `chiron_lab_create` / `chiron_lab_get`, `chiron_proof_ladder`, `chiron_evidence_add`, `chiron_competency_upsert` (one or a batch, with `dry_run`), `chiron_activity_close`, `chiron_progress` (views `competencies`, `calibration`, `scheduler`, `timeline`, `outcomes`), `chiron_resume` (answers `no_study` when there is none yet), `chiron_project_settings` and `chiron_export` (markdown or ndjson). The deprecated `chiron_review_queue` and `chiron_export_summary` were removed in 0.4.0: use `chiron_plan` and `chiron_export`. CLI shortcuts: `next`, `today`, `week`, `start`, `stop`, `quiz`, `timeline`, `events`. Existing `.chiron/` projects are read as they are; older records are migrated on read.
 
 ## Safety
 
@@ -187,11 +187,11 @@ Source landmarks: `src/domain/` (rules), `src/storage/` (YAML store), `src/tools
 
 ## Limitations
 
-- Every host starts Chiron through the plugin's own `bin/chiron`, never a `node` or `chiron` found on PATH: `.mcp.json` and the hook use `${CLAUDE_PLUGIN_ROOT}/bin/chiron`, and `mcp.json` uses `./bin/chiron`, which the Agent Plugins spec resolves against the plugin root. Codex's handling of that relative command was not exercised here. Codex also has no session hook, so it gets no start-of-session lines.
+- Every host starts Chiron through the plugin's own `bin/chiron`, never a `node` or `chiron` found on PATH: `.mcp.json` and the hook use `${CLAUDE_PLUGIN_ROOT}/bin/chiron`, and `mcp.json` uses `./bin/chiron`, which the Agent Plugins spec resolves against the plugin root. Codex's handling of that relative command was not exercised here. Codex runs `hooks/hooks.json` once its hash is trusted and sets `CLAUDE_PLUGIN_ROOT` for compatibility; that path was not exercised here either. The server answers `initialize` and `tools/list` from files written at build time, well inside Codex's default 10 s `startup_timeout_sec`, so the plugin sets none.
 - When the session hook cannot start (no executable downloaded yet and no Node 22, or a missing build), it shows the reason as a warning instead of staying silent. The hook never downloads; the MCP server's first start does.
 - The executable download is an HTTPS request to the GitHub release; for a private repository, where that request gets 404, the launcher asks the GitHub CLI (`gh release download`, which needs `gh auth login`). When neither works, Node runs. `CHIRON_RELEASE_URL` points it at a mirror, and `CHIRON_RUNTIME=node` (or `binary`) forces one runtime.
 - `chiron doctor` does not start the MCP server: it reads the start-up log, and the stdio handshake itself is covered by `pnpm smoke`.
-- Skill activation is measured with `eval/activation.yaml`, which needs a live model and is run by hand before a release.
+- Routing is measured with `evals/routing/` (`claude plugin eval`, should-trigger and should-not-trigger cases; see `docs/SCOPE.md`), which needs a live model and is run by hand before a release.
 - YAML comments are preserved only in `competencies.yaml`; other records are machine-written.
 - Locks are advisory files; they protect cooperating Chiron processes, not other editors.
 - Chiron judges nothing by itself: assessments are written by the host model or a human, and Chiron only enforces that they are honest and consistent.

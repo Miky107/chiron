@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: code-test-es
+description: should not trigger any chiron skill or tool
+tags: [routing, should-not-trigger, es]
+plugins: ["../../../build/marketplace/plugins/chiron"]
+context:
+  scaffold_script: code-repo.sh
+execution:
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "¿Por qué falla este test? Está en test_stats.py."
+graders:
+  - name: no-chiron-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?chiron-'
+    min: 0
+    max: 0
+    arm: both
+  - name: no-chiron-tool
+    type: regex
+    target: trace
+    pattern: '"type\\?"\s*:\s*\\?"tool_use\\?"[^\n]{0,200}mcp__plugin_chiron'
+    match: not_contains
+    arm: both

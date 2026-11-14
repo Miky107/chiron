@@ -32,14 +32,4 @@ export const PROGRESS_TOOLS: Tool[] = [
     shape: withSel({ format: z.enum(["markdown", "ndjson"]).default("markdown"), since: isoTimestamp.optional(), limit: z.number().int().min(1).max(100_000).default(10_000) }),
     run: async (rt, a, o) => { const c = await ctx(rt, a, o); return a.format === "ndjson" ? exportEvents(c, a) : store.exportSummary(c); },
   }),
-  tool({
-    name: "chiron_review_queue", title: "Review queue", annotations: read,
-    description: "Deprecated: use chiron_plan (horizon next or today). Competencies due for spaced retrieval under the old fixed ladder, most overdue first.",
-    shape: withSel({ include_not_due: z.boolean().default(false) }), run: async (rt, a, o) => store.getReviewQueue(await ctx(rt, a, o), a.include_not_due),
-  }),
-  tool({
-    name: "chiron_export_summary", title: "Export a summary", annotations: read,
-    description: "Deprecated: use chiron_export with format markdown. Neutral Markdown summary with references, hashes and provenance.",
-    shape: withSel({}), run: async (rt, a, o) => store.exportSummary(await ctx(rt, a, o)),
-  }),
 ];
