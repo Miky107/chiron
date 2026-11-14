@@ -23,9 +23,11 @@ export const FAKE_CURL = `#!/bin/sh
 echo "$*" >>"$FAKE_LOG"
 [ -z "$FAKE_OFFLINE" ] || exit 7
 [ -z "$FAKE_DELAY" ] || sleep "$FAKE_DELAY"
+# Like curl 8.7 (macOS): an HTTP error status over HTTP/2 exits 56, the code of a broken connection.
+case " $* " in *" --http1.1 "*) missing=22 ;; *) missing=56 ;; esac
 while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done
 name=\${1#${BASE}/}
-[ -f "$FAKE_RELEASE/$name" ] || exit 22
+[ -f "$FAKE_RELEASE/$name" ] || exit $missing
 cp "$FAKE_RELEASE/$name" "$out"
 `;
 /** gh serves the same fake release (as for a logged-in user of a private repository) unless FAKE_GH_FAIL is set. */

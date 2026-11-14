@@ -81,8 +81,9 @@ fetch_reason() {
 # ---- effects --------------------------------------------------------------------------------------------------
 sum() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | awk '{ print $1; exit }'; }
 # fetch url file: exits as curl does (22 for an HTTP error such as 404; wget's 8 is mapped onto it), 127 without either.
+# HTTP/1.1 because curl before 8.8 (macOS ships 8.7) exits 56, as for a broken connection, on an HTTP/2 error status.
 fetch() {
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 -o "$2" "$1" 2>/dev/null
+  if command -v curl >/dev/null 2>&1; then curl --http1.1 -fsSL --retry 2 --connect-timeout 10 --max-time 300 -o "$2" "$1" 2>/dev/null
   elif command -v wget >/dev/null 2>&1; then wget -q -T 30 -O "$2" "$1" 2>/dev/null || { [ $? = 8 ] && return 22; return 1; }
   else return 127; fi
 }
