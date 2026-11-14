@@ -160,6 +160,10 @@ describe("packaging", () => {
     for (const { n, c } of neg) expect(c.graders.some((g) => g.tool === "Skill" && g.max === 0), n).toBe(true);
     expect(neg.some(({ c }) => c.context?.scaffold_script === "code-repo.sh")).toBe(true);
     expect(neg.some(({ n }) => n.startsWith("reminder-"))).toBe(true);
+    // Every non-goal is covered in both languages; saved notes are also asked inside a code repository.
+    for (const kind of ["code-test", "reminder", "saved-notes", "explain"]) for (const lang of ["en", "es"]) expect(neg.some(({ n }) => n === `${kind}-${lang}`), `${kind}-${lang}`).toBe(true);
+    expect(neg.some(({ n, c }) => n.startsWith("saved-notes-") && c.context?.scaffold_script === "code-repo.sh")).toBe(true);
+    expect(cases.some(({ n, c }) => n === "review-drill-es" && c.tags.includes("should-trigger"))).toBe(true);
   });
   it("onboarding points at the plan skill", () => {
     expect(rd("plugin.json").extensions["com.openai"].onboardingSkill).toBe("./skills/chiron-plan/SKILL.md");
