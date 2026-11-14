@@ -21,7 +21,9 @@ describe("packaging", () => {
     expect(plugin(rd("plugin.json")), JSON.stringify(plugin.errors)).toBe(true);
     expect(mcp(rd("mcp.json")), JSON.stringify(mcp.errors)).toBe(true);
     expect(JSON.stringify(rd("mcp.json"))).not.toContain('"cwd"');
-    expect(rd("mcp.json").mcpServers.chiron.args[0]).toContain("${PLUGIN_ROOT}");
+    // Agent Plugins: a stdio command is bare or "./"-relative to the plugin root, and clients never expand
+    // placeholders in it. The launcher, not whatever `node` comes first on PATH, picks and checks the runtime.
+    expect(rd("mcp.json").mcpServers.chiron).toEqual({ type: "stdio", command: "./bin/chiron", args: ["mcp"] });
     // The checkout's own .mcp.json is for development: the launcher runs the freshly built server.
     expect(rd(".mcp.json").mcpServers.chiron).toEqual({ command: "./bin/chiron", args: ["mcp"] });
   });
@@ -94,7 +96,7 @@ describe("packaging", () => {
   it("one static SessionStart hook that runs the bundled CLI", () => {
     const h = rd("hooks/hooks.json").hooks;
     expect(Object.keys(h)).toEqual(["SessionStart"]);
-    expect(h.SessionStart[0].hooks[0].command).toBe("node \"${CLAUDE_PLUGIN_ROOT}/cli/chiron.js\" hook session-start");
+    expect(h.SessionStart[0].hooks[0].command).toBe('"${CLAUDE_PLUGIN_ROOT}"/bin/chiron hook session-start');
   });
   it("activation eval covers every skill and the hard negatives", () => {
     const cases = (parseYaml(fs.readFileSync("eval/activation.yaml", "utf8")) as { cases: { expect: string; prompt: string }[] }).cases;
@@ -143,6 +145,24 @@ describe("packaging", () => {
       const r = sh({ PATH: `${bin}:/usr/bin:/bin` }, ["mcp"]);
       expect(r.status).toBe(1);
       expect(lines(r.stderr)).toEqual(["chiron: Node.js 22 or newer is required (found v18.19.0)"]);
+    });
+    it("under a hook, shows the reason as a JSON systemMessage and exits 0", () => {
+      const r = sh({ PATH: fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hooknonode-")) }, ["hook", "session-start"]);
+      expect(r.status).toBe(0);
+      expect(lines(r.stderr)).toHaveLength(1);
+      expect(JSON.parse(r.stdout).systemMessage).toMatch(/^chiron: .*Node\.js 22/);
+      const bin = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hookodd-"));
+      fs.writeFileSync(path.join(bin, "node"), "#!/bin/sh\nprintf '%s\\n' 'v18\"x\\y'\n", { mode: 0o755 });
+      const odd = sh({ PATH: `${bin}:/usr/bin:/bin` }, ["hook", "session-start"]);
+      expect(JSON.parse(odd.stdout)).toEqual({ systemMessage: "chiron: cannot read the Node.js version from 'v18\"x\\y'" });
+    });
+    it("under a hook, a missing build is a systemMessage too", () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "chiron-hooknobuild-"));
+      fs.mkdirSync(path.join(root, "bin"));
+      fs.copyFileSync("bin/chiron", path.join(root, "bin", "chiron"));
+      const r = spawnSync("/bin/sh", [path.join(root, "bin", "chiron"), "hook", "session-start"], { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin` }, encoding: "utf8" });
+      expect(r.status).toBe(0);
+      expect(JSON.parse(r.stdout).systemMessage).toMatch(/^chiron: missing .*cli\/chiron\.js \(reinstall the plugin/);
     });
     it("runs the CLI with the current node", () => {
       const r = sh({ PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin` }, ["--version"]);

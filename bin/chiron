@@ -1,13 +1,25 @@
 #!/bin/sh
 # Chiron launcher. Stable across releases: hosts may pin this path.
 # `chiron mcp` serves MCP over stdio; anything else runs the CLI.
-# Any failure before Node starts is exactly one line on stderr and exit 1.
+# Any failure before Node starts is exactly one line on stderr and exit 1. Under `chiron hook` it is also a
+# {"systemMessage": ...} line on stdout and exit 0, so the host shows the reason instead of dropping it.
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
 root=$(CDPATH='' cd -- "$here/.." && pwd) || exit 1
 fail() {
   echo "chiron: $*" >&2
+  if [ "${hook:-}" = 1 ]; then
+    # JSON-escape with builtins only: PATH may hold nothing usable when this runs.
+    rest="chiron: $*" msg=
+    while [ -n "$rest" ]; do
+      c=${rest%"${rest#?}"} rest=${rest#?}
+      case $c in '"' | '\') msg="$msg\\$c" ;; [[:cntrl:]]) ;; *) msg="$msg$c" ;; esac
+    done
+    printf '{"systemMessage":"%s"}\n' "$msg"
+    exit 0
+  fi
   exit 1
 }
+[ "${1:-}" = hook ] && hook=1
 command -v node >/dev/null 2>&1 || fail "Node.js 22 or newer is required and node is not on PATH (install it from nodejs.org)"
 ver=$(node --version 2>/dev/null) || fail "node is on PATH but does not run"
 major=${ver#v}
