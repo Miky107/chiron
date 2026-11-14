@@ -115,6 +115,7 @@ verified() {
 # download dir asset version: download from the first source that has the files, verify both the archive and the binary, then rename into place.
 download() {
   mkdir -p "$1" 2>/dev/null || note "cannot create $1" || return 1
+  sweep "$1"
   tmp=$(mktemp -d "$1/.download.XXXXXX" 2>/dev/null) || note "cannot write in $1" || return 1
   got=''
   for src in $(sources); do "from_$src" "$tmp" "$3" SHA256SUMS "$2.gz" && got=1 && break; done
@@ -130,6 +131,14 @@ download() {
   rm -rf "$tmp"
   [ "$ok" = 0 ] || note "cannot move the binary into $1" || return 1
   prune "$1"
+}
+# sweep removes what downloads that were killed (the host ended the session) left: tens of MB each. A live download
+# touches its folder at least every 5 minutes (curl's --max-time per file), so one older than 15 minutes is dead.
+sweep() {
+  for t in "$1"/.download.*; do
+    [ -d "$t" ] && [ -n "$(find "$t" -prune -mmin +15 2>/dev/null)" ] && rm -rf "$t"
+  done
+  return 0
 }
 # prune keeps only the current version's binary: every other <data>/bin/<version>/ is left over from an update.
 prune() {

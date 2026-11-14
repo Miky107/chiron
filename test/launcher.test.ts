@@ -141,6 +141,16 @@ describe("bin/chiron runtime choice", () => {
     expect(fs.readdirSync(path.join(data, "bin"))).toEqual([VERSION]);
   });
 
+  it("removes what a killed download left, but not a download still running", () => {
+    const root = plugin(), data = tmp("data");
+    const dead = path.join(cached(data), ".download.dead"), live = path.join(cached(data), ".download.live");
+    for (const d of [dead, live]) fs.mkdirSync(d, { recursive: true }), fs.writeFileSync(path.join(d, `${ASSET}.gz`), "partial");
+    const hourAgo = new Date(Date.now() - 3600_000);
+    fs.utimesSync(dead, hourAgo, hourAgo);
+    launch(root, ["--version"], { data, rel: release() });
+    expect(fs.readdirSync(cached(data)).sort()).toEqual([".download.live", ".verified", "SHA256SUMS", "chiron"]);
+  });
+
   it("a source checkout runs only Node and never downloads", () => {
     const root = plugin({ source: true }), data = tmp("data"), rel = release();
     expect(launch(root, ["--version"], { data, rel, node: true }).stdout.trim()).toBe("node-cli --version");
