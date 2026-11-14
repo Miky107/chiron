@@ -36,8 +36,10 @@ for (const f of ["plugin.json", "mcp.json", "LICENSE", "README.md"]) {
 }
 execFileSync("node", [join(root, "scripts/embed-skills.mjs"), "--check"], { stdio: "inherit" });
 for (const d of [".claude-plugin", "bin", "server", "cli", "skills", "agents", "hooks", "assets", "docs"]) {
-  // skills/_shared is the embed source; every SKILL.md already carries it, so it does not ship.
-  const filter = (src) => !src.includes(join("skills", "_shared"));
+  // skills/_shared is the embed source; every SKILL.md already carries it, so it does not ship. The checkout's
+  // .claude-plugin/marketplace.json is the source repository's catalog, not part of the plugin: the branch's own
+  // catalog (from marketplace/) lists the plugin by the relative path ./plugins/chiron.
+  const filter = (src) => !src.includes(join("skills", "_shared")) && !src.endsWith(join(".claude-plugin", "marketplace.json"));
   if (existsSync(join(root, d))) cpSync(join(root, d), join(plug, d), { recursive: true, filter });
 }
 // The checkout's .mcp.json is for development; the plugin starts its server through the stable launcher.
@@ -50,14 +52,28 @@ writeFileSync(
   join(plug, "package.json"),
   JSON.stringify({ name: "chiron", version: pkg.version, type: "module", private: true, license: pkg.license }, null, 2) + "\n",
 );
-// The generated branch carries its own install notes; the catalogs are copied from marketplace/.
+// The generated branch carries its own install notes; the catalogs are copied from marketplace/. The branch's catalog
+// lists the plugin by a relative path, which a project's .claude/settings.json alone can install (an external source
+// would need user settings).
+const projectSettings = JSON.stringify(
+  { extraKnownMarketplaces: { chiron: { source: { source: "github", repo: "miguelcsx/chiron", ref: "marketplace" } } }, enabledPlugins: { "chiron@chiron": true } },
+  null,
+  2,
+);
 writeFileSync(
   join(out, "README.md"),
   `# Chiron plugin marketplace
 
 Generated from https://github.com/miguelcsx/chiron by CI. Do not edit by hand.
 
-- Claude Code: \`claude plugin marketplace add miguelcsx/chiron\`, then \`claude plugin install chiron@chiron\`.
+- Claude Code: \`claude plugin marketplace add miguelcsx/chiron@marketplace\`, then \`claude plugin install chiron@chiron\`.
+  Or declare it in a project's \`.claude/settings.json\`; once the folder is trusted that file is enough (run
+  \`/reload-plugins\`, or set \`CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1\` for a \`claude -p\` run):
+
+\`\`\`json
+${projectSettings}
+\`\`\`
+
 - Codex: \`codex plugin marketplace add miguelcsx/chiron --ref marketplace\`, then \`codex plugin add chiron@chiron\`.
 `,
 );

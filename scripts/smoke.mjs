@@ -22,3 +22,11 @@ console.log("smoke ok:", dir);
 const { stdioCheck } = await import("./stdio-check.mjs");
 const mcp = await stdioCheck("build/marketplace/plugins/chiron", { env: { PATH: process.env.PATH, CHIRON_CONFIG_DIR: cfg, CHIRON_RUNTIME: "node" } }).catch((e) => { console.error("FAIL stdio", e.message); process.exit(1); });
 console.log(`stdio ok: ${mcp.tools} tools over ${mcp.protocol}`);
+
+// The branch's catalog lists the plugin by a relative path (so a project's settings alone can install it), and the
+// plugin folder carries no catalog of its own.
+const { existsSync, readFileSync } = await import("node:fs");
+const catalog = JSON.parse(readFileSync("build/marketplace/.claude-plugin/marketplace.json", "utf8"));
+if (catalog.plugins.map((p) => p.source).join() !== "./plugins/chiron") { console.error("FAIL catalog source", catalog.plugins); process.exit(1); }
+if (existsSync("build/marketplace/plugins/chiron/.claude-plugin/marketplace.json")) { console.error("FAIL the plugin folder ships a catalog"); process.exit(1); }
+console.log("catalog ok: ./plugins/chiron");
