@@ -5,7 +5,6 @@ import { iso } from "../core/clock.js";
 import { ChironError } from "../core/errors.js";
 import { CHIRON_DIR, SCHEMAS, VERSION } from "../core/version.js";
 import { progress as progressOf } from "../domain/progress.js";
-import { reviewQueue, type DueItem } from "../domain/review.js";
 import { compsOf, effective, groupBy } from "../domain/evidence.js";
 import { validateActivity, validateAssessment, validateAttempt, validateRediscovery, validateReview, worstAssistance } from "../domain/rules.js";
 import {
@@ -228,11 +227,7 @@ export async function recordReview(ctx: Ctx, i: ReviewInput) {
   const rec = { schema: SCHEMAS.review, id: newId(PREFIX.review, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), artifacts, ...rest, outcome: der.outcome, assistance: der.assistance, hint_rung: der.hint_rung, easy_accepted: der.easy_accepted } as Review;
   const review = await persist(ctx, "review", rec);
   const after = await loadStudy(ctx);
-  const next = reviewQueue(after.d, ctx.rt.clock.now(), true).find((q) => q.competency === review.competency);
-  return {
-    created: true, review, ...reviewResult(after.d, review, ctx.rt.clock.now()), warnings: der.warnings,
-    next_review: next ? { due_at: next.due_at, review_step: next.review_step } : null,
-  };
+  return { created: true, review, ...reviewResult(after.d, review, ctx.rt.clock.now()), warnings: der.warnings };
 }
 
 export interface RediscoveryInput { body: RediscoveryBody; artifacts: ArtifactSpec[] }
@@ -249,10 +244,6 @@ export async function recordRediscovery(ctx: Ctx, i: RediscoveryInput) {
 // ───────── read models ─────────
 export async function getProgress(ctx: Ctx, competency?: string, view: ProgressView = "competencies", limit?: number) {
   return progressView(ctx, { competency, view, limit });
-}
-export async function getReviewQueue(ctx: Ctx, includeNotDue: boolean): Promise<{ due: DueItem[]; problems: Problem[] }> {
-  const d = await loadAll(ctx, ["activity", "assessment", "review"]);
-  return { due: reviewQueue(d, ctx.rt.clock.now(), includeNotDue), problems: d.problems };
 }
 
 export async function exportSummary(ctx: Ctx): Promise<{ format: "markdown"; content: string }> {

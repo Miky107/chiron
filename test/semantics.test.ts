@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { systemClock } from "../src/core/clock.js";
 import { invoke } from "../src/tools/registry.js";
 import { ctx } from "../src/tools/common.js";
-import { getReviewQueue } from "../src/storage/store.js";
 import type { Runtime } from "../src/storage/project.js";
 
 // Regression tests for evidence semantics: what counts as corroboration, review start and confident error.
@@ -29,7 +28,6 @@ async function solve(outcome: string, level: string, assistance = "none", attemp
   return data("chiron_assessment_record", { activity_id: act, attempt_ids: [att], assessment: body(outcome, level, over) });
 }
 const progress = async () => (await data("chiron_progress", { competency: "c" })).competencies[0];
-const queue = async () => (await getReviewQueue(await ctx(rt, { project_root: dir }, { discover: false }), true)).due as any[];
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "chiron-sem-"));
@@ -45,12 +43,10 @@ describe("evidence semantics", () => {
     const p = await progress();
     expect(p.level_status).toBe("provisional");
     expect(p.suggested_next).toMatch(/applying the feedback/);
-    expect(await queue()).toEqual([]);
   });
   it("keeps generated work at exposure and out of the review ladder", async () => {
     await solve("meets", "exposure", "generated");
     expect((await progress()).level_reached).toBe("exposure");
-    expect(await queue()).toEqual([]);
   });
   it("counts a confident answer with a misconception as a confident error", async () => {
     await solve("partially_meets", "guided_application", "none", { self_confidence: "high" }, { misconceptions: [{ tag: "sign", description: "drops the sign" }] });

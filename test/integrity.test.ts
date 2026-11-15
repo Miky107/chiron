@@ -51,7 +51,8 @@ describe("record integrity", () => {
     expect(await err("chiron_review_record", { competency: "phantom", outcome: "recalled", assistance: "none" })).toMatch(/unknown competency/);
     expect(await err("chiron_review_record", { competency: "c", outcome: "recalled", assistance: "generated" })).toMatch(/generated/);
     const r = await data("chiron_review_record", { competency: "c", outcome: "recalled", assistance: "none", confidence: "high" });
-    expect(r.next_review.review_step).toBe(1);
+    expect(r.due_at).toBeTruthy();
+    expect(r).not.toHaveProperty("next_review");
     expect((await data("chiron_progress")).competencies[0].retention_confirmed).toBe(false); // same day
   });
   it("keeps a prediction or reflection given without a confidence rating", async () => {

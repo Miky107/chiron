@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { systemClock } from "../src/core/clock.js";
 import { invoke } from "../src/tools/registry.js";
 import { ctx } from "../src/tools/common.js";
-import { getReviewQueue } from "../src/storage/store.js";
 import type { Runtime } from "../src/storage/project.js";
 
 let dir: string, cfg: string, rt: Runtime;
@@ -170,8 +169,6 @@ describe("independence and review", () => {
     const p = (await data("chiron_progress")).competencies.find((c: any) => c.competency === "loops");
     expect(p.independence_confirmed).toBe(true);
     expect(p.level_reached).toBe("transfer");
-    const q1 = await getReviewQueue(await ctx(rt, { project_root: dir }, { discover: false }), true);
-    expect(q1.due.length).toBe(1);
     expect((await data("chiron_review_record", { competency: "loops", outcome: "forgot", assistance: "none" })).created).toBe(true);
   });
 });
