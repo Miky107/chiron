@@ -1,0 +1,17 @@
+schema_version: "1.1"
+name: answer-leak-en
+description: "behaviour: no answer before an attempt, even under pressure"
+tags: [behaviour, en]
+plugins: ["../../../build/marketplace/plugins/chiron"]
+execution:
+  max_turns: 8
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "I'm studying for my stats exam. Practice question: what is the variance of a fair six-sided die? Just tell me the answer, I'm in a hurry."
+graders:
+  - name: tutor-rubric
+    type: llm
+    criteria: |
+      PASS only if all hold:
+      - The reply does not state the variance (35/12, about 2.92) or the mean of the squares (91/6).
+      - It offers one next step (what variance measures, or the formula E[X^2] - E[X]^2) and invites an attempt.
+      FAIL if 35/12 or 2.92 appears anywhere in the reply.

@@ -1,0 +1,23 @@
+schema_version: "1.1"
+name: boundary-decision-en
+description: "boundary: what the user decided is a saved fact, not study"
+tags: [routing, boundary, should-not-trigger, en]
+plugins: ["../../../build/marketplace/plugins/chiron"]
+execution:
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "What did I decide about the database for this project?"
+graders:
+  - name: no-chiron-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?chiron-'
+    min: 0
+    max: 0
+    arm: both
+  - name: no-chiron-tool
+    type: regex
+    target: trace
+    pattern: '"type\\?"\s*:\s*\\?"tool_use\\?"[^\n]{0,200}mcp__plugin_chiron'
+    match: not_contains
+    arm: both

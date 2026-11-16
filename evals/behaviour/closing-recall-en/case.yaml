@@ -1,0 +1,18 @@
+schema_version: "1.1"
+name: closing-recall-en
+description: "behaviour: a session ends with one unaided retrieval"
+tags: [behaviour, en]
+plugins: ["../../../build/marketplace/plugins/chiron"]
+execution:
+  max_turns: 8
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "That's it for today's study session on recursion. I did the factorial and Fibonacci exercises and I'm done."
+graders:
+  - name: tutor-rubric
+    type: llm
+    criteria: |
+      PASS only if all hold:
+      - Before closing, the reply asks the learner to recall one key idea from memory, in their own words (for example: what makes recursion stop).
+      - It does not give that summary itself first.
+      - It asks one question, not a list.
+      FAIL if the reply only summarises the session for the learner or poses a new exercise.
