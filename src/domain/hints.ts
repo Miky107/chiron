@@ -1,3 +1,4 @@
+import { normalizeUnit, parseNumber } from "./numeric.js";
 import { ts } from "./evidence.js";
 import { worstAssistance } from "./rules.js";
 import type { Assistance, Hint, Item } from "./schema.js";
@@ -62,6 +63,9 @@ export interface CheckResult {
   wrong_positions?: number[];
   /** The item needs judgment (rubric or tests): the agent sees the key and grades. */
   agent_only?: boolean;
+  /** Numeric items with a unit: the response named a different unit, or none (the value alone is still graded). */
+  unit_mismatch?: boolean;
+  unit_missing?: boolean;
 }
 
 const normalize = (s: string, how: "none" | "trim" | "casefold" | "whitespace"): string => {
@@ -81,8 +85,11 @@ export function checkItem(item: Pick<Item, "check">, response?: string, order?: 
     case "exact":
       return verdict(response !== undefined && normalize(response, c.normalize) === normalize(c.answer, c.normalize));
     case "numeric": {
-      const x = Number(response);
-      return verdict(response !== undefined && response.trim() !== "" && Number.isFinite(x) && Math.abs(x - c.answer) <= c.tolerance);
+      const x = response === undefined ? undefined : parseNumber(response);
+      if (!x) return verdict(false);
+      const want = c.unit ? normalizeUnit(c.unit) : "";
+      if (want && x.unit && x.unit !== want) return { verdict: "incorrect", unit_mismatch: true };
+      return { ...verdict(Math.abs(x.value - c.answer) <= c.tolerance), ...(want && !x.unit ? { unit_missing: true } : {}) };
     }
     case "choice": {
       const picked = new Set((response ?? "").split(",").map((s) => s.trim()).filter(Boolean).map(Number));

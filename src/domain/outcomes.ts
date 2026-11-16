@@ -26,13 +26,14 @@ const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
 /** Trials with a prediction, in (from, to]. */
 const predicted = (trials: Trial[], from: number, to: number) => trials.filter((t) => t.r_pred !== undefined && t.t > from && t.t <= to);
 
-export interface CalibrationBin { bin: string; n: number; predicted: number; observed: number }
-export interface Calibration { rmse_bins: number; bins: CalibrationBin[] }
+export interface ModelCalibrationBin { bin: string; n: number; predicted: number; observed: number }
+export interface ModelCalibration { rmse_bins: number; bins: ModelCalibrationBin[] }
 /**
  * Predicted against observed recall over the 28 days up to `to`, in bins of 0.1 (§3; the FSRS benchmark's RMSE(bins),
  * weighted by bin size). Null under 50 trials with a prediction: one learner's week is noise.
  */
-export function calibration(trials: Trial[], to: number): Calibration | null {
+/** How well the memory model's predicted recall matched what happened (not the learner's confidence). */
+export function modelCalibration(trials: Trial[], to: number): ModelCalibration | null {
   const set = predicted(trials, to - CALIBRATION_DAYS * DAY, to);
   if (set.length < CALIBRATION_MIN_N) return null;
   const byBin = new Map<number, Trial[]>();
@@ -46,7 +47,7 @@ export function calibration(trials: Trial[], to: number): Calibration | null {
   return { rmse_bins: Math.round(Math.sqrt(sq / set.length) * 1000) / 1000, bins };
 }
 
-export interface Retention { observed: Ratio; predicted: number | null; target: number; verdict: Verdict; calibration_4w: Calibration | null }
+export interface Retention { observed: Ratio; predicted: number | null; target: number; verdict: Verdict; calibration_4w: ModelCalibration | null }
 /**
  * First tries a day or more after the last one in (from, to], against the retention target of their units' goals
  * (the highest active goal's target, or 0.9, when there are none in the window).
@@ -59,7 +60,7 @@ export function retention(d: StudyData, trials: Trial[], states: Map<string, Mem
   return {
     observed: ratio(k, set.length),
     predicted: set.length ? r2(mean(set.map((t) => t.r_pred!))) : null,
-    target, verdict: retentionVerdict(k, set.length, target), calibration_4w: calibration(trials, to),
+    target, verdict: retentionVerdict(k, set.length, target), calibration_4w: modelCalibration(trials, to),
   };
 }
 

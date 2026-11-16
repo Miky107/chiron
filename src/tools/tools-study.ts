@@ -18,11 +18,12 @@ export const STUDY_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_session_end", title: "End a study session", annotations: append,
-    description: "Close a session. Before calling: run a closing retrieval (the learner writes the key ideas from memory) and ask when and where they will study next. Returns minutes, counts and warnings for anything skipped.",
+    description: "Close a session. Before calling: run a closing retrieval (the learner writes the key ideas from memory; pass their own words, unedited, as closing_recall) and ask when and where they will study next. Returns minutes, counts and warnings for anything skipped.",
     shape: withSel({
       session_id: recordId, end_reason: z.enum(["done", "budget", "learner_stopped", "interrupted"]).default("done"),
       next_intention_when: z.string().min(1).max(200).optional(), next_intention_where: z.string().max(200).optional(),
       learner_share: z.number().min(0).max(1).optional().describe("Rough share of the session the learner spent producing answers or code (0-1)."), note: z.string().max(2000).optional(),
+      closing_recall: z.string().max(4000).optional().describe("The learner's closing retrieval in their own words, written from memory; never your summary."),
     }),
     run: async (rt, a, o) => endSession(await ctx(rt, a, o), a),
   }),

@@ -49,6 +49,7 @@ export const sessionEndSchema = z
     minutes: z.number().min(0).max(1440),
     end_reason: z.enum(["done", "budget", "learner_stopped", "interrupted", "inferred"]),
     next_intention: z.string().max(500).optional(),
+    closing_recall: z.string().max(4000).optional(),
     /** Share of the session the learner spent producing (vs reading or listening), 0-1. */
     learner_share: z.number().min(0).max(1).optional(),
     note: z.string().max(2000).optional(),
@@ -72,7 +73,7 @@ export const ITEM_MINUTES: Record<ItemKind, number> = {
 
 export const itemCheckSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("exact"), answer: z.string().min(1).max(2000), normalize: z.enum(["none", "trim", "casefold", "whitespace"]).default("trim") }).strict(),
-  z.object({ mode: z.literal("numeric"), answer: z.number(), tolerance: z.number().min(0).default(0) }).strict(),
+  z.object({ mode: z.literal("numeric"), answer: z.number(), tolerance: z.number().min(0).default(0), unit: z.string().min(1).max(40).optional() }).strict(),
   z.object({ mode: z.literal("choice"), options: z.array(z.string().min(1).max(500)).min(2).max(12), correct: z.array(z.number().int().min(0)).min(1) }).strict(),
   z.object({ mode: z.literal("order"), lines: z.array(z.string().max(500)).min(2).max(60), distractors: z.array(z.string().max(500)).default([]) }).strict(),
   z.object({ mode: z.literal("tests"), lab_id: recordId }).strict(),

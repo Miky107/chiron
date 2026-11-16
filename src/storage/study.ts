@@ -94,7 +94,7 @@ export async function startSession(ctx: Ctx, i: { goal_id?: string | undefined; 
   return { session, resumed: false, ...(closed ? { closed_inferred: closed } : {}), plan: p };
 }
 
-export interface SessionEndInput { session_id: string; end_reason: SessionEnd["end_reason"]; next_intention_when?: string | undefined; next_intention_where?: string | undefined; learner_share?: number | undefined; note?: string | undefined }
+export interface SessionEndInput { session_id: string; end_reason: SessionEnd["end_reason"]; next_intention_when?: string | undefined; next_intention_where?: string | undefined; learner_share?: number | undefined; note?: string | undefined; closing_recall?: string | undefined }
 export async function endSession(ctx: Ctx, i: SessionEndInput) {
   const { d } = await loadStudy(ctx);
   const s = need((d.sessions ?? []).find((x) => x.id === i.session_id), `session ${i.session_id}`);
@@ -105,14 +105,15 @@ export async function endSession(ctx: Ctx, i: SessionEndInput) {
   const rec: SessionEnd = {
     schema: SCHEMAS.session_end, ...base(ctx, PREFIX.session), session_id: s.id, ended_at: iso(now), minutes: Math.min(1440, minutes), end_reason: i.end_reason,
     ...(next ? { next_intention: next } : {}), ...(i.learner_share !== undefined ? { learner_share: i.learner_share } : {}), ...(i.note ? { note: i.note } : {}),
+    ...(i.closing_recall?.trim() ? { closing_recall: i.closing_recall.trim() } : {}),
   };
   await persist(ctx, "session_end", rec);
   const attempts = d.attempts.filter((a) => a.session_id === s.id);
   const reviews = d.reviews.filter((r) => r.session_id === s.id);
   const warnings: string[] = [];
   if (i.learner_share !== undefined && i.learner_share < PASSIVE_SHARE) warnings.push(`the learner produced for ${Math.round(i.learner_share * 100)}% of the session; aim for more of their own retrieval and problem solving next time`);
-  const closing = reviews.some((r) => Date.parse(r.performed_at) >= now.getTime() - 10 * 60_000);
-  if (!closing && (attempts.length || reviews.length)) warnings.push("no closing retrieval recorded: before stopping, ask the learner to write the key ideas from memory");
+  const closing = !!rec.closing_recall || reviews.some((r) => Date.parse(r.performed_at) >= now.getTime() - 10 * 60_000);
+  if (!closing && (attempts.length || reviews.length)) warnings.push("no closing retrieval recorded: before stopping, ask the learner to write the key ideas from memory and pass their words as closing_recall");
   if (!next) warnings.push("no next intention: ask when and where the learner will study next");
   return { minutes: rec.minutes, attempts: attempts.length, reviews: reviews.length, closing_retrieval: closing, warnings };
 }

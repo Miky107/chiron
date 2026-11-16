@@ -39,10 +39,12 @@ Distributed practice beats massed practice. The best gap grows with how long the
 
 **In Chiron**
 
-- The review queue uses intervals of 1, 3, 7, 14, 30, 60 and 120 days. Unassisted recall moves up a step. Assisted recall holds. Partial recall steps back. Forgetting restarts at one day.
+- Each review unit carries an FSRS-6 memory state (difficulty and stability). Its due date is the day predicted recall falls to the retention target: 0.9 by default, or the highest target among the active goals that include it. Intervals are whole days with a small deterministic fuzz, capped at 365.
+- Only first tries move the state: a retry on the same study day is recorded but not counted. Assisted recall counts as a weaker grade, never as an unaided success.
+- `chiron_review_record` returns that single FSRS due date.
 - `chiron-review` relearns to criterion within the session, but records the outcome of the first unaided try.
 
-**Limits:** the specific intervals are a reasonable heuristic, not an optimum from the literature. Chiron does not model individual forgetting curves. Fitted schedulers exist (e.g. Ye, J., Su, J., & Cao, Y. (2022). A stochastic shortest path algorithm for optimizing spaced repetition scheduling. *KDD '22*. doi:10.1145/3534678.3539081), but they need many reviews per item. Chiron schedules competencies, not flashcards, and has too little data for that.
+**Limits:** Chiron uses the published FSRS-6 default parameters (Ye, J., Su, J., & Cao, Y. (2022). A stochastic shortest path algorithm for optimizing spaced repetition scheduling. *KDD '22*. doi:10.1145/3534678.3539081) and does not fit them to the learner: fitting needs far more reviews than a single learner's competencies produce. The outcomes view reports how well the model's predicted recall matched what happened (`calibration_4w`, from 50 predictions in four weeks), so a poor fit is visible.
 
 ## 4. Interleaving
 
@@ -106,12 +108,14 @@ Learners are often poorly calibrated, and fluent study inflates confidence. Erro
 
 **In Chiron**
 
-- Attempts can carry `self_assessment` (`confidence`, `predicted_outcome`, `reflection`), captured before feedback.
+- Attempts can carry `self_assessment` (`confidence_pct` from 0 to 100, `predicted_outcome`, `reflection`), captured before feedback. Reviews can carry `confidence_pct` too.
 - Progress reports the `calibration` counts, including `high_confidence_errors` (a confident failure, or a confident answer with a recorded misconception), and flags persistent overconfidence.
-- Reviews can also carry the learner's `confidence`, and calibration counts them (recalled as correct, forgot as an error).
+- Calibration counts reviews as well (recalled as correct, forgot as an error).
+- The progress view `calibration` reports, over rated first tries, a Brier score, mean overconfidence in points, a five-bin calibration curve and a four-week trend. Under 10 rated tries it shows counts only.
+- A confident error (75% or more) gets two follow-ups: a retest after about 2 days, then one about a week later on a different variant.
 - `chiron-assess` tells the learner plainly when a confident answer was wrong, and `chiron-review` revisits such errors later.
 
-**Limits:** the measure is coarse, with three confidence levels and counts only. It is not a calibration curve.
+**Limits:** a single learner rarely reaches enough rated tries per competency for a per-competency curve; the curve is meaningful over all competencies first. Confidence is self-reported and can be anchored by the tutor's tone, so it is asked before any feedback.
 
 ## 9. Misconceptions and conceptual change
 
@@ -233,11 +237,11 @@ Conceptual and procedural knowledge grow together. Comparing methods builds flex
 | Corroboration | 2 distinct activities, fully met (`meets`), at or above the level | The minimum that is not a single observation; partly met work also shows errors, so it does not corroborate. |
 | Mastery claim | independence, retention, no open misconception, and 2 distinct unassisted full problems at `independent_solution` or above | One unaided task is weak evidence; a second, different one rules out a lucky or familiar item. |
 | Prerequisite met | `guided_application` or higher | Enough to build on with support. |
-| Review intervals | 1, 3, 7, 14, 30, 60, 120 days | An expanding schedule in line with the spacing literature, not fitted to individuals. |
+| Review scheduling | FSRS-6 default parameters, retention target 0.9 (or the goal's), intervals capped at 365 days | A published, well-tested memory model; too little data per learner to fit it. |
+| Confidence bands | high ≥ 75%, low ≤ 40%; Brier and curve from 10 rated first tries | Below that, a score is noise and counts are shown instead. |
 | Overconfidence flag | at least 2 overconfident attempts, and at least half of the rated ones | Avoids flagging a single slip. |
 | Retention lapse | a `forgot` review after the last unassisted success | Successive relearning: forgetting resets the evidence until it is retrieved again. |
 | Independence | unassisted, full-problem transfer task assessed at `transfer` or above | A worked or completed transfer task, or one judged below transfer, does not show independent transfer. |
 | Future-time guard | times more than 5 minutes ahead are rejected; a review counts at the earlier of `performed_at` and `created_at` | A post-dated record could otherwise fake a delay and satisfy retention. |
-| Review ladder start | the first fully met assessment whose answer was not generated; a later `does_not_meet` counts as forgetting | Review only spaces what was learned; partly met or copied work is not yet learned, and failing again restarts the schedule. |
 | Confident error | high confidence and either `does_not_meet` or a recorded misconception | A specific misconception held confidently is the target of hypercorrection even inside partly correct work. |
 | Inconclusive work | asks for a resubmission or reassessment, and infers nothing | Unreadable or incomplete work is no evidence either way. |

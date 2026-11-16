@@ -1,6 +1,7 @@
 import { levelIndex } from "./rules.js";
 import { LEVELS, type Activity, type Assessment, type ExternalRef, type Item, type Level, type Review } from "./schema.js";
-import { calibration, compsOf, effective, evidencedLevel, groupBy, isSuccess, reviewTime, type Calibration } from "./evidence.js";
+import { confidenceCounts, type ConfidenceCounts } from "./calibration.js";
+import { compsOf, effective, evidencedLevel, groupBy, isSuccess, reviewTime } from "./evidence.js";
 import { mastery, misconceptionState, type MasteryCondition, type Status } from "./mastery.js";
 import { memoryStates, trialsOf, type MemoryState, type StudyData, type Trial } from "./memory.js";
 
@@ -38,7 +39,7 @@ export interface CompetencyProgress {
   prerequisites: string[];
   /** External references on the competency and its live items, deduplicated and passed through as given. */
   refs: ExternalRef[];
-  calibration: Calibration;
+  calibration: ConfidenceCounts;
   uncertainty: string[];
   suggested_next: string;
   rationale: string;
@@ -139,7 +140,7 @@ export function progress(d: StudyData, filter?: string, opts: ProgressOpts = {})
     const f = all.get(c)!;
     const blocked = (d.competencies[c]?.prerequisites ?? []).filter((p) => p !== c && !prereqMet(all.get(p)));
     const status = f.best === "none" ? "none" : f.supporting >= 2 ? "corroborated" : "provisional";
-    const cal = calibration(f.as, attemptsById, f.revs);
+    const cal = confidenceCounts(f.as, attemptsById, f.revs);
     const uncertainty: string[] = [];
     if (f.as.length === 0) uncertainty.push("no assessed evidence yet");
     if (f.as.some((a) => a.interpretation_uncertain)) uncertainty.push("some work was ambiguous to interpret");

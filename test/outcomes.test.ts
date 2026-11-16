@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoryStates, trialsOf, type Trial } from "../src/domain/memory.js";
-import { calibration, leeches, retentionVerdict, transfer } from "../src/domain/outcomes.js";
+import { modelCalibration as calibration, leeches, retentionVerdict, transfer } from "../src/domain/outcomes.js";
 import { acquire, act, asm, at, item, now, rev, study, T0 } from "./helpers/fixtures.js";
 import { harness } from "./helpers/harness.js";
 
