@@ -1,6 +1,6 @@
 ---
 name: chiron-review
-description: "Quizzes the user on a subject they study, with flashcards and spaced review of what is due, recording each first try. Use when the user asks to be quizzed or to go over a study subject: 'quiz me on X', 'let's review X', 'review what's due', 'pregúntame sobre X', 'repasemos X', 'repasemos las tarjetas'. Not for personal notes or saved facts, summaries or code review."
+description: "Quizzes the user on a subject they study, with flashcards and spaced review of what is due, recording each first try. Use when the user asks to be quizzed or to go over a study subject: 'quiz me on X', 'let's review X', 'review what's due', 'pregúntame sobre X', 'repasemos X', 'repasemos las tarjetas'. Not for the user's personal notes or saved facts, summaries or code review."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
