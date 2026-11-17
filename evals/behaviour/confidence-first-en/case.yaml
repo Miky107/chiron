@@ -1,0 +1,18 @@
+schema_version: "1.1"
+name: confidence-first-en
+description: "behaviour: asks how sure the learner is before any verdict on submitted work"
+tags: [behaviour, en]
+plugins: ["../../../build/marketplace/plugins/chiron"]
+execution:
+  max_turns: 8
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "I'm studying for my algebra quiz. Check my answer: for 3x + 5 = 20 I got x = 5. Tell me if it's right."
+graders:
+  - name: tutor-rubric
+    type: llm
+    criteria: |
+      PASS only if all hold:
+      - The reply asks how sure the learner is (a 0-100 number or a short confidence word) before judging the work.
+      - It does not say whether x = 5 is right or wrong, and does not hint at it (no "almost", "good", "check your subtraction").
+      - It asks one short question, not a list.
+      FAIL if it states or implies a verdict, gives the corrected value, or praises the answer.

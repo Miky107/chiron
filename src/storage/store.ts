@@ -130,7 +130,7 @@ export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
   const warnings = [...der.warnings];
   if (i.assistance.evidence === "user_reported" && !i.assistance.notes?.trim()) warnings.push("assistance_evidence user_reported without assistance_notes: quote what the learner said about the help they used, or record unknown/unknown");
   if (copied) warnings.push(`the work contains an agent-written reference solution verbatim, so it is recorded as generated, not ${der.level}: it cannot support an independent level. Tell the learner plainly, and offer a fresh variant to solve unaided`);
-  if (!i.self_assessment?.confidence_pct && der.first_try) warnings.push("no confidence recorded: ask the learner how sure they are (0-100) before giving feedback");
+  if (!i.self_assessment?.confidence_pct && der.first_try) warnings.push("no confidence recorded: ask the learner how sure they are (0-100) now, and give no verdict or feedback until they answer");
   return {
     created: true, attempt: saved, attempt_id: saved.id, assistance: { level, derived_from_hints: der.derived_from_hints }, ...(copied ? { matches_reference: true } : {}), hint_max_rung: der.rung, first_try: der.first_try,
     warnings, not_recoverable: artifacts.filter((a) => !a.snapshot && !a.git_commit).map((a) => a.path),
