@@ -17643,7 +17643,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.4.2" : "0.0.0-dev";
+    VERSION = true ? "0.4.3" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
@@ -18072,6 +18072,7 @@ var init_schema_v2 = __esm({
       minutes: external_exports.number().min(0).max(1440),
       end_reason: external_exports.enum(["done", "budget", "learner_stopped", "interrupted", "inferred"]),
       next_intention: external_exports.string().max(500).optional(),
+      closing_recall: external_exports.string().max(4e3).optional(),
       /** Share of the session the learner spent producing (vs reading or listening), 0-1. */
       learner_share: external_exports.number().min(0).max(1).optional(),
       note: external_exports.string().max(2e3).optional()
@@ -18124,7 +18125,7 @@ var init_schema_v2 = __esm({
     };
     itemCheckSchema = external_exports.discriminatedUnion("mode", [
       external_exports.object({ mode: external_exports.literal("exact"), answer: external_exports.string().min(1).max(2e3), normalize: external_exports.enum(["none", "trim", "casefold", "whitespace"]).default("trim") }).strict(),
-      external_exports.object({ mode: external_exports.literal("numeric"), answer: external_exports.number(), tolerance: external_exports.number().min(0).default(0) }).strict(),
+      external_exports.object({ mode: external_exports.literal("numeric"), answer: external_exports.number(), tolerance: external_exports.number().min(0).default(0), unit: external_exports.string().min(1).max(40).optional() }).strict(),
       external_exports.object({ mode: external_exports.literal("choice"), options: external_exports.array(external_exports.string().min(1).max(500)).min(2).max(12), correct: external_exports.array(external_exports.number().int().min(0)).min(1) }).strict(),
       external_exports.object({ mode: external_exports.literal("order"), lines: external_exports.array(external_exports.string().max(500)).min(2).max(60), distractors: external_exports.array(external_exports.string().max(500)).default([]) }).strict(),
       external_exports.object({ mode: external_exports.literal("tests"), lab_id: recordId }).strict(),
@@ -20779,9 +20780,9 @@ var require_stringifyNumber = __commonJS({
     function stringifyNumber({ format, minFractionDigits, tag: tag2, value }) {
       if (typeof value === "bigint")
         return String(value);
-      const num = typeof value === "number" ? value : Number(value);
-      if (!isFinite(num))
-        return isNaN(num) ? ".nan" : num < 0 ? "-.inf" : ".inf";
+      const num2 = typeof value === "number" ? value : Number(value);
+      if (!isFinite(num2))
+        return isNaN(num2) ? ".nan" : num2 < 0 ? "-.inf" : ".inf";
       let n = Object.is(value, -0) ? "-0" : JSON.stringify(value);
       if (!format && minFractionDigits && (!tag2 || tag2 === "tag:yaml.org,2002:float") && /^-?\d/.test(n) && !n.includes("e")) {
         let i = n.indexOf(".");
@@ -20821,8 +20822,8 @@ var require_float = __commonJS({
       test: /^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+$/,
       resolve: (str) => parseFloat(str),
       stringify(node) {
-        const num = Number(node.value);
-        return isFinite(num) ? num.toExponential() : stringifyNumber.stringifyNumber(node);
+        const num2 = Number(node.value);
+        return isFinite(num2) ? num2.toExponential() : stringifyNumber.stringifyNumber(node);
       }
     };
     var float = {
@@ -21261,8 +21262,8 @@ var require_float2 = __commonJS({
       test: /^[-+]?(?:[0-9][0-9_]*)?(?:\.[0-9_]*)?[eE][-+]?[0-9]+$/,
       resolve: (str) => parseFloat(str.replace(/_/g, "")),
       stringify(node) {
-        const num = Number(node.value);
-        return isFinite(num) ? num.toExponential() : stringifyNumber.stringifyNumber(node);
+        const num2 = Number(node.value);
+        return isFinite(num2) ? num2.toExponential() : stringifyNumber.stringifyNumber(node);
       }
     };
     var float = {
@@ -21464,23 +21465,23 @@ var require_timestamp = __commonJS({
     function parseSexagesimal(str, asBigInt) {
       const sign = str[0];
       const parts = sign === "-" || sign === "+" ? str.substring(1) : str;
-      const num = (n) => asBigInt ? BigInt(n) : Number(n);
-      const res = parts.replace(/_/g, "").split(":").reduce((res2, p) => res2 * num(60) + num(p), num(0));
-      return sign === "-" ? num(-1) * res : res;
+      const num2 = (n) => asBigInt ? BigInt(n) : Number(n);
+      const res = parts.replace(/_/g, "").split(":").reduce((res2, p) => res2 * num2(60) + num2(p), num2(0));
+      return sign === "-" ? num2(-1) * res : res;
     }
     function stringifySexagesimal(node) {
       let { value } = node;
-      let num = (n) => n;
+      let num2 = (n) => n;
       if (typeof value === "bigint")
-        num = (n) => BigInt(n);
+        num2 = (n) => BigInt(n);
       else if (isNaN(value) || !isFinite(value))
         return stringifyNumber.stringifyNumber(node);
       let sign = "";
       if (value < 0) {
         sign = "-";
-        value *= num(-1);
+        value *= num2(-1);
       }
-      const _60 = num(60);
+      const _60 = num2(60);
       const parts = [value % _60];
       if (value < 60) {
         parts.unshift(0);
@@ -26231,30 +26232,6 @@ function evidencedLevel(a, act) {
   const cap = levelCap(a.assistance, act?.scaffold ?? "full_problem");
   return levelIndex(lvl) > levelIndex(cap) ? cap : lvl;
 }
-function calibration(assessments, attemptsById, reviews = []) {
-  const latest = /* @__PURE__ */ new Map();
-  for (const a of assessments) if (a.outcome !== "inconclusive") for (const id of a.attempt_ids) latest.set(id, a);
-  const c = { rated: 0, overconfident: 0, underconfident: 0, high_confidence_errors: 0, predictions: 0, predictions_matched: 0 };
-  const rate = (pct2, met, failed) => {
-    if (pct2 === void 0) return;
-    c.rated++;
-    if (pct2 >= HIGH_CONFIDENCE && !met) c.overconfident++;
-    if (pct2 <= LOW_CONFIDENCE && met) c.underconfident++;
-    if (pct2 >= HIGH_CONFIDENCE && failed) c.high_confidence_errors++;
-  };
-  for (const [id, a] of latest) {
-    const s = attemptsById.get(id)?.self_assessment;
-    if (!s) continue;
-    const outcome = a.outcome;
-    rate(s.confidence_pct, outcome === "meets", outcome === "does_not_meet" || a.misconceptions.length > 0);
-    if (s.predicted_outcome) {
-      c.predictions++;
-      if (s.predicted_outcome === outcome) c.predictions_matched++;
-    }
-  }
-  for (const r of reviews) rate(r.confidence_pct, r.outcome === "recalled", r.outcome === "forgot");
-  return c;
-}
 var DAY, ts, reviewTime, compsOf, isSuccess, HIGH_CONFIDENCE, LOW_CONFIDENCE;
 var init_evidence = __esm({
   "src/domain/evidence.ts"() {
@@ -26267,6 +26244,38 @@ var init_evidence = __esm({
     isSuccess = (a) => a.outcome === "meets" || a.outcome === "partially_meets";
     HIGH_CONFIDENCE = 75;
     LOW_CONFIDENCE = 40;
+  }
+});
+
+// src/domain/numeric.ts
+function num(s) {
+  return Number(s.replace(",", "."));
+}
+function parseNumber(raw) {
+  const s = raw.trim().replace(/[−–]/g, "-");
+  if (!s) return void 0;
+  for (const f of FORMS) {
+    const m = f.re.exec(s);
+    if (!m) continue;
+    const value = f.read(m);
+    const unit = s.slice(m[0].length).trim();
+    if (!Number.isFinite(value) || unit && !/^[\p{L}°%µΩ/^·*()\s\d²³-]+$/u.test(unit)) return void 0;
+    return { value, unit: normalizeUnit(unit) };
+  }
+  return void 0;
+}
+var NUM, FORMS, normalizeUnit;
+var init_numeric = __esm({
+  "src/domain/numeric.ts"() {
+    "use strict";
+    NUM = String.raw`[-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:e[-+]?\d+)?`;
+    FORMS = [
+      { re: new RegExp(String.raw`^([-+]?)(\d+)\s+(\d+)\s*/\s*(\d+)`), read: (m) => (m[1] === "-" ? -1 : 1) * (Number(m[2]) + Number(m[3]) / Number(m[4])) },
+      { re: new RegExp(String.raw`^(${NUM})\s*/\s*(${NUM})`, "i"), read: (m) => num(m[1]) / num(m[2]) },
+      { re: new RegExp(String.raw`^(${NUM})\s*(?:[x×*·]|\\times)\s*10\s*\^\s*\{?([-+]?\d+)\}?`, "i"), read: (m) => num(m[1]) * 10 ** Number(m[2]) },
+      { re: new RegExp(String.raw`^(${NUM})`, "i"), read: (m) => num(m[1]) }
+    ];
+    normalizeUnit = (u) => u.replace(/\s+/g, "").replace(/\*\*/g, "^").replace(/²/g, "^2").replace(/³/g, "^3").toLowerCase();
   }
 });
 
@@ -26299,8 +26308,11 @@ function checkItem(item, response, order) {
     case "exact":
       return verdict(response !== void 0 && normalize(response, c.normalize) === normalize(c.answer, c.normalize));
     case "numeric": {
-      const x = Number(response);
-      return verdict(response !== void 0 && response.trim() !== "" && Number.isFinite(x) && Math.abs(x - c.answer) <= c.tolerance);
+      const x = response === void 0 ? void 0 : parseNumber(response);
+      if (!x) return verdict(false);
+      const want = c.unit ? normalizeUnit(c.unit) : "";
+      if (want && x.unit && x.unit !== want) return { verdict: "incorrect", unit_mismatch: true };
+      return { ...verdict(Math.abs(x.value - c.answer) <= c.tolerance), ...want && !x.unit ? { unit_missing: true } : {} };
     }
     case "choice": {
       const picked = new Set((response ?? "").split(",").map((s) => s.trim()).filter(Boolean).map(Number));
@@ -26336,6 +26348,7 @@ var RUNG_NAMES, PASSIVE_SHARE, assistanceForRung, normalize;
 var init_hints = __esm({
   "src/domain/hints.ts"() {
     "use strict";
+    init_numeric();
     init_evidence();
     init_rules();
     RUNG_NAMES = ["restate_goal", "point_to_idea", "strategy", "partial_step", "bottom_out"];
@@ -26402,6 +26415,30 @@ function requireMisconception(confidence, failed, tagged, reason) {
     `the learner was ${confidence}% confident and failed: name the misconception`,
     "Pass a misconception tag (what they believed), or no_misconception_reason (for example a slip or misread prompt). Confident errors are the most worth correcting."
   );
+}
+function confidenceCounts(assessments, attemptsById, reviews = []) {
+  const latest = /* @__PURE__ */ new Map();
+  for (const a of assessments) if (a.outcome !== "inconclusive") for (const id of a.attempt_ids) latest.set(id, a);
+  const c = { rated: 0, overconfident: 0, underconfident: 0, high_confidence_errors: 0, predictions: 0, predictions_matched: 0 };
+  const rate = (pct2, met, failed) => {
+    if (pct2 === void 0) return;
+    c.rated++;
+    if (pct2 >= HIGH_CONFIDENCE && !met) c.overconfident++;
+    if (pct2 <= LOW_CONFIDENCE && met) c.underconfident++;
+    if (pct2 >= HIGH_CONFIDENCE && failed) c.high_confidence_errors++;
+  };
+  for (const [id, a] of latest) {
+    const s = attemptsById.get(id)?.self_assessment;
+    if (!s) continue;
+    const outcome = a.outcome;
+    rate(s.confidence_pct, outcome === "meets", outcome === "does_not_meet" || a.misconceptions.length > 0);
+    if (s.predicted_outcome) {
+      c.predictions++;
+      if (s.predicted_outcome === outcome) c.predictions_matched++;
+    }
+  }
+  for (const r of reviews) rate(r.confidence_pct, r.outcome === "recalled", r.outcome === "forgot");
+  return c;
 }
 var MIN_RATED, BINS, FOLLOWUP_SOON_DAYS, FOLLOWUP_LATER_DAYS, WINDOW_DAYS, round, brierOf, rated, isConfidentError;
 var init_calibration = __esm({
@@ -27227,7 +27264,7 @@ function progress(d, filter, opts = {}) {
     const f = all.get(c);
     const blocked = (d.competencies[c]?.prerequisites ?? []).filter((p) => p !== c && !prereqMet(all.get(p)));
     const status = f.best === "none" ? "none" : f.supporting >= 2 ? "corroborated" : "provisional";
-    const cal = calibration(f.as, attemptsById, f.revs);
+    const cal = confidenceCounts(f.as, attemptsById, f.revs);
     const uncertainty = [];
     if (f.as.length === 0) uncertainty.push("no assessed evidence yet");
     if (f.as.some((a) => a.interpretation_uncertain)) uncertainty.push("some work was ambiguous to interpret");
@@ -27295,6 +27332,7 @@ var init_progress = __esm({
     "use strict";
     init_rules();
     init_schema();
+    init_calibration();
     init_evidence();
     init_mastery();
     init_memory();
@@ -28004,62 +28042,6 @@ var init_memo = __esm({
   }
 });
 
-// src/domain/review.ts
-function reviewStep(revs) {
-  let step = 0;
-  for (const r of revs) {
-    if (r.outcome === "learned") continue;
-    if (r.outcome === "forgot") step = 0;
-    else if (r.outcome === "partial") step = Math.max(0, step - 1);
-    else if (r.assistance === "none") step++;
-  }
-  return step;
-}
-function reviewQueue(d, now2, includeNotDue = false) {
-  const byId = new Map(d.activities.map((a) => [a.id, a]));
-  const events = /* @__PURE__ */ new Map();
-  const add = (c, e) => {
-    const l = events.get(c);
-    if (l) l.push(e);
-    else events.set(c, [e]);
-  };
-  for (const a of effective(d.assessments)) {
-    const kind = a.outcome === "meets" && a.assistance !== "generated" ? "learned" : a.outcome === "does_not_meet" ? "forgot" : void 0;
-    if (kind) for (const c of compsOf(byId.get(a.activity_id))) add(c, { t: ts(a.assessed_at), outcome: kind, assistance: a.assistance });
-  }
-  for (const r of d.reviews) add(r.competency, { t: reviewTime(r), outcome: r.outcome, assistance: r.assistance });
-  const out = [];
-  for (const [c, raw] of events) {
-    const evs = raw.sort((x, y) => x.t - y.t);
-    const firstLearned = evs.findIndex((e) => e.outcome === "learned");
-    if (firstLearned < 0) continue;
-    const hist = evs.slice(firstLearned);
-    const step = reviewStep(hist);
-    const last = hist[hist.length - 1].t;
-    const days = REVIEW_INTERVALS_DAYS[Math.min(step, REVIEW_INTERVALS_DAYS.length - 1)];
-    const due = last + days * DAY;
-    if (!includeNotDue && now2.getTime() < due) continue;
-    const reviewed = hist.some((e) => e.outcome !== "learned");
-    out.push({
-      competency: c,
-      due_at: new Date(due).toISOString(),
-      overdue_days: Math.max(0, Math.floor((now2.getTime() - due) / DAY)),
-      review_step: step,
-      last_evidence_at: new Date(last).toISOString(),
-      reason: reviewed ? `review step ${step}; interval ${days}d` : `first retention check; interval ${days}d after successful work`
-    });
-  }
-  return out.sort((a, b) => b.overdue_days - a.overdue_days || a.competency.localeCompare(b.competency));
-}
-var REVIEW_INTERVALS_DAYS;
-var init_review = __esm({
-  "src/domain/review.ts"() {
-    "use strict";
-    init_evidence();
-    REVIEW_INTERVALS_DAYS = [1, 3, 7, 14, 30, 60, 120];
-  }
-});
-
 // src/storage/inspect.ts
 import * as fsp5 from "node:fs/promises";
 import * as path6 from "node:path";
@@ -28580,7 +28562,7 @@ function retentionVerdict(k, n, target) {
   if (1 - wilsonLow(n - k, n) < target - MARGIN) return "below";
   return "on_target";
 }
-function calibration2(trials, to) {
+function modelCalibration(trials, to) {
   const set = predicted(trials, to - CALIBRATION_DAYS * DAY, to);
   if (set.length < CALIBRATION_MIN_N) return null;
   const byBin = /* @__PURE__ */ new Map();
@@ -28606,7 +28588,7 @@ function retention(d, trials, states, from, to) {
     predicted: set.length ? r2(mean(set.map((t) => t.r_pred))) : null,
     target,
     verdict: retentionVerdict(k, set.length, target),
-    calibration_4w: calibration2(trials, to)
+    calibration_4w: modelCalibration(trials, to)
   };
 }
 function transfer(trials, from, to) {
@@ -29115,14 +29097,7 @@ async function recordReview(ctx2, i) {
   const rec = { schema: SCHEMAS.review, id: newId(PREFIX.review, ctx2.rt.clock), project_id: ctx2.project.meta.id, created_at: now(ctx2), artifacts: artifacts2, ...rest, outcome: der.outcome, assistance: der.assistance, hint_rung: der.hint_rung, easy_accepted: der.easy_accepted };
   const review2 = await persist(ctx2, "review", rec);
   const after = await loadStudy(ctx2);
-  const next2 = reviewQueue(after.d, ctx2.rt.clock.now(), true).find((q2) => q2.competency === review2.competency);
-  return {
-    created: true,
-    review: review2,
-    ...reviewResult(after.d, review2, ctx2.rt.clock.now()),
-    warnings: der.warnings,
-    next_review: next2 ? { due_at: next2.due_at, review_step: next2.review_step } : null
-  };
+  return { created: true, review: review2, ...reviewResult(after.d, review2, ctx2.rt.clock.now()), warnings: der.warnings };
 }
 async function recordRediscovery(ctx2, i) {
   validateRediscovery(i.body);
@@ -29195,7 +29170,6 @@ var init_store = __esm({
     init_errors();
     init_version();
     init_progress();
-    init_review();
     init_evidence();
     init_rules();
     init_schema();
@@ -29300,15 +29274,16 @@ async function endSession(ctx2, i) {
     end_reason: i.end_reason,
     ...next2 ? { next_intention: next2 } : {},
     ...i.learner_share !== void 0 ? { learner_share: i.learner_share } : {},
-    ...i.note ? { note: i.note } : {}
+    ...i.note ? { note: i.note } : {},
+    ...i.closing_recall?.trim() ? { closing_recall: i.closing_recall.trim() } : {}
   };
   await persist(ctx2, "session_end", rec);
   const attempts = d.attempts.filter((a) => a.session_id === s.id);
   const reviews = d.reviews.filter((r) => r.session_id === s.id);
   const warnings = [];
   if (i.learner_share !== void 0 && i.learner_share < PASSIVE_SHARE) warnings.push(`the learner produced for ${Math.round(i.learner_share * 100)}% of the session; aim for more of their own retrieval and problem solving next time`);
-  const closing = reviews.some((r) => Date.parse(r.performed_at) >= now2.getTime() - 10 * 6e4);
-  if (!closing && (attempts.length || reviews.length)) warnings.push("no closing retrieval recorded: before stopping, ask the learner to write the key ideas from memory");
+  const closing = !!rec.closing_recall || reviews.some((r) => Date.parse(r.performed_at) >= now2.getTime() - 10 * 6e4);
+  if (!closing && (attempts.length || reviews.length)) warnings.push("no closing retrieval recorded: before stopping, ask the learner to write the key ideas from memory and pass their words as closing_recall");
   if (!next2) warnings.push("no next intention: ask when and where the learner will study next");
   return { minutes: rec.minutes, attempts: attempts.length, reviews: reviews.length, closing_retrieval: closing, warnings };
 }
@@ -30681,14 +30656,15 @@ var init_tools_study = __esm({
         name: "chiron_session_end",
         title: "End a study session",
         annotations: append,
-        description: "Close a session. Before calling: run a closing retrieval (the learner writes the key ideas from memory) and ask when and where they will study next. Returns minutes, counts and warnings for anything skipped.",
+        description: "Close a session. Before calling: run a closing retrieval (the learner writes the key ideas from memory; pass their own words, unedited, as closing_recall) and ask when and where they will study next. Returns minutes, counts and warnings for anything skipped.",
         shape: withSel({
           session_id: recordId,
           end_reason: external_exports.enum(["done", "budget", "learner_stopped", "interrupted"]).default("done"),
           next_intention_when: external_exports.string().min(1).max(200).optional(),
           next_intention_where: external_exports.string().max(200).optional(),
           learner_share: external_exports.number().min(0).max(1).optional().describe("Rough share of the session the learner spent producing answers or code (0-1)."),
-          note: external_exports.string().max(2e3).optional()
+          note: external_exports.string().max(2e3).optional(),
+          closing_recall: external_exports.string().max(4e3).optional().describe("The learner's closing retrieval in their own words, written from memory; never your summary.")
         }),
         run: async (rt, a, o) => endSession(await ctx(rt, a, o), a)
       }),
@@ -30940,7 +30916,7 @@ var init_instructions = __esm({
     SERVER_INSTRUCTIONS = [
       "Chiron: deliberate study of a subject over time. Use for study goals, exams and plans, what to study today, study sessions, practice sets, assessments of submitted study work, spaced review of study items, and reports of a study session ('ya termin\xE9, me cost\xF3 X').",
       "Not for one-off explanations or lookups, the user's personal notes or saved facts, reminders, to-dos or calendar events, or ordinary coding and work questions: answer those normally, without chiron tools.",
-      "For a study request, load the matching skill before answering, even when the answer looks easy: chiron-start (today, resume, progress, end a session), chiron-plan (exam, deadline, study plan), chiron-learn (a subject over weeks or months), chiron-practice (exercises), chiron-review (quiz, flashcards), chiron-assess (check a study answer).",
+      "For a study request, load the matching skill before answering, even when it looks easy: chiron-start (today, resume, progress, end a session), chiron-plan (exam, deadline, study plan), chiron-learn (a subject over weeks or months), chiron-practice (exercises), chiron-review (quiz, flashcards, 'repasemos'), chiron-assess (check a study answer).",
       "Records are YAML in .chiron/. Pass project_root; for what to study today call chiron_resume first.",
       "The tutor contract and tool-only progress reports apply inside a study session only."
     ].join("\n");

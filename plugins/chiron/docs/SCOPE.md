@@ -19,8 +19,8 @@ The person is studying a subject on purpose and wants it tracked across sessions
 | An exam, a study goal or deadline, a study plan, a syllabus to organize, a study project to set up | `chiron-plan` | "I have a calculus final in two weeks", "plan my study week" | "tengo examen el viernes", "arma mi plan de estudio" |
 | Learning a whole subject over weeks, from scratch or in depth | `chiron-learn` | "I want to learn statistics from scratch" | "quiero aprender probabilidad desde cero", "quiero dominar X" |
 | Exercises, problems, katas, labs or proof practice on a studied topic | `chiron-practice` | "give me exercises on matrix multiplication", "no hints until I try" | "dame ejercicios de integrales", "quiero practicar punteros" |
-| Quizzes, flashcards and spaced review of study items | `chiron-review` | "quiz me on Bayes' theorem", "review what's due" | "pregúntame sobre series de Taylor", "repasemos las tarjetas" |
-| Checking or grading submitted study work, mastery claims | `chiron-assess` | "check my solution to exercise 4", "is my proof right?" | "corrige mi ejercicio", "ya me lo sé" |
+| Quizzes, flashcards and spaced review of study items | `chiron-review` | "quiz me on Bayes' theorem", "let's review X", "review what's due" | "pregúntame sobre series de Taylor", "repasemos X", "repasemos las tarjetas" |
+| Checking or grading submitted study work, mastery claims | `chiron-assess` | "check my solution to exercise 4", "is my answer right?" | "corrige mi ejercicio", "revisa mi respuesta", "ya me lo sé" |
 
 The intents are disjoint: each request above has exactly one owner skill.
 
