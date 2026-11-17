@@ -1,7 +1,7 @@
 {
   "name": "chiron",
   "displayName": "Chiron",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Deliberate study of a subject over time: study goals and plans, sessions, practice, honest assessment and spaced review, kept as YAML in a .chiron/ folder you choose. Not for personal notes, reminders or ordinary coding.",
   "author": { "name": "Miguel Cárdenas" },
   "repository": "https://github.com/miguelcsx/chiron",
