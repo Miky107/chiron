@@ -17643,7 +17643,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.4.4" : "0.0.0-dev";
+    VERSION = true ? "0.5.0" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
@@ -17718,7 +17718,7 @@ var init_timezone = __esm({
 });
 
 // src/domain/schema-core.ts
-var isoTimestamp, isoDate, recordId, slug, sha256Hex, commit40, tag, ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, LEVELS, OUTCOMES, NOVELTY, SCAFFOLDS, TRANSFER_DISTANCE, CONFIDENCE, CONFIDENCE_WORDS, CONFIDENCE_HELP, confidenceInput, IMPORTANCE, WEEKDAYS, sourceRef, externalRef, artifactRef, runnerPrefix, settingsSchema, projectSchema, competencySchema, competenciesFileSchema, registrySchema;
+var isoTimestamp, isoDate, recordId, slug, sha256Hex, commit40, tag, ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, LEVELS, OUTCOMES, NOVELTY, SCAFFOLDS, TRANSFER_DISTANCE, CONFIDENCE, CONFIDENCE_WORDS, CONFIDENCE_HELP, confidenceInput, ERROR_CAUSES, standardSchema, timeLimitS, IMPORTANCE, WEEKDAYS, sourceRef, externalRef, artifactRef, runnerPrefix, settingsSchema, projectSchema, competencySchema, competenciesFileSchema, registrySchema;
 var init_schema_core = __esm({
   "src/domain/schema-core.ts"() {
     "use strict";
@@ -17755,6 +17755,9 @@ var init_schema_core = __esm({
       (c) => typeof c === "string" && /^\s*\d+(\.\d+)?\s*%?\s*$/.test(c) ? Number(c.replace("%", "")) : typeof c === "string" ? c.trim().toLowerCase() : c,
       external_exports.union([external_exports.number().min(0).max(100), external_exports.enum(Object.keys(CONFIDENCE_WORDS))], { errorMap: () => ({ message: CONFIDENCE_HELP }) })
     ).transform((c) => typeof c === "number" ? c : CONFIDENCE_WORDS[c]);
+    ERROR_CAUSES = ["concept", "procedure", "slip", "speed", "recall", "other"];
+    standardSchema = external_exports.object({ benchmark: external_exports.string().min(1).max(500), url: external_exports.string().max(500).optional() }).strict();
+    timeLimitS = external_exports.number().int().min(5).max(86400);
     IMPORTANCE = ["core", "supporting", "optional"];
     WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
     sourceRef = external_exports.object({ title: external_exports.string().min(1).max(300), url: external_exports.string().max(500).optional(), doi: external_exports.string().max(200).optional(), citation: external_exports.string().max(1e3).optional() }).strict();
@@ -17781,7 +17784,11 @@ var init_schema_core = __esm({
       snapshot_max_total_mb: external_exports.number().positive().max(1e5).default(200),
       stale_activity_days: external_exports.number().int().min(1).max(365).default(14),
       /** Put in front of every lab test command, e.g. `nix shell nixpkgs#cargo -c`, when the toolchain is not on PATH. */
-      runner_prefix: runnerPrefix.optional()
+      runner_prefix: runnerPrefix.optional(),
+      /** Adaptive difficulty (see domain/difficulty.ts). All optional; the defaults live in code: start 2, rise after 2, fall after 3. */
+      difficulty_start: external_exports.number().int().min(0).max(4).optional(),
+      difficulty_rise_after: external_exports.number().int().min(1).max(10).optional(),
+      difficulty_fall_after: external_exports.number().int().min(1).max(10).optional()
     }).strict();
     projectSchema = external_exports.object({
       schema: external_exports.literal(SCHEMAS.project),
@@ -17798,7 +17805,9 @@ var init_schema_core = __esm({
       importance: external_exports.enum(IMPORTANCE).default("supporting"),
       /** Interleaving partners: competencies a learner might confuse with this one. */
       confusable_with: external_exports.array(slug).default([]),
-      external_refs: external_exports.array(externalRef).default([])
+      external_refs: external_exports.array(externalRef).default([]),
+      /** A learner-supplied external benchmark this competency is measured against. */
+      standard: standardSchema.optional()
     }).strict();
     competenciesFileSchema = external_exports.object({ schema: external_exports.literal(SCHEMAS.competencies), competencies: external_exports.record(slug, competencySchema).default({}) }).strict();
     registrySchema = external_exports.object({
@@ -17859,7 +17868,7 @@ var init_schema_records = __esm({
       relations: external_exports.object({ transfer_of: recordId.optional(), follows: recordId.optional() }).strict().default({}),
       created_at: isoTimestamp
     };
-    activitySchema = external_exports.object({ schema: external_exports.literal(SCHEMAS.activity), ...activityFields, uncategorized: external_exports.boolean().default(false), goal_id: recordId.optional() }).strict().refine((a) => a.competencies.length > 0 || a.uncategorized, { message: "name at least one competency, or set uncategorized: true", path: ["competencies"] });
+    activitySchema = external_exports.object({ schema: external_exports.literal(SCHEMAS.activity), ...activityFields, uncategorized: external_exports.boolean().default(false), goal_id: recordId.optional(), time_limit_s: timeLimitS.optional() }).strict().refine((a) => a.competencies.length > 0 || a.uncategorized, { message: "name at least one competency, or set uncategorized: true", path: ["competencies"] });
     activityV1Schema = external_exports.object({ schema: external_exports.literal(LEGACY_SCHEMAS.activity), ...activityFields }).strict();
     ATTEMPT_TYPES = ["explanation", "prediction", "solution", "derivation", "code", "critique", "experiment_report", "retrieval"];
     PREDICTED = ["meets", "partially_meets", "does_not_meet"];
@@ -17896,6 +17905,12 @@ var init_schema_records = __esm({
       hint_max_rung: external_exports.number().int().min(0).max(4).default(0),
       /** False for a retry of the same activity on the same study day. */
       first_try: external_exports.boolean().default(true),
+      /** Measured seconds spent, the limit that applied (input, item or activity) and whether the work ran past it. */
+      elapsed_s: external_exports.number().min(0).max(86400).optional(),
+      time_limit_s: timeLimitS.optional(),
+      over_time: external_exports.boolean().optional(),
+      /** Why a miss happened, when the work missed. */
+      cause: external_exports.enum(ERROR_CAUSES).optional(),
       self_assessment: external_exports.object({ confidence_pct: confidencePct.optional(), predicted_outcome: external_exports.enum(PREDICTED).optional(), reflection: external_exports.string().max(2e3).optional() }).strict().refine(needsOne, "self_assessment needs at least one field").optional()
     }).strict();
     LEGACY_CONFIDENCE_PCT = { low: 30, medium: 60, high: 90 };
@@ -17942,6 +17957,8 @@ var init_schema_records = __esm({
       dimensions: dimensionsSchema,
       checks: external_exports.array(checkSchema).default([]),
       outcome: external_exports.enum(OUTCOMES),
+      /** Why the work missed (failed or partial outcomes): concept, procedure, slip, speed, recall or other. */
+      cause: external_exports.enum(ERROR_CAUSES).optional(),
       level_demonstrated: external_exports.enum(LEVELS).optional(),
       confidence: external_exports.enum(CONFIDENCE),
       interpretation_uncertain: external_exports.boolean().default(false),
@@ -17976,7 +17993,7 @@ var init_schema_records = __esm({
       tool_version: external_exports.string()
     };
     assessmentSchema = assessmentBody.extend({ schema: external_exports.literal(SCHEMAS.assessment), ...assessmentStored }).strict();
-    assessmentV1Schema = assessmentBody.omit({ failed_competencies: true, no_misconception_reason: true }).extend({ schema: external_exports.literal(LEGACY_SCHEMAS.assessment), ...assessmentStored }).strict();
+    assessmentV1Schema = assessmentBody.omit({ failed_competencies: true, no_misconception_reason: true, cause: true }).extend({ schema: external_exports.literal(LEGACY_SCHEMAS.assessment), ...assessmentStored }).strict();
     assessmentFromV1 = (a) => ({ ...a, schema: SCHEMAS.assessment });
     reviewFields = {
       id: recordId,
@@ -18001,6 +18018,11 @@ var init_schema_records = __esm({
       /** Highest hint rung used before answering (0 = unaided). */
       hint_rung: external_exports.number().int().min(0).max(4).default(0),
       latency_s: external_exports.number().min(0).max(86400).optional(),
+      time_limit_s: timeLimitS.optional(),
+      /** The answer took longer than the limit: a correct answer is then graded at most Hard. */
+      over_time: external_exports.boolean().optional(),
+      /** Why a miss happened (partial or forgot). */
+      cause: external_exports.enum(ERROR_CAUSES).optional(),
       /** For method-identification prompts: the competency the learner chose. */
       method_chosen: slug.optional(),
       /** The learner accepted an Easy grade (only offered for confident, fast, unaided recall). */
@@ -18052,6 +18074,8 @@ var init_schema_v2 = __esm({
       /** Implementation intention (Gollwitzer): when and where the learner will study. */
       intention: external_exports.object({ when: external_exports.string().min(1).max(200), where: external_exports.string().max(200).optional() }).strict().optional(),
       status: external_exports.enum(["active", "paused", "done", "abandoned"]).default("active"),
+      /** A learner-supplied external benchmark for the whole goal. */
+      standard: standardSchema.optional(),
       supersedes: recordId.optional(),
       created_at: isoTimestamp
     }).strict();
@@ -18098,7 +18122,8 @@ var init_schema_v2 = __esm({
       "proof_reconstruction",
       "proof_validation",
       "compare_methods",
-      "problem"
+      "problem",
+      "teach_back"
     ];
     ITEM_MINUTES = {
       recall: 1.5,
@@ -18121,7 +18146,8 @@ var init_schema_v2 = __esm({
       proof_reconstruction: 15,
       proof_validation: 12,
       compare_cases: 15,
-      compare_methods: 15
+      compare_methods: 15,
+      teach_back: 6
     };
     itemCheckSchema = external_exports.discriminatedUnion("mode", [
       external_exports.object({ mode: external_exports.literal("exact"), answer: external_exports.string().min(1).max(2e3), normalize: external_exports.enum(["none", "trim", "casefold", "whitespace"]).default("trim") }).strict(),
@@ -18147,6 +18173,8 @@ var init_schema_v2 = __esm({
       /** `competency`: reviewing it updates the competency's memory; `own`: it has its own schedule. */
       schedule: external_exports.enum(["competency", "own"]).default("competency"),
       est_minutes: external_exports.number().min(0.5).max(120).optional(),
+      /** Seconds allowed: a timed item. A correct answer past it is graded at most Hard (domain/timing.ts). */
+      time_limit_s: timeLimitS.optional(),
       author: external_exports.enum(["learner", "agent", "imported"]),
       /** Agent-authored items are unvetted until checked; only vetted items can support a mastery claim. */
       vetted: external_exports.boolean().default(false),
@@ -26458,73 +26486,6 @@ var init_calibration = __esm({
   }
 });
 
-// src/domain/interleave.ts
-function confusableGroups(comps, reviews = []) {
-  const parent = /* @__PURE__ */ new Map();
-  const find = (x) => {
-    let r = x;
-    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r);
-    parent.set(x, r);
-    return r;
-  };
-  const union2 = (a, b) => {
-    if (!parent.has(a)) parent.set(a, a);
-    if (!parent.has(b)) parent.set(b, b);
-    const ra = find(a), rb = find(b);
-    if (ra !== rb) parent.set(ra, rb);
-  };
-  for (const [c, v] of Object.entries(comps)) for (const o of v.confusable_with ?? []) union2(c, o);
-  for (const r of reviews) if (r.method_chosen && r.method_chosen !== r.competency) union2(r.competency, r.method_chosen);
-  const groups = /* @__PURE__ */ new Map();
-  for (const c of parent.keys()) {
-    const root = find(c);
-    const g = groups.get(root) ?? /* @__PURE__ */ new Set();
-    g.add(c);
-    groups.set(root, g);
-  }
-  const out = /* @__PURE__ */ new Map();
-  for (const g of groups.values()) for (const c of g) out.set(c, g);
-  return out;
-}
-function partnerGaps(comp, comps, items) {
-  const partners = /* @__PURE__ */ new Set([...comps[comp]?.confusable_with ?? [], ...Object.entries(comps).filter(([, v]) => v.confusable_with?.includes(comp)).map(([k]) => k)]);
-  partners.delete(comp);
-  const has = new Set(items.filter((i) => !i.retired && i.kind !== "prequestion").map((i) => i.competency));
-  return [...partners].filter((p) => !has.has(p)).sort().map((p) => `its look-alike ${p} has no practice items, so it cannot be interleaved with ${comp}: write a variant of ${p} with chiron_item_upsert`);
-}
-function interleave(entries, groups, states, now2) {
-  const fresh = (c) => {
-    const a = states.get(c)?.acquired_at;
-    return !a || now2.getTime() - Date.parse(a) < DAY;
-  };
-  const comps = [...new Set(entries.map((e) => e.competency))];
-  const mixable = comps.filter((c) => !fresh(c));
-  const partnered = new Set(mixable.filter((c) => mixable.some((o) => o !== c && groups.get(c)?.has(o))));
-  if (mixable.length < 2) {
-    const reason2 = comps.length < 2 ? "no confusable partner due" : "units acquired less than a day ago stay blocked until each method is known";
-    return { entries: entries.map((e) => ({ ...e, method_id_step: false })), mode: "blocked", reason: reason2 };
-  }
-  const queues = /* @__PURE__ */ new Map();
-  for (const e of entries) queues.set(e.competency, [...queues.get(e.competency) ?? [], e]);
-  const order = [...comps].sort((a, b) => Number(partnered.has(b)) - Number(partnered.has(a)) || [...groups.get(a) ?? [a]].sort()[0].localeCompare([...groups.get(b) ?? [b]].sort()[0]) || a.localeCompare(b));
-  const out = [];
-  let last = "";
-  while (out.length < entries.length) {
-    const pick2 = order.find((c) => c !== last && queues.get(c)?.length) ?? order.find((c) => queues.get(c)?.length);
-    const e = queues.get(pick2).shift();
-    out.push({ ...e, method_id_step: partnered.has(pick2) });
-    last = pick2;
-  }
-  const reason = partnered.size ? `interleaved ${comps.length} competencies; ${partnered.size} have look-alikes, so name the method before solving` : `interleaved ${comps.length} competencies so each retrieval starts cold`;
-  return { entries: out, mode: "interleaved", reason };
-}
-var init_interleave = __esm({
-  "src/domain/interleave.ts"() {
-    "use strict";
-    init_evidence();
-  }
-});
-
 // src/domain/mastery.ts
 function misconceptionState(assessments, activities, reviews = []) {
   const acts = new Map(activities.map((a) => [a.id, a]));
@@ -26707,6 +26668,22 @@ var init_fsrs = __esm({
   }
 });
 
+// src/domain/timing.ts
+function isOverTime(elapsed_s, limit_s) {
+  return elapsed_s !== void 0 && limit_s !== void 0 && elapsed_s > limit_s;
+}
+function slowCap(grade, over) {
+  return over && (grade === GOOD || grade === EASY) ? HARD : grade;
+}
+var limitOf;
+var init_timing = __esm({
+  "src/domain/timing.ts"() {
+    "use strict";
+    init_fsrs();
+    limitOf = (...limits) => limits.find((l) => l !== void 0);
+  }
+});
+
 // src/domain/memory.ts
 function studyDay(t, settings) {
   const tz = settings?.timezone ?? "UTC";
@@ -26726,15 +26703,15 @@ function reviewGrade(r) {
   if (r.outcome === "forgot" || r.hint_rung >= 3 || r.assistance === "generated") return AGAIN;
   if (r.outcome === "partial" || r.hint_rung >= 1 || r.assistance !== "none") return HARD;
   if (r.confidence_pct !== void 0 && r.confidence_pct < 40) return HARD;
-  if (r.easy_accepted && (r.confidence_pct ?? 100) >= 80) return EASY;
-  return GOOD;
+  if (r.easy_accepted && (r.confidence_pct ?? 100) >= 80) return slowCap(EASY, r.over_time);
+  return slowCap(GOOD, r.over_time);
 }
-function assessmentGrade(a, rung2, failed) {
+function assessmentGrade(a, rung2, failed, over_time = false) {
   if (a.outcome === "inconclusive") return void 0;
   if (a.outcome === "does_not_meet") return failed ? AGAIN : void 0;
   if (rung2 >= 3 || a.assistance === "generated") return AGAIN;
   if (a.outcome === "partially_meets" || rung2 >= 1 || a.assistance !== "none") return HARD;
-  return GOOD;
+  return slowCap(GOOD, over_time);
 }
 function failedCompetencies(a, comps) {
   if (a.failed_competencies?.length) return a.failed_competencies.filter((c) => comps.includes(c));
@@ -26758,6 +26735,7 @@ function trialsOf(d) {
     if (!comps.length) continue;
     const cited = a.attempt_ids.map((id) => attempts.get(id)).filter((x) => !!x);
     const rung2 = Math.max(0, ...cited.map((x) => x.hint_max_rung));
+    const over = cited.some((x) => x.over_time);
     const failed = new Set(a.outcome === "does_not_meet" ? failedCompetencies(a, comps) : []);
     const first = cited[0];
     const eligible = cited.length === 0 || cited.some((x) => x.first_try);
@@ -26765,7 +26743,7 @@ function trialsOf(d) {
     const item = first?.item_id;
     const transfer2 = transferOf(item ? items.get(item)?.transfer_distance : void 0);
     for (const c of comps) {
-      const grade = assessmentGrade(a, rung2, failed.has(c));
+      const grade = assessmentGrade(a, rung2, failed.has(c), over);
       if (grade === void 0) continue;
       out.push({
         unit: c,
@@ -26782,13 +26760,15 @@ function trialsOf(d) {
         ...conf !== void 0 ? { confidence: conf } : {},
         full_problem: (act?.scaffold ?? "full_problem") === "full_problem",
         ...a.level_demonstrated ? { level: a.level_demonstrated } : {},
-        ...transfer2
+        ...transfer2,
+        ...over && a.outcome === "meets" && rung2 === 0 && a.assistance === "none" ? { slow: true } : {}
       });
     }
   }
   for (const r of d.reviews) {
     const t = reviewTime(r);
     const grade = reviewGrade(r);
+    const slow = !!r.over_time && r.outcome === "recalled" && r.hint_rung === 0 && r.assistance === "none";
     const item = r.item_id ? items.get(r.item_id) : void 0;
     const common = {
       competency: r.competency,
@@ -26803,7 +26783,8 @@ function trialsOf(d) {
       ...r.confidence_pct !== void 0 ? { confidence: r.confidence_pct } : {},
       ...r.elaboration ? { elaboration: r.elaboration } : {},
       full_problem: (item?.scaffold ?? "full_problem") === "full_problem",
-      ...transferOf(item?.transfer_distance, r.transfer_probe)
+      ...transferOf(item?.transfer_distance, r.transfer_probe),
+      ...slow ? { slow } : {}
     };
     if (item?.schedule === "own") {
       out.push({ ...common, unit: item.id, eligible: true });
@@ -27010,6 +26991,7 @@ var init_memory = __esm({
   "src/domain/memory.ts"() {
     "use strict";
     init_evidence();
+    init_timing();
     init_fsrs();
     DEFAULT_RETENTION = 0.9;
     ACQUIRE_GAP_MS = 2 * 6e4;
@@ -27025,6 +27007,120 @@ var init_memory = __esm({
       return (p + z2 / (2 * n) - z * Math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))) / (1 + z2 / n);
     };
     bandTarget = (goals) => goals.length ? Math.max(...goals.map((g) => g.desired_retention)) : DEFAULT_RETENTION;
+  }
+});
+
+// src/domain/causes.ts
+function causeCounts(d) {
+  const log = [];
+  for (const r of d.reviews) if (r.cause && r.outcome !== "recalled") log.push({ t: reviewTime(r), c: r.competency, cause: r.cause });
+  const acts = new Map(d.activities.map((a) => [a.id, a]));
+  const judged = /* @__PURE__ */ new Set();
+  for (const a of effective(d.assessments)) {
+    if (!a.cause || a.outcome !== "does_not_meet" && a.outcome !== "partially_meets") continue;
+    const failed = failedCompetencies(a, compsOf(acts.get(a.activity_id)));
+    if (failed.length) for (const id of a.attempt_ids) judged.add(id);
+    for (const c of failed) log.push({ t: ts(a.assessed_at), c, cause: a.cause });
+  }
+  for (const a of d.attempts) {
+    if (!a.cause || judged.has(a.id)) continue;
+    for (const c of compsOf(acts.get(a.activity_id))) log.push({ t: ts(a.submitted_at), c, cause: a.cause });
+  }
+  log.sort((x, y) => x.t - y.t);
+  const by = /* @__PURE__ */ new Map();
+  for (const e of log) by.set(e.c, [...by.get(e.c) ?? [], e]);
+  const out = /* @__PURE__ */ new Map();
+  for (const [c, es] of by) {
+    const counts = {};
+    for (const e of es) counts[e.cause] = (counts[e.cause] ?? 0) + 1;
+    const recent = {};
+    for (const e of es.slice(-RECENT_MISSES)) recent[e.cause] = (recent[e.cause] ?? 0) + 1;
+    const top = ERROR_CAUSES.filter((k) => k !== "other").reduce((best, k) => (recent[k] ?? 0) > (recent[best] ?? 0) ? k : best, void 0);
+    out.set(c, { counts, total: es.length, ...top && (recent[top] ?? 0) >= DOMINANT_MIN ? { dominant: top } : {} });
+  }
+  return out;
+}
+var RECENT_MISSES, DOMINANT_MIN, REPAIRS, repairs, CAUSE_ADVICE;
+var init_causes = __esm({
+  "src/domain/causes.ts"() {
+    "use strict";
+    init_evidence();
+    init_memory();
+    init_schema();
+    RECENT_MISSES = 10;
+    DOMINANT_MIN = 2;
+    REPAIRS = {
+      concept: /* @__PURE__ */ new Set(["explain_why", "compare_cases", "method_id", "compare_methods", "key_idea", "proof_reconstruction", "proof_validation", "teach_back"]),
+      procedure: /* @__PURE__ */ new Set(["trace", "parsons", "fill_gap", "modify", "kata", "write_to_tests", "debug", "problem", "predict_output"]),
+      recall: /* @__PURE__ */ new Set(["recall", "definition", "statement", "short_answer", "key_idea"]),
+      slip: /* @__PURE__ */ new Set(["debug", "trace", "predict_output", "proof_validation"]),
+      speed: /* @__PURE__ */ new Set(),
+      other: /* @__PURE__ */ new Set()
+    };
+    repairs = (item, cause) => cause === void 0 ? false : cause === "speed" ? item.time_limit_s !== void 0 : REPAIRS[cause].has(item.kind);
+    CAUSE_ADVICE = {
+      concept: "misses come from a missing or wrong idea: explain, compare cases, have the learner teach it back, then retest with a new surface",
+      procedure: "misses come from the steps: trace and fix a worked procedure, then do full problems without scaffolds",
+      slip: "misses are careless slips: checking habits and seeded-bug (debug) items, not re-teaching",
+      speed: "answers are right but slow or timed out: timed drills (set time_limit_s) on material already understood",
+      recall: "the idea was known but not retrieved: spaced retrieval with no cues, more reviews of this unit",
+      other: "causes are unclassified: ask what went wrong each time and record a specific cause"
+    };
+  }
+});
+
+// src/domain/difficulty.ts
+function difficultyTargets(d, trials) {
+  const p = paramsOf(d.settings);
+  const items = new Map((d.items ?? []).map((i) => [i.id, i]));
+  const acts = new Map(d.activities.map((a) => [a.id, a]));
+  const out = /* @__PURE__ */ new Map();
+  for (const t of trials) {
+    if (!t.eligible) continue;
+    const s = out.get(t.competency) ?? { target: p.start, successes: 0, failures: 0, changes: 0 };
+    out.set(t.competency, s);
+    const it = t.item_id ? items.get(t.item_id) : void 0;
+    const act = t.activity_id ? acts.get(t.activity_id) : void 0;
+    const src = it ?? act;
+    const diff = src ? difficultyOf({ scaffold: src.scaffold, transfer_distance: src.transfer_distance }) : void 0;
+    const success = t.correct && t.unaided && !t.slow;
+    if (success && (diff === void 0 || diff >= s.target)) {
+      s.successes += 1;
+      s.failures = 0;
+    } else if (!t.correct && (diff === void 0 || diff <= s.target)) {
+      s.failures += 1;
+      s.successes = 0;
+    } else if (t.correct && !success) {
+      s.successes = 0;
+      s.failures = 0;
+    }
+    if (s.successes >= p.rise_after && s.target < MAX_DIFFICULTY) {
+      s.target += 1;
+      s.changes += 1;
+      s.successes = 0;
+      s.failures = 0;
+    } else if (s.failures >= p.fall_after && s.target > 0) {
+      s.target -= 1;
+      s.changes += 1;
+      s.successes = 0;
+      s.failures = 0;
+    }
+  }
+  return out;
+}
+var DIFFICULTY_DEFAULTS, MAX_DIFFICULTY, paramsOf, difficultyOf;
+var init_difficulty = __esm({
+  "src/domain/difficulty.ts"() {
+    "use strict";
+    init_schema();
+    DIFFICULTY_DEFAULTS = { start: 2, rise_after: 2, fall_after: 3 };
+    MAX_DIFFICULTY = 4;
+    paramsOf = (s) => ({
+      start: s?.difficulty_start ?? DIFFICULTY_DEFAULTS.start,
+      rise_after: s?.difficulty_rise_after ?? DIFFICULTY_DEFAULTS.rise_after,
+      fall_after: s?.difficulty_fall_after ?? DIFFICULTY_DEFAULTS.fall_after
+    });
+    difficultyOf = (x) => SCAFFOLDS.indexOf(x.scaffold ?? "full_problem") + (x.transfer_distance && x.transfer_distance !== "same" ? TRANSFER_DISTANCE.indexOf(x.transfer_distance) + 1 : 0);
   }
 });
 
@@ -27182,6 +27278,73 @@ var init_forecast = __esm({
     MAX_EXTRA = 120;
     MAX_DAYS = 180;
     NOTE = "forecast: assumes every review succeeds, each new unit is learned the day it is introduced (or the day its part 2 is done) and comes back for review 1, 3, 7 and 21 days later; the real plan is recomputed each day";
+  }
+});
+
+// src/domain/interleave.ts
+function confusableGroups(comps, reviews = []) {
+  const parent = /* @__PURE__ */ new Map();
+  const find = (x) => {
+    let r = x;
+    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r);
+    parent.set(x, r);
+    return r;
+  };
+  const union2 = (a, b) => {
+    if (!parent.has(a)) parent.set(a, a);
+    if (!parent.has(b)) parent.set(b, b);
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) parent.set(ra, rb);
+  };
+  for (const [c, v] of Object.entries(comps)) for (const o of v.confusable_with ?? []) union2(c, o);
+  for (const r of reviews) if (r.method_chosen && r.method_chosen !== r.competency) union2(r.competency, r.method_chosen);
+  const groups = /* @__PURE__ */ new Map();
+  for (const c of parent.keys()) {
+    const root = find(c);
+    const g = groups.get(root) ?? /* @__PURE__ */ new Set();
+    g.add(c);
+    groups.set(root, g);
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const g of groups.values()) for (const c of g) out.set(c, g);
+  return out;
+}
+function partnerGaps(comp, comps, items) {
+  const partners = /* @__PURE__ */ new Set([...comps[comp]?.confusable_with ?? [], ...Object.entries(comps).filter(([, v]) => v.confusable_with?.includes(comp)).map(([k]) => k)]);
+  partners.delete(comp);
+  const has = new Set(items.filter((i) => !i.retired && i.kind !== "prequestion").map((i) => i.competency));
+  return [...partners].filter((p) => !has.has(p)).sort().map((p) => `its look-alike ${p} has no practice items, so it cannot be interleaved with ${comp}: write a variant of ${p} with chiron_item_upsert`);
+}
+function interleave(entries, groups, states, now2) {
+  const fresh = (c) => {
+    const a = states.get(c)?.acquired_at;
+    return !a || now2.getTime() - Date.parse(a) < DAY;
+  };
+  const comps = [...new Set(entries.map((e) => e.competency))];
+  const mixable = comps.filter((c) => !fresh(c));
+  const partnered = new Set(mixable.filter((c) => mixable.some((o) => o !== c && groups.get(c)?.has(o))));
+  if (mixable.length < 2) {
+    const reason2 = comps.length < 2 ? "no confusable partner due" : "units acquired less than a day ago stay blocked until each method is known";
+    return { entries: entries.map((e) => ({ ...e, method_id_step: false })), mode: "blocked", reason: reason2 };
+  }
+  const queues = /* @__PURE__ */ new Map();
+  for (const e of entries) queues.set(e.competency, [...queues.get(e.competency) ?? [], e]);
+  const order = [...comps].sort((a, b) => Number(partnered.has(b)) - Number(partnered.has(a)) || [...groups.get(a) ?? [a]].sort()[0].localeCompare([...groups.get(b) ?? [b]].sort()[0]) || a.localeCompare(b));
+  const out = [];
+  let last = "";
+  while (out.length < entries.length) {
+    const pick2 = order.find((c) => c !== last && queues.get(c)?.length) ?? order.find((c) => queues.get(c)?.length);
+    const e = queues.get(pick2).shift();
+    out.push({ ...e, method_id_step: partnered.has(pick2) });
+    last = pick2;
+  }
+  const reason = partnered.size ? `interleaved ${comps.length} competencies; ${partnered.size} have look-alikes, so name the method before solving` : `interleaved ${comps.length} competencies so each retrieval starts cold`;
+  return { entries: out, mode: "interleaved", reason };
+}
+var init_interleave = __esm({
+  "src/domain/interleave.ts"() {
+    "use strict";
+    init_evidence();
   }
 });
 
@@ -27343,12 +27506,27 @@ var init_progress = __esm({
 });
 
 // src/domain/planner.ts
+function steeringOf(c) {
+  let s = steering.get(c);
+  if (!s) {
+    s = { cause: new Map([...causeCounts(c.d)].filter(([, k]) => k.dominant).map(([k, v]) => [k, v.dominant])), target: new Map([...difficultyTargets(c.d, c.trials)].map(([k, v]) => [k, v.target])), start: paramsOf(c.d.settings).start };
+    steering.set(c, s);
+  }
+  return s;
+}
 function pickItem(c, competency, avoid, family) {
   const last = /* @__PURE__ */ new Map();
   for (const t of c.trials) if (t.item_id) last.set(t.item_id, t.t);
   const pool = c.items.filter((i) => i.competency === competency && !i.retired && i.id !== avoid && i.kind !== "prequestion");
   const pref = family ? pool.filter((i) => i.family === family) : [];
-  return (pref.length ? pref : pool).sort((a, b) => Number(b.vetted) - Number(a.vetted) || (last.get(a.id) ?? 0) - (last.get(b.id) ?? 0) || a.id.localeCompare(b.id))[0];
+  const st = steeringOf(c);
+  const cause = st.cause.get(competency);
+  const target = st.target.get(competency) ?? st.start;
+  const fit2 = (i) => {
+    const d = difficultyOf(i);
+    return d >= target ? d - target : target - d + 0.5;
+  };
+  return (pref.length ? pref : pool).sort((a, b) => Number(b.vetted) - Number(a.vetted) || Number(repairs(b, cause)) - Number(repairs(a, cause)) || fit2(a) - fit2(b) || (last.get(a.id) ?? 0) - (last.get(b.id) ?? 0) || a.id.localeCompare(b.id))[0];
 }
 function prerequisiteOrder(comps, scope) {
   const out = [];
@@ -27624,11 +27802,13 @@ function today(c, list, deferred, budget, b, notes) {
   if (blocks.length && cap - est >= NEW_MIN && blockedN) notes.push(`${round1(est)} of ${budget} min planned: ${blockedN} unit(s) wait for prerequisites that are introduced today, so the rest of the time is free (or extra practice on today's unit)`);
   return { now: c.now.toISOString(), horizon: "today", budget_min: budget, est_min: round1(est), blocks, deferred, band: b, notes };
 }
-var DEFAULT_BUDGET, ACTIVITY_MIN, LADDER_MIN, minutes, withItem;
+var DEFAULT_BUDGET, ACTIVITY_MIN, LADDER_MIN, steering, minutes, withItem;
 var init_planner = __esm({
   "src/domain/planner.ts"() {
     "use strict";
     init_calibration();
+    init_causes();
+    init_difficulty();
     init_evidence();
     init_forecast();
     init_fsrs();
@@ -27641,6 +27821,7 @@ var init_planner = __esm({
     DEFAULT_BUDGET = 20;
     ACTIVITY_MIN = 20;
     LADDER_MIN = 15;
+    steering = /* @__PURE__ */ new WeakMap();
     minutes = (i, fallback) => i ? i.est_minutes ?? ITEM_MINUTES[i.kind] : fallback;
     withItem = (e, i, fallback) => ({ ...e, ...i ? { item_id: i.id, prompt_preview: i.prompt.slice(0, 120) } : {}, est_min: minutes(i, fallback) });
   }
@@ -28327,8 +28508,9 @@ function deriveReview(i, prior, hints) {
     warnings.push(`the answer was given (rung 4), so "${outcome}" is recorded as "forgot"`);
     outcome = "forgot";
   }
-  const easy = !!i.accept_easy && outcome === "recalled" && der.rung === 0 && der.level === "none";
-  if (i.accept_easy && !easy) warnings.push("Easy is only accepted for unaided recall; graded as Good");
+  const easy = !!i.accept_easy && outcome === "recalled" && der.rung === 0 && der.level === "none" && !i.over_time;
+  if (i.accept_easy && !easy) warnings.push("Easy is only accepted for unaided, in-time recall; graded as Good");
+  if (i.over_time && outcome === "recalled" && der.rung === 0 && der.level === "none") warnings.push("over the time limit: a correct answer is graded at most Hard");
   return { outcome, assistance: der.level, hint_rung: der.rung, easy_accepted: easy, derived_from_hints: der.derived_from_hints, warnings };
 }
 function reviewResult(d, review2, now2) {
@@ -28681,6 +28863,102 @@ var init_outcomes = __esm({
   }
 });
 
+// src/domain/practice-volume.ts
+function volume(d, trials, now2) {
+  const minutes2 = {};
+  const recent = {};
+  const add = (c, min, t) => {
+    if (!(min > 0)) return;
+    minutes2[c] = (minutes2[c] ?? 0) + min;
+    if (t > now2 - 7 * DAY_MS && t <= now2) recent[c] = (recent[c] ?? 0) + min;
+  };
+  const ended = new Map((d.session_ends ?? []).map((e) => [e.session_id, e]));
+  for (const [sid, e] of ended) {
+    const per = /* @__PURE__ */ new Map();
+    for (const t of trials) if (t.session === sid) per.set(t.competency, (per.get(t.competency) ?? /* @__PURE__ */ new Set()).add(t.id));
+    const n = [...per.values()].reduce((s, x) => s + x.size, 0);
+    if (n) for (const [c, ids] of per) add(c, e.minutes * ids.size / n, ts(e.ended_at));
+  }
+  const acts = new Map(d.activities.map((a) => [a.id, a]));
+  for (const a of d.attempts) {
+    if (a.session_id && ended.has(a.session_id)) continue;
+    const s = a.elapsed_s ?? (a.started_at ? Math.min(MAX_UNMEASURED_S, Math.max(0, (ts(a.submitted_at) - ts(a.started_at)) / 1e3)) : 0);
+    const comps = compsOf(acts.get(a.activity_id));
+    for (const c of comps) add(c, s / 60 / Math.max(1, comps.length), ts(a.submitted_at));
+  }
+  for (const r of d.reviews) if (r.latency_s && !(r.session_id && ended.has(r.session_id))) add(r.competency, r.latency_s / 60, reviewTime(r));
+  const days = /* @__PURE__ */ new Set([...trials.map((t) => t.day), ...d.attempts.map((a) => studyDay(ts(a.submitted_at), d.settings)), ...[...ended.values()].map((e) => studyDay(ts(e.ended_at), d.settings))]);
+  const sorted = [...days].sort();
+  const step = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
+  let longest = 0, run = 0;
+  sorted.forEach((day, i) => {
+    run = i > 0 && step(sorted[i - 1], day) === 1 ? run + 1 : 1;
+    longest = Math.max(longest, run);
+  });
+  const lastDay = sorted[sorted.length - 1] ?? null;
+  const today2 = studyDay(now2, d.settings);
+  const alive2 = lastDay !== null && step(lastDay, today2) <= 1;
+  const rounded = Object.fromEntries(Object.entries(minutes2).map(([c, m]) => [c, round12(m)]));
+  return {
+    minutes: rounded,
+    total_min: round12(Object.values(minutes2).reduce((s, m) => s + m, 0)),
+    last_7_days_min: round12(Object.values(recent).reduce((s, m) => s + m, 0)),
+    streak: { current: alive2 ? run : 0, longest, last_day: lastDay }
+  };
+}
+var MAX_UNMEASURED_S, DAY_MS, round12;
+var init_practice_volume = __esm({
+  "src/domain/practice-volume.ts"() {
+    "use strict";
+    init_evidence();
+    init_memory();
+    MAX_UNMEASURED_S = 2 * 3600;
+    DAY_MS = 864e5;
+    round12 = (n) => Math.round(n * 10) / 10;
+  }
+});
+
+// src/storage/learner-view.ts
+function extrasByCompetency(d, views, now2) {
+  const causes = causeCounts(d);
+  const targets = difficultyTargets(d, views.trials);
+  const vol = volume(d, views.trials, now2.getTime());
+  const p = paramsOf(d.settings);
+  const compact = (c) => {
+    const k = causes.get(c)?.dominant;
+    return k ? { dominant_cause: k } : {};
+  };
+  const full = (c) => {
+    const k = causes.get(c);
+    const t = targets.get(c);
+    const m = vol.minutes[c];
+    return {
+      ...k ? { error_causes: { counts: k.counts, total: k.total, ...k.dominant ? { dominant: k.dominant, advice: CAUSE_ADVICE[k.dominant] } : {} } } : {},
+      difficulty: { target: t?.target ?? p.start, runs: { successes: t?.successes ?? 0, failures: t?.failures ?? 0 } },
+      ...m !== void 0 ? { practice_min: m } : {}
+    };
+  };
+  return { full, compact };
+}
+function volumeOf(d, views, now2) {
+  const { minutes: _per, streak, ...rest } = volume(d, views.trials, now2.getTime());
+  return { ...rest, consecutive_days: { ...streak.current ? { current: streak.current } : {}, longest: streak.longest, last_day: streak.last_day } };
+}
+function standardsOf(d) {
+  return [
+    ...(d.goals ?? []).filter((g) => g.standard).map((g) => ({ scope: "goal", id: g.id, title: g.title, benchmark: g.standard.benchmark, ...g.standard.url ? { url: g.standard.url } : {} })),
+    ...Object.entries(d.competencies).filter(([, c]) => c.standard).map(([id, c]) => ({ scope: "competency", id, benchmark: c.standard.benchmark, ...c.standard.url ? { url: c.standard.url } : {} }))
+  ];
+}
+var init_learner_view = __esm({
+  "src/storage/learner-view.ts"() {
+    "use strict";
+    init_causes();
+    init_difficulty();
+    init_practice_volume();
+  }
+});
+
 // src/storage/views.ts
 async function progressView(ctx2, i) {
   const { d, problems, raw } = await loadStudy(ctx2);
@@ -28733,12 +29011,14 @@ async function progressView(ctx2, i) {
   const flagged = citesSuperseded(d.assessments, raw.supersededAttempts);
   const all = i.competency ? progress(d, i.competency, { now: now2, trials, states }) : views.progress;
   const summary = !i.competency && all.length > FULL_DETAIL_MAX;
-  const rows = summary ? all.slice(0, i.limit ?? SUMMARY_ROWS).map(summaryRow) : await withCurrency(ctx2, d, all);
+  const extras = extrasByCompetency(d, views, now2);
+  const rows = (summary ? all.slice(0, i.limit ?? SUMMARY_ROWS).map(summaryRow) : await withCurrency(ctx2, d, all)).map((r) => ({ ...r, ...summary ? extras.compact(r.competency) : extras.full(r.competency) }));
   const changed = rows.some((r) => "evidence_changed" in r);
   return {
     ...head,
     ...summary ? { detail: "summary", hint: `One row per competency; pass competency for its full detail (mastery conditions, calibration, uncertainty, suggested next step).${rows.length < all.length ? ` Showing ${rows.length} of ${all.length}: pass limit (up to ${all.length}) for the rest.` : ""}`, competencies_total: all.length } : {},
     competencies: rows,
+    ...summary ? {} : { practice: volumeOf(d, views, now2) },
     goals: activeGoals(d.goals).map((g) => ({ id: g.id, title: g.title, competencies: g.competencies, target_date: g.target_date ?? null })),
     rediscoveries: raw.rediscoverys.filter((r) => !i.competency || r.competencies.includes(i.competency)).map((r) => ({ id: r.id, title: r.title, novelty: r.novelty, competencies: r.competencies, reconstructed_at: r.reconstructed_at })),
     ...flagged.size ? { cites_superseded: [...flagged] } : {},
@@ -28800,6 +29080,7 @@ var init_views = __esm({
     init_timeline();
     init_artifacts();
     init_memo();
+    init_learner_view();
     init_records();
     init_study();
     TIMELINE_EVENTS = 40;
@@ -28894,7 +29175,7 @@ var init_competencies = __esm({
     init_fsafe();
     init_records();
     init_yaml();
-    FIELDS = ["name", "description", "prerequisites", "importance", "confusable_with", "external_refs"];
+    FIELDS = ["name", "description", "prerequisites", "importance", "confusable_with", "external_refs", "standard"];
   }
 });
 
@@ -28973,6 +29254,8 @@ async function recordAttempt(ctx2, i) {
   const artifacts2 = [];
   for (const s of i.artifacts) artifacts2.push(await captureArtifact(ctx2.rt, ctx2.project, s));
   const { artifacts: _specs, bottom_out: _b, hint_max_rung: _r, ...rest } = i;
+  const limit = limitOf(i.time_limit_s, item?.time_limit_s, activity.time_limit_s);
+  const timing = { ...limit !== void 0 ? { time_limit_s: limit } : {}, ...limit !== void 0 && i.elapsed_s !== void 0 ? { over_time: isOverTime(i.elapsed_s, limit) } : {} };
   const references = await referencesFor(ctx2, d.items, activity, item, artifacts2);
   const copied = referenceCopy(references, references.length ? [i.summary, ...await artifactTexts(ctx2, artifacts2)] : [], der.level);
   const level = copied ?? der.level;
@@ -28985,6 +29268,7 @@ async function recordAttempt(ctx2, i) {
     status: "submitted",
     artifacts: artifacts2,
     ...rest,
+    ...timing,
     assistance: { ...i.assistance, level, derived_from_hints: der.derived_from_hints, ...notes ? { notes } : {} },
     hint_max_rung: der.rung,
     first_try: der.first_try
@@ -28992,6 +29276,7 @@ async function recordAttempt(ctx2, i) {
   const saved = await persist(ctx2, "attempt", rec);
   const warnings = [...der.warnings];
   if (i.assistance.evidence === "user_reported" && !i.assistance.notes?.trim()) warnings.push("assistance_evidence user_reported without assistance_notes: quote what the learner said about the help they used, or record unknown/unknown");
+  if (timing.over_time) warnings.push(`over the time limit (${i.elapsed_s}s of ${limit}s): a correct answer is graded at most Hard, whatever the assessment says`);
   if (copied) warnings.push(`the work contains an agent-written reference solution verbatim, so it is recorded as generated, not ${der.level}: it cannot support an independent level. Tell the learner plainly, and offer a fresh variant to solve unaided`);
   if (!i.self_assessment?.confidence_pct && der.first_try) warnings.push("no confidence recorded: ask the learner how sure they are (0-100) now, and give no verdict or feedback until they answer");
   return {
@@ -29085,16 +29370,16 @@ async function recordReview(ctx2, i) {
     throw new ChironError("NOT_FOUND", `unknown competency ${i.competency}`, "Review a competency that has been defined or practised; check chiron_plan for exact names.");
   }
   if (i.session_id) need(d.sessions.find((s) => s.id === i.session_id), `session ${i.session_id}`);
-  if (i.item_id) {
-    const it = need(d.items.find((x) => x.id === i.item_id), `item ${i.item_id}`);
-    if (it.competency !== i.competency) throw new ChironError("INVALID_INPUT", `item ${it.id} belongs to competency ${it.competency}`);
-  }
+  const it = i.item_id ? need(d.items.find((x) => x.id === i.item_id), `item ${i.item_id}`) : void 0;
+  if (it && it.competency !== i.competency) throw new ChironError("INVALID_INPUT", `item ${it.id} belongs to competency ${it.competency}`);
   if (i.assistance === "generated" && i.outcome !== "forgot") validateReview(i);
-  const der = deriveReview(i, d.reviews, d.hints);
+  const limit = limitOf(i.time_limit_s, it?.time_limit_s, d.activities.find((a) => a.id === i.activity_id)?.time_limit_s);
+  const over = limit !== void 0 && i.latency_s !== void 0 ? isOverTime(i.latency_s, limit) : void 0;
+  const der = deriveReview({ ...i, over_time: over }, d.reviews, d.hints);
   const artifacts2 = [];
   for (const s of i.artifacts) artifacts2.push(await captureArtifact(ctx2.rt, ctx2.project, s));
   const { artifacts: _s, accept_easy: _e, ...rest } = i;
-  const rec = { schema: SCHEMAS.review, id: newId(PREFIX.review, ctx2.rt.clock), project_id: ctx2.project.meta.id, created_at: now(ctx2), artifacts: artifacts2, ...rest, outcome: der.outcome, assistance: der.assistance, hint_rung: der.hint_rung, easy_accepted: der.easy_accepted };
+  const rec = { schema: SCHEMAS.review, id: newId(PREFIX.review, ctx2.rt.clock), project_id: ctx2.project.meta.id, created_at: now(ctx2), artifacts: artifacts2, ...rest, ...limit !== void 0 ? { time_limit_s: limit } : {}, ...over !== void 0 ? { over_time: over } : {}, outcome: der.outcome, assistance: der.assistance, hint_rung: der.hint_rung, easy_accepted: der.easy_accepted };
   const review2 = await persist(ctx2, "review", rec);
   const after = await loadStudy(ctx2);
   return { created: true, review: review2, ...reviewResult(after.d, review2, ctx2.rt.clock.now()), warnings: der.warnings };
@@ -29179,6 +29464,7 @@ var init_store = __esm({
     init_records();
     init_load();
     init_derive();
+    init_timing();
     init_provenance();
     init_study();
     init_views();
@@ -29190,6 +29476,103 @@ var init_store = __esm({
       if (x === void 0) throw new ChironError("NOT_FOUND", `${what} not found`, hint);
       return x;
     };
+  }
+});
+
+// src/storage/practice-set.ts
+async function select(ctx2, i, exam) {
+  const { d } = await loadStudy(ctx2);
+  const now2 = ctx2.rt.clock.now();
+  const views = derivedViews(d, now2);
+  const { states, trials } = views;
+  const goals = activeGoals(d.goals).filter((g) => !i.goal_id || g.id === i.goal_id);
+  const scope = new Set(i.competencies?.length ? i.competencies : goals.length ? goals.flatMap((g) => g.competencies) : Object.keys(d.competencies));
+  const urgency = (c) => {
+    const s = states.get(c);
+    return s?.due_at ? Date.parse(s.due_at) : Infinity;
+  };
+  const dominant = new Map([...causeCounts(d)].filter(([, k]) => k.dominant).map(([c, k]) => [c, k.dominant]));
+  const targets = difficultyTargets(d, trials);
+  const start = paramsOf(d.settings).start;
+  const target = (c) => targets.get(c)?.target ?? start;
+  const diff = (x) => difficultyOf(x);
+  const hits = (x) => repairs(x, dominant.get(x.competency));
+  const pool = d.items.filter((x) => scope.has(x.competency) && !x.retired && x.kind !== "prequestion" && (!exam || x.vetted)).sort((a, b) => (exam ? 0 : urgency(a.competency) - urgency(b.competency)) || Number(b.vetted) - Number(a.vetted) || (exam ? 0 : Number(hits(b)) - Number(hits(a))) || (exam ? 0 : fit(diff(a), target(a.competency)) - fit(diff(b), target(b.competency))) || a.id.localeCompare(b.id));
+  const per = Math.max(1, Math.ceil(i.size / Math.max(1, new Set(pool.map((x) => x.competency)).size)));
+  const counts = /* @__PURE__ */ new Map();
+  const chosen = pool.filter((x) => {
+    const n = counts.get(x.competency) ?? 0;
+    if (n >= per) return false;
+    counts.set(x.competency, n + 1);
+    return true;
+  }).slice(0, i.size);
+  const entries = chosen.map((x) => ({
+    competency: x.competency,
+    item_id: x.id,
+    kind: x.kind,
+    prompt: x.prompt,
+    est_min: x.est_minutes ?? ITEM_MINUTES[x.kind],
+    difficulty: diff(x),
+    target_difficulty: target(x.competency),
+    ...x.time_limit_s !== void 0 ? { time_limit_s: x.time_limit_s } : {},
+    ...hits(x) ? { target_cause: dominant.get(x.competency) } : {}
+  }));
+  const gaps = [...scope].flatMap((c) => [...variantGap(c, d.items), ...partnerGaps(c, d.competencies, d.items)].map((g) => `${c}: ${g}`));
+  const focus = [...scope].filter((c) => dominant.has(c)).sort().map((c) => ({ competency: c, cause: dominant.get(c) }));
+  return { d, now: now2, states, chosen, entries, gaps, focus };
+}
+async function practiceSet(ctx2, i) {
+  const { d, now: now2, states, chosen, entries, gaps, focus } = await select(ctx2, i, false);
+  const il = i.mode === "blocked" ? { entries: entries.map((e) => ({ ...e, method_id_step: false })), mode: "blocked", reason: "blocked on request" } : interleave(entries, confusableGroups(d.competencies, d.reviews), states, now2);
+  return {
+    set_id: `set_${now2.getTime().toString(36)}`,
+    mode: il.mode,
+    reason: il.reason,
+    items: il.entries,
+    gaps,
+    ...focus.length ? { focus, focus_note: "items marked target_cause repair the dominant cause of recent misses in that competency" } : {},
+    ...chosen.length < i.size ? { note: `only ${chosen.length} item(s) available; author more with chiron_item_upsert` } : {}
+  };
+}
+async function examBuild(ctx2, i) {
+  const { now: now2, chosen, entries, gaps } = await select(ctx2, i, true);
+  const queues = /* @__PURE__ */ new Map();
+  for (const e of [...entries].sort((a, b) => a.competency.localeCompare(b.competency))) queues.set(e.competency, [...queues.get(e.competency) ?? [], e]);
+  const items = [];
+  while (items.length < entries.length) for (const q2 of queues.values()) {
+    const e = q2.shift();
+    if (e) items.push(e);
+  }
+  const total = items.reduce((s, e) => s + (e.time_limit_s !== void 0 ? e.time_limit_s / 60 : e.est_min), 0);
+  return {
+    exam_id: `exam_${now2.getTime().toString(36)}`,
+    items,
+    competencies: [...queues.keys()].sort(),
+    total_min: Math.round(total * 10) / 10,
+    rules: EXAM_RULES,
+    gaps,
+    ...chosen.length < i.size ? { note: `only ${chosen.length} vetted item(s) available; vet or author more with chiron_item_upsert` } : {}
+  };
+}
+var fit, EXAM_RULES;
+var init_practice_set = __esm({
+  "src/storage/practice-set.ts"() {
+    "use strict";
+    init_causes();
+    init_difficulty();
+    init_interleave();
+    init_mastery();
+    init_memory();
+    init_schema();
+    init_memo();
+    init_study();
+    fit = (diff, target) => diff >= target ? diff - target : target - diff + 0.5;
+    EXAM_RULES = [
+      "no hints, no cues, no reveal until every item is answered",
+      "check each response with chiron_item_check passing session_id and elapsed_s; hint rung stays 0",
+      "stop at the total time; unanswered items are recorded as forgot",
+      "feedback comes after the last item, not between items"
+    ];
   }
 });
 
@@ -29230,6 +29613,7 @@ async function setGoal(ctx2, i) {
     daily_budget_min: i.daily_budget_min ?? prev?.daily_budget_min ?? 20,
     ...pick2("weekly_budget_min", i.weekly_budget_min),
     ...pick2("study_days", i.study_days),
+    ...pick2("standard", i.standard),
     ...intention ? { intention } : {},
     status: i.status ?? prev?.status ?? "active",
     ...prev ? { supersedes: prev.id } : {},
@@ -29398,36 +29782,14 @@ async function checkItemResponse(ctx2, i) {
       artifacts: [],
       ...i.confidence_pct !== void 0 ? { confidence_pct: i.confidence_pct } : {},
       ...i.misconception_tag ? { misconception_tag: i.misconception_tag } : {},
-      ...i.no_misconception_reason ? { no_misconception_reason: i.no_misconception_reason } : {}
+      ...i.no_misconception_reason ? { no_misconception_reason: i.no_misconception_reason } : {},
+      ...i.elapsed_s !== void 0 ? { latency_s: i.elapsed_s } : {},
+      ...i.cause && outcome !== "recalled" ? { cause: i.cause } : {}
     });
     out["review"] = { review_id: rv.review.id, outcome: rv.review.outcome, counted_as_first_try: rv.counted_as_first_try, due_at: rv.due_at };
   } else if (outcome !== void 0 && !i.session_id) out["recorded"] = "nothing: pass session_id to record this check as a review of the item (do not also call chiron_review_record for it)";
   else if (outcome !== void 0 && !known) out["recorded"] = `nothing: competency "${item.competency}" is not defined; add it with chiron_competency_upsert`;
   return out;
-}
-async function practiceSet(ctx2, i) {
-  const { d } = await loadStudy(ctx2);
-  const now2 = ctx2.rt.clock.now();
-  const { states } = derivedViews(d, now2);
-  const goals = activeGoals(d.goals).filter((g) => !i.goal_id || g.id === i.goal_id);
-  const scope = new Set(i.competencies?.length ? i.competencies : goals.length ? goals.flatMap((g) => g.competencies) : Object.keys(d.competencies));
-  const urgency = (c) => {
-    const s = states.get(c);
-    return s?.due_at ? Date.parse(s.due_at) : Infinity;
-  };
-  const pool = d.items.filter((x) => scope.has(x.competency) && !x.retired && x.kind !== "prequestion").sort((a, b) => urgency(a.competency) - urgency(b.competency) || Number(b.vetted) - Number(a.vetted) || a.id.localeCompare(b.id));
-  const per = Math.max(1, Math.ceil(i.size / Math.max(1, new Set(pool.map((x) => x.competency)).size)));
-  const counts = /* @__PURE__ */ new Map();
-  const chosen = pool.filter((x) => {
-    const n = counts.get(x.competency) ?? 0;
-    if (n >= per) return false;
-    counts.set(x.competency, n + 1);
-    return true;
-  }).slice(0, i.size);
-  const entries = chosen.map((x) => ({ competency: x.competency, item_id: x.id, kind: x.kind, prompt: x.prompt, est_min: x.est_minutes ?? ITEM_MINUTES[x.kind] }));
-  const il = i.mode === "blocked" ? { entries: entries.map((e) => ({ ...e, method_id_step: false })), mode: "blocked", reason: "blocked on request" } : interleave(entries, confusableGroups(d.competencies, d.reviews), states, now2);
-  const gaps = [...scope].flatMap((c) => [...variantGap(c, d.items), ...partnerGaps(c, d.competencies, d.items)].map((g) => `${c}: ${g}`));
-  return { set_id: `set_${now2.getTime().toString(36)}`, mode: il.mode, reason: il.reason, items: il.entries, gaps, ...chosen.length < i.size ? { note: `only ${chosen.length} item(s) available; author more with chiron_item_upsert` } : {} };
 }
 async function getPlan(ctx2, i) {
   const { d, problems } = await loadStudy(ctx2);
@@ -29445,16 +29807,15 @@ var init_study = __esm({
     init_evidence();
     init_hints();
     init_calibration();
-    init_interleave();
     init_mastery();
     init_memory();
     init_planner();
-    init_schema();
     init_ids();
     init_load();
     init_memo();
     init_records();
     init_store();
+    init_practice_set();
     nowIso = (ctx2) => iso(ctx2.rt.clock.now());
     need2 = (x, what, code = "NOT_FOUND") => {
       if (x === void 0) throw new ChironError(code, `${what} not found`);
@@ -29552,7 +29913,9 @@ var init_tools_items = __esm({
           session_id: recordId.optional().describe("The open session. With it, a verdict or a reveal is recorded as a review of the item (correct: recalled; incorrect or revealed: forgot), so requeues and the schedule survive; do not also call chiron_review_record for the same answer."),
           confidence_pct: external_exports.number().int().min(0).max(100).optional().describe("The learner's confidence before checking, stored on the review."),
           misconception_tag: tag.optional().describe("Required with session_id when a confident (>= 80%) answer is wrong, unless no_misconception_reason is given."),
-          no_misconception_reason: external_exports.string().min(1).max(500).optional()
+          no_misconception_reason: external_exports.string().min(1).max(500).optional(),
+          elapsed_s: external_exports.number().min(0).max(86400).optional().describe("Measured seconds the learner took. Over the item's time_limit_s a correct answer is recorded as over time and graded at most Hard."),
+          cause: external_exports.enum(ERROR_CAUSES).optional().describe("When the answer was wrong: why (concept, procedure, slip, speed, recall, other), stored on the review.")
         }),
         run: async (rt, a, o) => checkItemResponse(await ctx(rt, a, o), a)
       }),
@@ -29560,7 +29923,7 @@ var init_tools_items = __esm({
         name: "chiron_practice_set",
         title: "Build a practice set",
         annotations: read,
-        description: "A short set of stored items: due units first, capped per competency, interleaved across look-alike competencies once each is known (each entry says whether to name the method first). Lists gaps where more variants should be authored.",
+        description: "A short set of stored items: due units first, capped per competency, interleaved across look-alike competencies once each is known (each entry says whether to name the method first). Within a competency, items that repair the dominant cause of recent misses (focus, target_cause) come first, then those closest to, at or just above, the competency's difficulty target (difficulty, target_difficulty). Timed items carry time_limit_s. Lists gaps where more variants should be authored.",
         shape: withSel({ competencies: external_exports.array(slug).optional(), goal_id: recordId.optional(), size: external_exports.number().int().min(1).max(30).default(6), mode: external_exports.enum(["auto", "interleaved", "blocked"]).default("auto") }),
         run: async (rt, a, o) => practiceSet(await ctx(rt, a, o), a)
       })
@@ -30229,6 +30592,85 @@ var init_tools_labs = __esm({
   }
 });
 
+// src/storage/overview.ts
+async function overview(rt) {
+  const reg = await readRegistry(rt);
+  const now2 = rt.clock.now();
+  const rows = [];
+  for (const p of reg.projects) {
+    try {
+      const project = await loadProject(p.root);
+      const { d } = await loadStudy({ rt, project });
+      const views = derivedViews(d, now2);
+      const due = dueUnits(views.states, now2);
+      const next2 = plan(d, { now: now2, horizon: "next" }, views).blocks.flatMap((b) => b.entries)[0];
+      const times = [...views.trials.map((t) => t.t), ...d.attempts.map((a) => Date.parse(a.submitted_at))].filter((t) => t <= now2.getTime());
+      const last = times.length ? Math.max(...times) : void 0;
+      const vol = volume(d, views.trials, now2.getTime());
+      rows.push({
+        alias: p.alias,
+        project_id: project.meta.id,
+        name: project.meta.name,
+        root: project.root,
+        due_now: due.length,
+        est_review_min: due.length * REVIEW_MIN,
+        last_study_at: last === void 0 ? null : iso(new Date(last)),
+        elapsed_days: last === void 0 ? null : Math.floor((now2.getTime() - last) / DAY),
+        next: next2 ? { rule: next2.rule, target: next2.target, ...next2.item_id ? { item_id: next2.item_id } : {}, ...next2.activity_id ? { activity_id: next2.activity_id } : {}, est_min: next2.est_min, reason: next2.reason } : null,
+        ...vol.streak.current ? { consecutive_days: vol.streak.current } : {}
+      });
+    } catch (e) {
+      rows.push({ alias: p.alias, root: p.root, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  const due_total = rows.reduce((s, r) => s + ("due_now" in r ? r.due_now : 0), 0);
+  return { projects: rows, projects_total: rows.length, due_total, ...rows.length ? {} : { note: "no registered projects; register one with chiron_project_register or initialize a study with chiron_project_init" } };
+}
+var init_overview = __esm({
+  "src/storage/overview.ts"() {
+    "use strict";
+    init_evidence();
+    init_memory();
+    init_planner();
+    init_practice_volume();
+    init_clock();
+    init_memo();
+    init_project();
+    init_study();
+  }
+});
+
+// src/tools/tools-overview.ts
+var OVERVIEW_TOOLS;
+var init_tools_overview = __esm({
+  "src/tools/tools-overview.ts"() {
+    "use strict";
+    init_zod();
+    init_schema();
+    init_overview();
+    init_practice_set();
+    init_common();
+    OVERVIEW_TOOLS = [
+      tool({
+        name: "chiron_overview",
+        title: "All registered projects at a glance",
+        annotations: read,
+        description: "Read-only, across every registered project in one call: per project the reviews due now (est_review_min), days since the last study, the planner's next step and the run of consecutive study days. Use it when the learner asks what is due across everything they study. A project that cannot be read is listed with its error; the rest are still reported. It never writes and does not select a project.",
+        shape: withSel({}),
+        run: async (rt) => overview(rt)
+      }),
+      tool({
+        name: "chiron_exam_build",
+        title: "Assemble a mixed, unaided exam",
+        annotations: read,
+        description: "A periodic exam: vetted stored items across the competencies in scope (a goal, or the named competencies), one competency after another in turn, no hints and no memory-state ordering. It carries the rules the exam must follow (no hints or cues, no feedback until the last item, record each response with chiron_item_check passing session_id and elapsed_s, hint rung stays 0) and a total time (each item's time_limit_s, else its estimate). Writes nothing; responses recorded with chiron_item_check are the evidence. Lists gaps where items are missing or unvetted.",
+        shape: withSel({ competencies: external_exports.array(slug).optional(), goal_id: recordId.optional(), size: external_exports.number().int().min(2).max(40).default(10) }),
+        run: async (rt, a, o) => examBuild(await ctx(rt, a, o), { ...a, mode: "interleaved" })
+      })
+    ];
+  }
+});
+
 // src/storage/resume.ts
 async function resume(ctx2) {
   const { d, problems, raw } = await loadStudy(ctx2);
@@ -30257,6 +30699,11 @@ async function resume(ctx2) {
     opening = `Last session was ${elapsed} days ago. ${due.length} review${due.length === 1 ? " is" : "s are"} due; a ${mins}-minute session covers the ${todayReviews.length} most at risk.`;
   } else opening = elapsed === 0 ? `Last study was today. ${due.length} review${due.length === 1 ? "" : "s"} due.` : `Last study was ${elapsed} day${elapsed === 1 ? "" : "s"} ago. ${due.length} review${due.length === 1 ? "" : "s"} due.`;
   const misconceptions = prog.filter((p) => p.unresolved_misconceptions.length).map((p) => ({ competency: p.competency, tags: p.unresolved_misconceptions }));
+  const extras = extrasByCompetency(d, views, now2);
+  const full = prog.map((p) => ({ competency: p.competency, ...extras.full(p.competency) }));
+  const causes = full.filter((x) => "error_causes" in x).map((x) => ({ competency: x.competency, ...x.error_causes }));
+  const difficulty = full.filter((x) => x.difficulty.target !== paramsOf(d.settings).start || x.difficulty.runs.successes || x.difficulty.runs.failures).slice(0, 20).map((x) => ({ competency: x.competency, ...x.difficulty }));
+  const standards = standardsOf(d);
   const lastAttempt = d.attempts[d.attempts.length - 1];
   const lastAssessment = d.assessments[d.assessments.length - 1];
   const files = /* @__PURE__ */ new Map();
@@ -30280,6 +30727,10 @@ async function resume(ctx2) {
     // Leeches (§9.5): units that keep lapsing; the plan's reteach step rebuilds them.
     leeches: [...states.values()].filter((s) => s.kind === "competency" && s.leech_since).map((s) => ({ competency: s.competency, lapses: s.lapses, since: s.leech_since, text: `${s.competency} keeps slipping; let's rebuild it rather than review it again` })),
     misconceptions,
+    ...causes.length ? { error_causes: causes } : {},
+    ...difficulty.length ? { difficulty: { default_target: paramsOf(d.settings).start, scale: "0 worked example, same problem .. 4 full problem, far transfer; new items sit at or just above the target", competencies: difficulty } } : {},
+    practice: volumeOf(d, views, now2),
+    ...standards.length ? { standards } : {},
     unresolved_misconceptions: [...new Set(misconceptions.flatMap((m) => m.tags))],
     goals: activeGoals(d.goals).map((g) => ({ id: g.id, title: g.title, target_date: g.target_date ?? null, days_left: g.target_date ? Math.ceil((Date.parse(`${g.target_date}T00:00:00Z`) - nowMs) / DAY) : null })),
     last_attempt: lastAttempt ? { id: lastAttempt.id, activity_id: lastAttempt.activity_id, submitted_at: lastAttempt.submitted_at, assistance: lastAttempt.assistance, summary: lastAttempt.summary.slice(0, 500) } : null,
@@ -30295,10 +30746,12 @@ var init_resume = __esm({
   "src/storage/resume.ts"() {
     "use strict";
     init_clock();
+    init_difficulty();
     init_evidence();
     init_memory();
     init_planner();
     init_artifacts();
+    init_learner_view();
     init_memo();
     init_study();
     INTERRUPTED_MS = 6 * 36e5;
@@ -30366,7 +30819,7 @@ var init_tools_progress = __esm({
         name: "chiron_progress",
         title: "Evidence-based progress",
         annotations: read,
-        description: "view=competencies (default): with a competency, or with six or fewer, per competency the memory status (learning, acquired, retained, durable, independent, mastered), the mastery conditions still missing, level reached (capped by assistance and scaffold), misconceptions, unmet prerequisites, the suggested next step and evidence_changed (files edited since the latest assessment, which is then historical); plus goals and rediscoveries; with more competencies and none named, one summary row each (detail: summary; the first 40 unless limit, with competencies_total counting them all). view=calibration: Brier score, calibration curve, overconfidence and pending confident-error follow-ups. view=scheduler: memory units by due date (20 unless limit) with stability, difficulty, recall probability. view=timeline: weekly windows (sessions, minutes, study days kept, first-try retention with n, competencies newly retained or lapsed, transfer passed, passive sessions) with a delta sentence against the previous week, goal status, and the 40 most recent events (limit for more; events_total counts them all). view=outcomes: over the last weeks (default 1), first-try retention after a gap with n against the retention target and the predicted recall (verdict on_target, below, above, or too_few under 20 tries), predicted-vs-observed calibration in bins over four weeks (null under 50), transfer pass rates with their denominators (near, far, probes), effort (minutes, null when no session was ended; minutes per newly retained competency), leeches open, new and cleared, and per goal whether the week forecast puts anything at risk; read the summary as counts with n. No scores, no streaks.",
+        description: "view=competencies (default): with a competency, or with six or fewer, per competency the memory status (learning, acquired, retained, durable, independent, mastered), the mastery conditions still missing, level reached (capped by assistance and scaffold), misconceptions, unmet prerequisites, the suggested next step and evidence_changed (files edited since the latest assessment, which is then historical); plus goals and rediscoveries; with more competencies and none named, one summary row each (detail: summary; the first 40 unless limit, with competencies_total counting them all). view=calibration: Brier score, calibration curve, overconfidence and pending confident-error follow-ups. view=scheduler: memory units by due date (20 unless limit) with stability, difficulty, recall probability. view=timeline: weekly windows (sessions, minutes, study days kept, first-try retention with n, competencies newly retained or lapsed, transfer passed, passive sessions) with a delta sentence against the previous week, goal status, and the 40 most recent events (limit for more; events_total counts them all). view=outcomes: over the last weeks (default 1), first-try retention after a gap with n against the retention target and the predicted recall (verdict on_target, below, above, or too_few under 20 tries), predicted-vs-observed calibration in bins over four weeks (null under 50), transfer pass rates with their denominators (near, far, probes), effort (minutes, null when no session was ended; minutes per newly retained competency), leeches open, new and cleared, and per goal whether the week forecast puts anything at risk; read the summary as counts with n. Per competency also error_causes (counts by cause, the dominant one with advice), difficulty (the target, 0-4, with the runs toward a move) and practice_min; practice gives total minutes, the last seven days and consecutive study days (summary rows carry only the dominant cause; practice is in the detailed view and in chiron_resume). No scores.",
         shape: withSel({ competency: slug.optional(), view: external_exports.enum(["competencies", "calibration", "timeline", "scheduler", "outcomes"]).default("competencies"), limit: external_exports.number().int().min(1).max(1e3).optional(), weeks: external_exports.number().int().min(1).max(12).optional().describe("timeline: how many weekly windows; outcomes: how many weeks to cover (default 1).") }),
         run: async (rt, a, o) => progressView(await ctx(rt, a, o), a)
       }),
@@ -30374,7 +30827,7 @@ var init_tools_progress = __esm({
         name: "chiron_resume",
         title: "Resume where you left off",
         annotations: read,
-        description: "Call first whenever the learner asks what to study today or next, or where they left off, even when no .chiron/ folder or study is in sight: with none it answers status no_study and what to offer (create one). Otherwise: a neutral opening line, any open or interrupted session, days since last study and reviews due (est_review_min counts the due reviews at 2 min each; plan_today_min is the whole of today's plan, bookends and new material included, the same total chiron_plan horizon today gives), the planner's next step plus two alternatives, stale activities listed apart, open misconceptions per competency, goals with days left, evidence attached to the latest work (transcription excerpts; chiron_activity_get returns them in full), and files (flagged if changed since assessed).",
+        description: "Call first whenever the learner asks what to study today or next, or where they left off, even when no .chiron/ folder or study is in sight: with none it answers status no_study and what to offer (create one). Otherwise: a neutral opening line, any open or interrupted session, days since last study and reviews due (est_review_min counts the due reviews at 2 min each; plan_today_min is the whole of today's plan, bookends and new material included, the same total chiron_plan horizon today gives), the planner's next step plus two alternatives, stale activities listed apart, open misconceptions per competency, goals with days left, evidence attached to the latest work (transcription excerpts; chiron_activity_get returns them in full), files (flagged if changed since assessed), and, when they exist: error_causes per competency, difficulty targets that have moved or are being earned (new items sit at or just above the target), practice minutes with consecutive study days, and the learner-supplied standards (benchmarks) of goals and competencies.",
         shape: withSel({}),
         run: orNoStudy(async (rt, a, o) => resume(await ctx(rt, a, o)))
       }),
@@ -30417,7 +30870,8 @@ var init_tools_project = __esm({
       prerequisites: external_exports.array(slug).max(50).optional(),
       importance: external_exports.enum(IMPORTANCE).optional().describe("core, supporting (default) or optional; the planner favours core."),
       confusable_with: external_exports.array(slug).max(20).optional().describe("Competencies a learner might mix up with this one; used to interleave practice."),
-      external_refs: external_exports.array(externalRef).max(20).optional()
+      external_refs: external_exports.array(externalRef).max(20).optional(),
+      standard: standardSchema.optional().describe("A benchmark the learner supplies (free text, optional url) that this competency is measured against; shown in chiron_resume. Chiron has none of its own.")
     };
     PROJECT_TOOLS = [
       tool({
@@ -30435,15 +30889,18 @@ var init_tools_project = __esm({
         name: "chiron_project_settings",
         title: "Change project settings",
         annotations: idem,
-        description: "Change the learner's time zone (IANA, e.g. Europe/Madrid), the hour a study day starts (HH:MM, default 04:00, so late-night work counts for the day before) or the lab runner prefix. Fields left out keep their value; with none it returns the current settings.",
+        description: "Change the learner's time zone (IANA, e.g. Europe/Madrid), the hour a study day starts (HH:MM, default 04:00, so late-night work counts for the day before) the lab runner prefix, or the adaptive difficulty parameters (start, rise_after, fall_after). Fields left out keep their value; with none it returns the current settings.",
         shape: withSel({
           timezone: external_exports.string().min(1).max(60).optional(),
           day_starts_at: external_exports.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
-          runner_prefix: runnerPrefix.optional().describe("Put in front of every lab test command, e.g. `nix shell nixpkgs#cargo -c`.")
+          runner_prefix: runnerPrefix.optional().describe("Put in front of every lab test command, e.g. `nix shell nixpkgs#cargo -c`."),
+          difficulty_start: external_exports.number().int().min(0).max(4).optional().describe("Difficulty target a competency starts at, 0 (worked example) to 4 (full problem, far transfer). Default 2."),
+          difficulty_rise_after: external_exports.number().int().min(1).max(10).optional().describe("Consecutive unaided, in-time successes at or above the target that raise it one step. Default 2."),
+          difficulty_fall_after: external_exports.number().int().min(1).max(10).optional().describe("Consecutive failures at or below the target that lower it one step. Default 3.")
         }),
         run: async (rt, a, o) => {
           const c = await ctx(rt, a, o);
-          const r = await updateSettings(rt, c.project, { timezone: a.timezone, day_starts_at: a.day_starts_at, runner_prefix: a.runner_prefix });
+          const r = await updateSettings(rt, c.project, { timezone: a.timezone, day_starts_at: a.day_starts_at, runner_prefix: a.runner_prefix, difficulty_start: a.difficulty_start, difficulty_rise_after: a.difficulty_rise_after, difficulty_fall_after: a.difficulty_fall_after });
           if (r.changed.length) await audit(c, `settings:${r.changed.join(",")}`, c.project.meta.id);
           return r;
         }
@@ -30512,6 +30969,7 @@ var init_tools_project = __esm({
           desired_retention: external_exports.number().min(0.8).max(0.95).optional(),
           intention_when: external_exports.string().min(1).max(200).optional().describe("When the learner will study, in their words (e.g. 'weekdays after lunch')."),
           intention_where: external_exports.string().max(200).optional(),
+          standard: standardSchema.optional().describe("The learner's own external benchmark for this goal (text, optional url); shown in chiron_resume."),
           status: external_exports.enum(["active", "paused", "done", "abandoned"]).optional()
         }),
         run: async (rt, a, o) => {
@@ -30684,6 +31142,7 @@ var init_tools_study = __esm({
           competencies: external_exports.array(slug).default([]).describe("At least one, unless uncategorized is true."),
           uncategorized: external_exports.boolean().default(false).describe("Set only for work that genuinely belongs to no competency; it then counts toward none."),
           challenge_file: external_exports.string().max(512).optional(),
+          time_limit_s: timeLimitS.optional().describe("Optional timed practice: seconds allowed. An attempt over it is graded at most Hard even when correct."),
           sources: external_exports.array(sourceRef).default([]),
           transfer_of: recordId.optional().describe("Activity this one transfers (a new context for the same competency)."),
           follows: recordId.optional()
@@ -30752,6 +31211,9 @@ var init_tools_study = __esm({
           bottom_out: external_exports.boolean().optional().describe("The answer was shown before the learner submitted (rung 4)."),
           session_id: recordId.optional(),
           item_id: recordId.optional(),
+          elapsed_s: external_exports.number().min(0).max(86400).optional().describe("Measured seconds the learner worked (timed practice). Compared with the item's or activity's time_limit_s, or time_limit_s here."),
+          time_limit_s: timeLimitS.optional().describe("Limit for this attempt when neither the item nor the activity has one."),
+          cause: external_exports.enum(ERROR_CAUSES).optional().describe("When the work missed: why (concept gap, procedure error, slip, speed, recall failure, other). Ask the learner or judge from the work; leave out when it did not miss."),
           self_confidence: confidenceInput.optional().describe("The learner's confidence in their answer (0-100, or guessing/unsure/maybe/fairly sure/certain), asked before feedback."),
           predicted_outcome: external_exports.enum(["meets", "partially_meets", "does_not_meet"]).optional().describe("The learner's prediction of the assessment, asked before feedback."),
           reflection: external_exports.string().max(2e3).optional().describe("The learner's own words on what was hard or what they would change. Ask for it with the confidence question; never write it yourself, leave it out if they gave none."),
@@ -30772,6 +31234,9 @@ var init_tools_study = __esm({
             ...a.self_confidence !== void 0 || a.predicted_outcome || a.reflection ? { self_assessment: { ...opt("confidence_pct", a.self_confidence), ...opt("predicted_outcome", a.predicted_outcome), ...opt("reflection", a.reflection) } } : {},
             ...opt("session_id", a.session_id),
             ...opt("item_id", a.item_id),
+            ...opt("elapsed_s", a.elapsed_s),
+            ...opt("time_limit_s", a.time_limit_s),
+            ...opt("cause", a.cause),
             ...opt("hint_max_rung", a.hint_max_rung),
             ...opt("bottom_out", a.bottom_out),
             artifacts: a.artifacts,
@@ -30827,7 +31292,9 @@ var init_tools_study = __esm({
           assistance: external_exports.enum(ASSISTANCE).default("none"),
           confidence: confidenceInput.optional().describe("The learner's confidence before the answer was revealed (0-100 or a word)."),
           hint_rung: rung.optional(),
-          latency_s: external_exports.number().min(0).max(86400).optional(),
+          latency_s: external_exports.number().min(0).max(86400).optional().describe("Measured seconds to answer. Over the item's time_limit_s (or time_limit_s here) a correct recall is graded at most Hard."),
+          time_limit_s: timeLimitS.optional(),
+          cause: external_exports.enum(ERROR_CAUSES).optional().describe("For partial or forgot: why it was missed (concept, procedure, slip, speed, recall, other)."),
           method_chosen: slug.optional().describe("For method-identification prompts: the competency the learner picked."),
           accept_easy: external_exports.boolean().optional().describe("The learner judged it easy; honoured only for unaided recall."),
           misconception_tag: external_exports.string().regex(/^[a-z0-9][a-z0-9_.-]{1,60}$/).optional(),
@@ -30894,12 +31361,13 @@ var init_registry = __esm({
     init_errors();
     init_tools_items();
     init_tools_labs();
+    init_tools_overview();
     init_tools_progress();
     init_tools_project();
     init_tools_self_report();
     init_tools_study();
     init_project();
-    TOOLS = [...PROJECT_TOOLS, ...STUDY_TOOLS, ...SELF_REPORT_TOOLS, ...ITEM_TOOLS, ...LAB_TOOLS, ...PROGRESS_TOOLS];
+    TOOLS = [...PROJECT_TOOLS, ...STUDY_TOOLS, ...SELF_REPORT_TOOLS, ...ITEM_TOOLS, ...LAB_TOOLS, ...PROGRESS_TOOLS, ...OVERVIEW_TOOLS];
     MAX_PROBLEMS = 20;
   }
 });

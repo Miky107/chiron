@@ -229,6 +229,26 @@ Conceptual and procedural knowledge grow together. Comparing methods builds flex
 
 **In Chiron:** `chiron_proof_ladder` turns one proof into a chain of sessions: explain each line of the worked proof, rebuild it from a faded skeleton, produce it whole, then find the flaw in a broken variant. Key-idea, reconstruction and validation items are separate item kinds with their own schedules. Symbolic answers are checked by equivalence (a computer algebra system or numeric sampling at several points), never by string match; when no check runs, the step is listed as unverified.
 
+## 19. Training toward high performance
+
+Expert performance comes from deliberate practice: tasks pitched just beyond the current level, immediate feedback, and repetition aimed at specific weaknesses. Fluency (speed at the same accuracy) matters for skills that are used under time pressure, and a correct but slow answer is weaker evidence of a consolidated skill. Error analysis improves when the cause of a miss is named, because a slip, a missing concept and a missing procedure need different repair. Explaining a topic to someone else (teach-back) is a retrieval and self-explanation task. Chiron carries none of these as built-in goals or benchmarks: all of it is driven by what the learner records and configures.
+
+- Ericsson, K. A., Krampe, R. T., & Tesch-Römer, C. (1993). The role of deliberate practice in the acquisition of expert performance. *Psychological Review*, 100(3). doi:10.1037/0033-295X.100.3.363
+- Binder, C. (1996). Behavioral fluency: Evolution of a new paradigm. *The Behavior Analyst*, 19(2).
+- Wilson, R. C., Shenhav, A., Straccia, M., & Cohen, J. D. (2019). The eighty five percent rule for optimal learning. *Nature Communications*, 10. doi:10.1038/s41467-019-12552-4
+- Fiorella, L., & Mayer, R. E. (2013). The relative benefits of learning by teaching and teaching expectancy. *Contemporary Educational Psychology*, 38(4).
+
+**In Chiron:**
+
+- **Timed practice.** An item or activity may carry `time_limit_s`; attempts, reviews and assessments may carry `elapsed_s` (measured seconds). A correct answer past the limit is `over_time` and is graded at most Hard: Good and Easy become Hard, and an Easy grade is not accepted for it. Without a limit nothing changes. The rule lives in `src/domain/timing.ts`.
+- **Error log with cause.** Attempts, reviews and assessments may carry a `cause`: `concept`, `procedure`, `slip`, `speed`, `recall` or `other`. Per competency the recent misses (last 10) are counted by cause; a cause is dominant with at least 2 misses, and `other` is never dominant. The planner and `chiron_practice_set` prefer items that repair the dominant cause (a concept cause favours explanation and contrast items, a procedure cause favours worked or traced tasks, a speed cause favours timed items). Progress and resume show the counts and one line of advice.
+- **Adaptive difficulty target.** Difficulty of an item is 0-4 from its scaffold and transfer distance. Each competency has a target (start 2). It rises one step after 2 consecutive unaided, in-time successes at or above the target and falls one step after 3 failures at or below it. Aided-correct or slow-correct results reset both runs, and work outside the target range is ignored. Settings `difficulty_start`, `difficulty_rise_after` and `difficulty_fall_after` change the defaults (2, 2, 3). Practice sets order by urgency, vetted state, cause fit, then closeness to the target.
+- **Practice volume.** Minutes per competency come from ended sessions (split by trial count) plus measured seconds outside ended sessions, with the total and the last 7 days. `consecutive_days` counts study days in a row, is alive when the last study day is today or yesterday, and is reported neutrally: it is never used as a reward or penalty, and the resume opening line does not mention it.
+- **Cross-project overview.** `chiron_overview` reads every registered project and returns due reviews, the next step and the last study per project in one read-only call.
+- **Periodic mixed exam.** `chiron_exam_build` assembles an unaided set of vetted items across competencies (round-robin, no hints, nothing written). The learner answers without help and the results are recorded through the usual attempt, review or assessment tools, so the exam counts as unassisted evidence only when it really was.
+- **Teach-back.** `teach_back` is an item kind (default 6 minutes): the learner explains the topic to a novice, and the response is judged against key ideas.
+- **Standards.** A goal or competency may carry a learner-supplied `standard` (free text, optional url) naming an external benchmark. It is shown in resume. Chiron ships no benchmarks and does not compare the learner to one.
+
 ## Known heuristics in the implementation
 
 | Rule | Value | Why that value |
@@ -245,3 +265,7 @@ Conceptual and procedural knowledge grow together. Comparing methods builds flex
 | Future-time guard | times more than 5 minutes ahead are rejected; a review counts at the earlier of `performed_at` and `created_at` | A post-dated record could otherwise fake a delay and satisfy retention. |
 | Confident error | high confidence and either `does_not_meet` or a recorded misconception | A specific misconception held confidently is the target of hypercorrection even inside partly correct work. |
 | Inconclusive work | asks for a resubmission or reassessment, and infers nothing | Unreadable or incomplete work is no evidence either way. |
+| Slow-correct cap | correct past `time_limit_s` is graded at most Hard | Speed is part of fluency, but one slow answer is a weak signal, so it lowers the grade one step and never counts as a failure. |
+| Dominant error cause | at least 2 of the last 10 misses share a cause (not `other`) | Fewer is noise; older misses no longer describe the learner. |
+| Difficulty target | start 2 of 0-4; up after 2 unaided in-time successes, down after 3 failures | Raising fast and lowering slowly keeps work just above the demonstrated level without punishing a bad day. |
+| Consecutive study days | alive if the last day is today or yesterday | A single rest day does not reset it; it is reported as a count, not a reward. |
