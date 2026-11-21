@@ -1,4 +1,6 @@
 import { pendingFollowups } from "./calibration.js";
+import { causeCounts, repairs } from "./causes.js";
+import { difficultyOf, difficultyTargets, paramsOf } from "./difficulty.js";
 import { compsOf, DAY, effective } from "./evidence.js";
 import { coverage, week } from "./forecast.js";
 import { hash32 } from "./fsrs.js";
@@ -6,7 +8,7 @@ import { confusableGroups, interleave, partnerGaps } from "./interleave.js";
 import { activeGoals, band, bandTarget, memoryStates, studyDay, trialsOf, type MemoryState, type StudyData, type Trial } from "./memory.js";
 import { CLOSING_MIN, coverageNote, dependents, examWindowCap, NEW_MIN, OPENING_MIN, PART1_MIN, REVIEW_MIN, round1, RULES, startedUnits, WEIGHT, type Block, type Ctx, type Deferred, type DeferReason, type Entry, type Plan, type PlanOpts, type Precomputed } from "./plan-core.js";
 import { progress } from "./progress.js";
-import { ITEM_MINUTES, type Competency, type Item } from "./schema.js";
+import { ITEM_MINUTES, type Competency, type ErrorCause, type Item } from "./schema.js";
 
 export { RULES, REVIEW_MIN } from "./plan-core.js";
 export type { Block, Coverage, Day, Deferred, DeferReason, Entry, Horizon, Plan, PlanOpts, Precomputed, Rule } from "./plan-core.js";
@@ -15,13 +17,31 @@ const DEFAULT_BUDGET = 20;
 const ACTIVITY_MIN = 20;
 const LADDER_MIN = 15;
 
-/** The item to put in front of the learner for a unit: vetted first, least recently tried, never `avoid`. */
+/** Dominant cause and difficulty target per competency, derived once per planning context. */
+const steering = new WeakMap<Ctx, { cause: Map<string, ErrorCause>; target: Map<string, number>; start: number }>();
+function steeringOf(c: Ctx) {
+  let s = steering.get(c);
+  if (!s) {
+    s = { cause: new Map([...causeCounts(c.d)].filter(([, k]) => k.dominant).map(([k, v]) => [k, v.dominant!])), target: new Map([...difficultyTargets(c.d, c.trials)].map(([k, v]) => [k, v.target])), start: paramsOf(c.d.settings).start };
+    steering.set(c, s);
+  }
+  return s;
+}
+
+/**
+ * The item to put in front of the learner for a unit: vetted first, then one that repairs the dominant cause of recent
+ * misses, then the one closest to (at or just above) the difficulty target, then least recently tried; never `avoid`.
+ */
 function pickItem(c: Ctx, competency: string, avoid?: string, family?: string): Item | undefined {
   const last = new Map<string, number>();
   for (const t of c.trials) if (t.item_id) last.set(t.item_id, t.t);
   const pool = c.items.filter((i) => i.competency === competency && !i.retired && i.id !== avoid && i.kind !== "prequestion");
   const pref = family ? pool.filter((i) => i.family === family) : [];
-  return (pref.length ? pref : pool).sort((a, b) => Number(b.vetted) - Number(a.vetted) || (last.get(a.id) ?? 0) - (last.get(b.id) ?? 0) || a.id.localeCompare(b.id))[0];
+  const st = steeringOf(c);
+  const cause = st.cause.get(competency);
+  const target = st.target.get(competency) ?? st.start;
+  const fit = (i: Item) => { const d = difficultyOf(i); return d >= target ? d - target : target - d + 0.5; };
+  return (pref.length ? pref : pool).sort((a, b) => Number(b.vetted) - Number(a.vetted) || Number(repairs(b, cause)) - Number(repairs(a, cause)) || fit(a) - fit(b) || (last.get(a.id) ?? 0) - (last.get(b.id) ?? 0) || a.id.localeCompare(b.id))[0];
 }
 const minutes = (i: Item | undefined, fallback: number) => (i ? (i.est_minutes ?? ITEM_MINUTES[i.kind]) : fallback);
 const withItem = (e: Omit<Entry, "est_min">, i: Item | undefined, fallback: number): Entry =>

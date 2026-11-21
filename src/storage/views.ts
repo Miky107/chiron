@@ -7,6 +7,7 @@ import { progress as progressOf } from "../domain/progress.js";
 import { timeline } from "../domain/timeline.js";
 import { viewArtifact } from "./artifacts.js";
 import { derivedViews } from "./memo.js";
+import { extrasByCompetency, volumeOf } from "./learner-view.js";
 import { listKind, type Ctx } from "./records.js";
 import { citesSuperseded, loadStudy } from "./study.js";
 
@@ -60,12 +61,14 @@ export async function progressView(ctx: Ctx, i: { competency?: string | undefine
   const flagged = citesSuperseded(d.assessments, raw.supersededAttempts);
   const all = i.competency ? progressOf(d, i.competency, { now, trials, states }) : views.progress;
   const summary = !i.competency && all.length > FULL_DETAIL_MAX;
-  const rows = summary ? all.slice(0, i.limit ?? SUMMARY_ROWS).map(summaryRow) : await withCurrency(ctx, d, all);
+  const extras = extrasByCompetency(d, views, now);
+  const rows = (summary ? all.slice(0, i.limit ?? SUMMARY_ROWS).map(summaryRow) : await withCurrency(ctx, d, all)).map((r) => ({ ...r, ...(summary ? extras.compact(r.competency) : extras.full(r.competency)) }));
   const changed = rows.some((r) => "evidence_changed" in r);
   return {
     ...head,
     ...(summary ? { detail: "summary" as const, hint: `One row per competency; pass competency for its full detail (mastery conditions, calibration, uncertainty, suggested next step).${rows.length < all.length ? ` Showing ${rows.length} of ${all.length}: pass limit (up to ${all.length}) for the rest.` : ""}`, competencies_total: all.length } : {}),
     competencies: rows,
+    ...(summary ? {} : { practice: volumeOf(d, views, now) }),
     goals: activeGoals(d.goals).map((g) => ({ id: g.id, title: g.title, competencies: g.competencies, target_date: g.target_date ?? null })),
     rediscoveries: raw.rediscoverys.filter((r) => !i.competency || r.competencies.includes(i.competency)).map((r) => ({ id: r.id, title: r.title, novelty: r.novelty, competencies: r.competencies, reconstructed_at: r.reconstructed_at })),
     ...(flagged.size ? { cites_superseded: [...flagged] } : {}),

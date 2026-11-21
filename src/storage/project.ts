@@ -233,7 +233,10 @@ export async function unregisterProject(rt: Runtime, project: string): Promise<{
   });
 }
 
-export interface SettingsPatch { timezone?: string | undefined; day_starts_at?: string | undefined; runner_prefix?: string | undefined }
+export interface SettingsPatch {
+  timezone?: string | undefined; day_starts_at?: string | undefined; runner_prefix?: string | undefined;
+  difficulty_start?: number | undefined; difficulty_rise_after?: number | undefined; difficulty_fall_after?: number | undefined;
+}
 /**
  * Change the project's settings in place (project.yaml is rewritten under a lock, then re-read and validated).
  * Fields left out keep their value; a project created before settings existed gets the defaults first.

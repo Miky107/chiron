@@ -24,6 +24,7 @@ const ALIASES: Record<string, { tool: string; input?: Record<string, unknown> }>
   start: { tool: "chiron_session_start" },
   stop: { tool: "chiron_session_end" },
   quiz: { tool: "chiron_practice_set" },
+  exam: { tool: "chiron_exam_build" },
   timeline: { tool: "chiron_progress", input: { view: "timeline" } },
   events: { tool: "chiron_export", input: { format: "ndjson" } },
 };

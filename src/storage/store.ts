@@ -17,6 +17,7 @@ import { newId, PREFIX } from "./ids.js";
 import { persist, type Ctx, type Kind, type Problem } from "./records.js";
 import { loadState } from "./load.js";
 import { attributionWarnings, checkResolved, deriveAttempt, deriveReview, guessCap, referenceCopy, reviewResult } from "./derive.js";
+import { isOverTime, limitOf } from "../domain/timing.js";
 import { artifactTexts, referencesFor } from "./provenance.js";
 import { loadStudy } from "./study.js";
 import { progressView, type ProgressView } from "./views.js";
@@ -98,7 +99,7 @@ export async function getActivity(ctx: Ctx, id: string) {
 }
 
 // ───────── attempts ─────────
-export interface AttemptInput extends Omit<Attempt, "schema" | "id" | "project_id" | "created_at" | "artifacts" | "status" | "hint_max_rung" | "first_try"> {
+export interface AttemptInput extends Omit<Attempt, "schema" | "id" | "project_id" | "created_at" | "artifacts" | "status" | "hint_max_rung" | "first_try" | "over_time"> {
   artifacts: ArtifactSpec[]; hint_max_rung?: number | undefined; bottom_out?: boolean | undefined;
 }
 export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
@@ -117,18 +118,21 @@ export async function recordAttempt(ctx: Ctx, i: AttemptInput) {
   const artifacts: ArtifactRef[] = [];
   for (const s of i.artifacts) artifacts.push(await captureArtifact(ctx.rt, ctx.project, s));
   const { artifacts: _specs, bottom_out: _b, hint_max_rung: _r, ...rest } = i;
+  const limit = limitOf(i.time_limit_s, item?.time_limit_s, activity.time_limit_s);
+  const timing = { ...(limit !== undefined ? { time_limit_s: limit } : {}), ...(limit !== undefined && i.elapsed_s !== undefined ? { over_time: isOverTime(i.elapsed_s, limit) } : {}) };
   // An agent-written reference (item key or lab reference file) found verbatim in the work caps the label at generated.
   const references = await referencesFor(ctx, d.items, activity, item, artifacts);
   const copied = referenceCopy(references, references.length ? [i.summary, ...(await artifactTexts(ctx, artifacts))] : [], der.level);
   const level = copied ?? der.level;
   const notes = copied ? [i.assistance.notes, "contains an agent-written reference verbatim"].filter(Boolean).join("; ").slice(0, 1000) : i.assistance.notes;
   const rec: Attempt = {
-    schema: SCHEMAS.attempt, id: newId(PREFIX.attempt, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), status: "submitted", artifacts, ...rest,
+    schema: SCHEMAS.attempt, id: newId(PREFIX.attempt, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), status: "submitted", artifacts, ...rest, ...timing,
     assistance: { ...i.assistance, level, derived_from_hints: der.derived_from_hints, ...(notes ? { notes } : {}) }, hint_max_rung: der.rung, first_try: der.first_try,
   };
   const saved = await persist(ctx, "attempt", rec);
   const warnings = [...der.warnings];
   if (i.assistance.evidence === "user_reported" && !i.assistance.notes?.trim()) warnings.push("assistance_evidence user_reported without assistance_notes: quote what the learner said about the help they used, or record unknown/unknown");
+  if (timing.over_time) warnings.push(`over the time limit (${i.elapsed_s}s of ${limit}s): a correct answer is graded at most Hard, whatever the assessment says`);
   if (copied) warnings.push(`the work contains an agent-written reference solution verbatim, so it is recorded as generated, not ${der.level}: it cannot support an independent level. Tell the learner plainly, and offer a fresh variant to solve unaided`);
   if (!i.self_assessment?.confidence_pct && der.first_try) warnings.push("no confidence recorded: ask the learner how sure they are (0-100) now, and give no verdict or feedback until they answer");
   return {
@@ -201,7 +205,7 @@ export async function recordAssessment(ctx: Ctx, i: AssessmentInput) {
 }
 
 // ───────── reviews / rediscoveries ─────────
-export interface ReviewInput extends Omit<Review, "schema" | "id" | "project_id" | "created_at" | "artifacts" | "hint_rung" | "easy_accepted"> {
+export interface ReviewInput extends Omit<Review, "schema" | "id" | "project_id" | "created_at" | "artifacts" | "hint_rung" | "easy_accepted" | "over_time"> {
   artifacts: ArtifactSpec[]; hint_rung?: number | undefined; accept_easy?: boolean | undefined;
 }
 export async function recordReview(ctx: Ctx, i: ReviewInput) {
@@ -215,16 +219,16 @@ export async function recordReview(ctx: Ctx, i: ReviewInput) {
     throw new ChironError("NOT_FOUND", `unknown competency ${i.competency}`, "Review a competency that has been defined or practised; check chiron_plan for exact names.");
   }
   if (i.session_id) need(d.sessions.find((s) => s.id === i.session_id), `session ${i.session_id}`);
-  if (i.item_id) {
-    const it = need(d.items.find((x) => x.id === i.item_id), `item ${i.item_id}`);
-    if (it.competency !== i.competency) throw new ChironError("INVALID_INPUT", `item ${it.id} belongs to competency ${it.competency}`);
-  }
+  const it = i.item_id ? need(d.items.find((x) => x.id === i.item_id), `item ${i.item_id}`) : undefined;
+  if (it && it.competency !== i.competency) throw new ChironError("INVALID_INPUT", `item ${it.id} belongs to competency ${it.competency}`);
   if (i.assistance === "generated" && i.outcome !== "forgot") validateReview(i);
-  const der = deriveReview(i, d.reviews, d.hints);
+  const limit = limitOf(i.time_limit_s, it?.time_limit_s, d.activities.find((a) => a.id === i.activity_id)?.time_limit_s);
+  const over = limit !== undefined && i.latency_s !== undefined ? isOverTime(i.latency_s, limit) : undefined;
+  const der = deriveReview({ ...i, over_time: over }, d.reviews, d.hints);
   const artifacts: ArtifactRef[] = [];
   for (const s of i.artifacts) artifacts.push(await captureArtifact(ctx.rt, ctx.project, s));
   const { artifacts: _s, accept_easy: _e, ...rest } = i;
-  const rec = { schema: SCHEMAS.review, id: newId(PREFIX.review, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), artifacts, ...rest, outcome: der.outcome, assistance: der.assistance, hint_rung: der.hint_rung, easy_accepted: der.easy_accepted } as Review;
+  const rec = { schema: SCHEMAS.review, id: newId(PREFIX.review, ctx.rt.clock), project_id: ctx.project.meta.id, created_at: now(ctx), artifacts, ...rest, ...(limit !== undefined ? { time_limit_s: limit } : {}), ...(over !== undefined ? { over_time: over } : {}), outcome: der.outcome, assistance: der.assistance, hint_rung: der.hint_rung, easy_accepted: der.easy_accepted } as Review;
   const review = await persist(ctx, "review", rec);
   const after = await loadStudy(ctx);
   return { created: true, review, ...reviewResult(after.d, review, ctx.rt.clock.now()), warnings: der.warnings };

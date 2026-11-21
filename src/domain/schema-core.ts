@@ -51,6 +51,14 @@ export const confidenceInput = z
     z.union([z.number().min(0).max(100), z.enum(Object.keys(CONFIDENCE_WORDS) as [keyof typeof CONFIDENCE_WORDS, ...(keyof typeof CONFIDENCE_WORDS)[]])], { errorMap: () => ({ message: CONFIDENCE_HELP }) }),
   )
   .transform((c) => (typeof c === "number" ? c : CONFIDENCE_WORDS[c]));
+/** Why a miss happened (error log): the repair differs per cause. */
+export const ERROR_CAUSES = ["concept", "procedure", "slip", "speed", "recall", "other"] as const;
+export type ErrorCause = (typeof ERROR_CAUSES)[number];
+/** A learner-supplied external benchmark for a competency or goal. Free text; Chiron ships none and never interprets it. */
+export const standardSchema = z.object({ benchmark: z.string().min(1).max(500), url: z.string().max(500).optional() }).strict();
+export type Standard = z.infer<typeof standardSchema>;
+/** Seconds allowed for one item or activity (a timed drill); answers over it are graded one step lower. */
+export const timeLimitS = z.number().int().min(5).max(86_400);
 export const IMPORTANCE = ["core", "supporting", "optional"] as const;
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export type Scaffold = (typeof SCAFFOLDS)[number];
@@ -99,6 +107,10 @@ export const settingsSchema = z
     stale_activity_days: z.number().int().min(1).max(365).default(14),
     /** Put in front of every lab test command, e.g. `nix shell nixpkgs#cargo -c`, when the toolchain is not on PATH. */
     runner_prefix: runnerPrefix.optional(),
+    /** Adaptive difficulty (see domain/difficulty.ts). All optional; the defaults live in code: start 2, rise after 2, fall after 3. */
+    difficulty_start: z.number().int().min(0).max(4).optional(),
+    difficulty_rise_after: z.number().int().min(1).max(10).optional(),
+    difficulty_fall_after: z.number().int().min(1).max(10).optional(),
   })
   .strict();
 export type Settings = z.infer<typeof settingsSchema>;
@@ -124,6 +136,8 @@ export const competencySchema = z
     /** Interleaving partners: competencies a learner might confuse with this one. */
     confusable_with: z.array(slug).default([]),
     external_refs: z.array(externalRef).default([]),
+    /** A learner-supplied external benchmark this competency is measured against. */
+    standard: standardSchema.optional(),
   })
   .strict();
 export const competenciesFileSchema = z.object({ schema: z.literal(SCHEMAS.competencies), competencies: z.record(slug, competencySchema).default({}) }).strict();

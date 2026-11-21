@@ -4,7 +4,7 @@ import { isMap, parseDocument } from "yaml";
 import { ChironError } from "../core/errors.js";
 import { CHIRON_DIR, SCHEMAS } from "../core/version.js";
 import { validatePrerequisites } from "../domain/rules.js";
-import { competenciesFileSchema, competencySchema, type Competency, type ExternalRef, type Importance } from "../domain/schema.js";
+import { competenciesFileSchema, competencySchema, type Competency, type ExternalRef, type Importance, type Standard } from "../domain/schema.js";
 import { atomicWriteText, resolveInside, withLock } from "./fsafe.js";
 import { audit, type Ctx } from "./records.js";
 import { validateRecord } from "./yaml.js";
@@ -17,10 +17,11 @@ export interface CompetencyInput {
   importance?: Importance | undefined;
   confusable_with?: string[] | undefined;
   external_refs?: ExternalRef[] | undefined;
+  standard?: Standard | undefined;
 }
 export interface UpsertError { id: string; code: "CYCLE" | "UNKNOWN_PREREQUISITE"; message: string }
 
-const FIELDS = ["name", "description", "prerequisites", "importance", "confusable_with", "external_refs"] as const;
+const FIELDS = ["name", "description", "prerequisites", "importance", "confusable_with", "external_refs", "standard"] as const;
 
 /**
  * Add or update competencies in competencies.yaml, preserving the user's comments and ordering. Fields left out

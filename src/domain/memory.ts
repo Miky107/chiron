@@ -1,4 +1,5 @@
 import { compsOf, DAY, effective, reviewTime, ts, type Data } from "./evidence.js";
+import { slowCap } from "./timing.js";
 import { AGAIN, DEFAULT_MODEL, EASY, GOOD, HARD, nextIntervalDays, retrievability, review as fsrsReview, shortTermStability, type Fsrs, type Grade, type MemoryCore } from "./fsrs.js";
 import type { ActivityClose, Assessment, Attempt, Goal, Hint, Item, Level, Review, Session, SessionEnd, Settings } from "./schema.js";
 
@@ -69,6 +70,8 @@ export interface Trial {
   level?: Level;
   /** A planned self-explanation followed this review (§6); it never changes the grade. */
   elaboration?: "met" | "missed";
+  /** Correct and unaided but over the time limit: graded at most Hard (domain/timing.ts). */
+  slow?: boolean;
   /** Set by memoryStates: this trial was the first try of its study day for the unit. */
   counted?: boolean;
   /** Set by memoryStates on a counted trial a day or more after the last one: the recall the model predicted. */
@@ -81,21 +84,21 @@ const transferOf = (distance: "same" | "near" | "far" = "same", probe = false): 
   distance === "same" && !probe ? {} : { transfer: { distance, probe } };
 
 /** FSRS grade of a review (§9.2). Easy only when the learner accepted it on a confident, unaided recall. */
-export function reviewGrade(r: Pick<Review, "outcome" | "assistance" | "hint_rung" | "confidence_pct" | "easy_accepted">): Grade {
+export function reviewGrade(r: Pick<Review, "outcome" | "assistance" | "hint_rung" | "confidence_pct" | "easy_accepted"> & { over_time?: boolean | undefined }): Grade {
   if (r.outcome === "forgot" || r.hint_rung >= 3 || r.assistance === "generated") return AGAIN;
   if (r.outcome === "partial" || r.hint_rung >= 1 || r.assistance !== "none") return HARD;
   if (r.confidence_pct !== undefined && r.confidence_pct < 40) return HARD;
-  if (r.easy_accepted && (r.confidence_pct ?? 100) >= 80) return EASY;
-  return GOOD;
+  if (r.easy_accepted && (r.confidence_pct ?? 100) >= 80) return slowCap(EASY, r.over_time);
+  return slowCap(GOOD, r.over_time);
 }
 
 /** FSRS grade of an assessment for one competency, or undefined when it does not feed the scheduler. */
-export function assessmentGrade(a: Assessment, rung: number, failed: boolean): Grade | undefined {
+export function assessmentGrade(a: Assessment, rung: number, failed: boolean, over_time = false): Grade | undefined {
   if (a.outcome === "inconclusive") return undefined;
   if (a.outcome === "does_not_meet") return failed ? AGAIN : undefined;
   if (rung >= 3 || a.assistance === "generated") return AGAIN;
   if (a.outcome === "partially_meets" || rung >= 1 || a.assistance !== "none") return HARD;
-  return GOOD;
+  return slowCap(GOOD, over_time);
 }
 
 /**
@@ -124,6 +127,7 @@ export function trialsOf(d: StudyData): Trial[] {
     if (!comps.length) continue;
     const cited = a.attempt_ids.map((id) => attempts.get(id)).filter((x): x is Attempt => !!x);
     const rung = Math.max(0, ...cited.map((x) => x.hint_max_rung));
+    const over = cited.some((x) => x.over_time);
     const failed = new Set(a.outcome === "does_not_meet" ? failedCompetencies(a, comps) : []);
     const first = cited[0];
     const eligible = cited.length === 0 || cited.some((x) => x.first_try);
@@ -131,25 +135,27 @@ export function trialsOf(d: StudyData): Trial[] {
     const item = first?.item_id;
     const transfer = transferOf(item ? items.get(item)?.transfer_distance : undefined);
     for (const c of comps) {
-      const grade = assessmentGrade(a, rung, failed.has(c));
+      const grade = assessmentGrade(a, rung, failed.has(c), over);
       if (grade === undefined) continue;
       out.push({
         unit: c, competency: c, ...base(ts(a.assessed_at), first?.session_id), source: "assessment", id: a.id, activity_id: a.activity_id,
         ...(item ? { item_id: item } : {}), grade, correct: a.outcome === "meets", unaided: rung === 0 && a.assistance === "none", eligible,
         ...(conf !== undefined ? { confidence: conf } : {}), full_problem: (act?.scaffold ?? "full_problem") === "full_problem",
         ...(a.level_demonstrated ? { level: a.level_demonstrated } : {}), ...transfer,
+        ...(over && a.outcome === "meets" && rung === 0 && a.assistance === "none" ? { slow: true } : {}),
       });
     }
   }
   for (const r of d.reviews) {
     const t = reviewTime(r);
     const grade = reviewGrade(r);
+    const slow = !!r.over_time && r.outcome === "recalled" && r.hint_rung === 0 && r.assistance === "none";
     const item = r.item_id ? items.get(r.item_id) : undefined;
     const common = {
       competency: r.competency, ...base(t, r.session_id), source: "review" as const, id: r.id, ...(r.activity_id ? { activity_id: r.activity_id } : {}),
       ...(r.item_id ? { item_id: r.item_id } : {}), grade, correct: r.outcome === "recalled" && grade !== AGAIN, unaided: r.hint_rung === 0 && r.assistance === "none",
       ...(r.confidence_pct !== undefined ? { confidence: r.confidence_pct } : {}), ...(r.elaboration ? { elaboration: r.elaboration } : {}), full_problem: (item?.scaffold ?? "full_problem") === "full_problem",
-      ...transferOf(item?.transfer_distance, r.transfer_probe),
+      ...transferOf(item?.transfer_distance, r.transfer_probe), ...(slow ? { slow } : {}),
     };
     if (item?.schedule === "own") {
       out.push({ ...common, unit: item.id, eligible: true });

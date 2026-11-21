@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { iso } from "../core/clock.js";
-import { ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, SCAFFOLDS, SUPERSEDE_REASONS, confidenceInput, TRANSFER_DISTANCE, assessmentBody, isoTimestamp, recordId, rediscoveryBody, slug, sourceRef } from "../domain/schema.js";
+import { ACTIVITY_KINDS, ROLES, ASSISTANCE, ASSISTANCE_EVIDENCE, ERROR_CAUSES, SCAFFOLDS, SUPERSEDE_REASONS, timeLimitS, confidenceInput, TRANSFER_DISTANCE, assessmentBody, isoTimestamp, recordId, rediscoveryBody, slug, sourceRef } from "../domain/schema.js";
 import type { ArtifactSpec } from "../storage/artifacts.js";
 import * as store from "../storage/store.js";
 import { closeActivity, endSession, recordHint, startSession, supersedeAttempt } from "../storage/study.js";
@@ -38,6 +38,7 @@ export const STUDY_TOOLS: Tool[] = [
       competencies: z.array(slug).default([]).describe("At least one, unless uncategorized is true."),
       uncategorized: z.boolean().default(false).describe("Set only for work that genuinely belongs to no competency; it then counts toward none."),
       challenge_file: z.string().max(512).optional(),
+      time_limit_s: timeLimitS.optional().describe("Optional timed practice: seconds allowed. An attempt over it is graded at most Hard even when correct."),
       sources: z.array(sourceRef).default([]),
       transfer_of: recordId.optional().describe("Activity this one transfers (a new context for the same competency)."), follows: recordId.optional(),
     }),
@@ -86,6 +87,9 @@ export const STUDY_TOOLS: Tool[] = [
       hint_max_rung: rung.optional().describe("Highest hint rung given before submission, if not recorded with chiron_hint_record."),
       bottom_out: z.boolean().optional().describe("The answer was shown before the learner submitted (rung 4)."),
       session_id: recordId.optional(), item_id: recordId.optional(),
+      elapsed_s: z.number().min(0).max(86_400).optional().describe("Measured seconds the learner worked (timed practice). Compared with the item's or activity's time_limit_s, or time_limit_s here."),
+      time_limit_s: timeLimitS.optional().describe("Limit for this attempt when neither the item nor the activity has one."),
+      cause: z.enum(ERROR_CAUSES).optional().describe("When the work missed: why (concept gap, procedure error, slip, speed, recall failure, other). Ask the learner or judge from the work; leave out when it did not miss."),
       self_confidence: confidenceInput.optional().describe("The learner's confidence in their answer (0-100, or guessing/unsure/maybe/fairly sure/certain), asked before feedback."),
       predicted_outcome: z.enum(["meets", "partially_meets", "does_not_meet"]).optional().describe("The learner's prediction of the assessment, asked before feedback."),
       reflection: z.string().max(2000).optional().describe("The learner's own words on what was hard or what they would change. Ask for it with the confidence question; never write it yourself, leave it out if they gave none."),
@@ -100,7 +104,7 @@ export const STUDY_TOOLS: Tool[] = [
         ...(a.self_confidence !== undefined || a.predicted_outcome || a.reflection
           ? { self_assessment: { ...opt("confidence_pct", a.self_confidence), ...opt("predicted_outcome", a.predicted_outcome), ...opt("reflection", a.reflection) } }
           : {}),
-        ...opt("session_id", a.session_id), ...opt("item_id", a.item_id), ...opt("hint_max_rung", a.hint_max_rung), ...opt("bottom_out", a.bottom_out),
+        ...opt("session_id", a.session_id), ...opt("item_id", a.item_id), ...opt("elapsed_s", a.elapsed_s), ...opt("time_limit_s", a.time_limit_s), ...opt("cause", a.cause), ...opt("hint_max_rung", a.hint_max_rung), ...opt("bottom_out", a.bottom_out),
         artifacts: a.artifacts as ArtifactSpec[], ...opt("started_at", a.started_at),
         submitted_at: a.submitted_at ?? iso(c.rt.clock.now()), ...opt("client_ref", a.client_ref),
       } as never);
@@ -134,7 +138,8 @@ export const STUDY_TOOLS: Tool[] = [
       competency: slug, activity_id: recordId.optional(), item_id: recordId.optional(), session_id: recordId.optional(), performed_at: isoTimestamp.optional(),
       outcome: z.enum(["recalled", "partial", "forgot"]), assistance: z.enum(ASSISTANCE).default("none"),
       confidence: confidenceInput.optional().describe("The learner's confidence before the answer was revealed (0-100 or a word)."),
-      hint_rung: rung.optional(), latency_s: z.number().min(0).max(86_400).optional(), method_chosen: slug.optional().describe("For method-identification prompts: the competency the learner picked."),
+      hint_rung: rung.optional(), latency_s: z.number().min(0).max(86_400).optional().describe("Measured seconds to answer. Over the item's time_limit_s (or time_limit_s here) a correct recall is graded at most Hard."),
+      time_limit_s: timeLimitS.optional(), cause: z.enum(ERROR_CAUSES).optional().describe("For partial or forgot: why it was missed (concept, procedure, slip, speed, recall, other)."), method_chosen: slug.optional().describe("For method-identification prompts: the competency the learner picked."),
       accept_easy: z.boolean().optional().describe("The learner judged it easy; honoured only for unaided recall."),
       misconception_tag: z.string().regex(/^[a-z0-9][a-z0-9_.-]{1,60}$/).optional(), no_misconception_reason: z.string().min(1).max(500).optional(),
       transfer_probe: z.boolean().default(false), notes: z.string().max(2000).optional(), artifacts,

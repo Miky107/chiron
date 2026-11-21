@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ChironError } from "../core/errors.js";
-import { IMPORTANCE, WEEKDAYS, externalRef, isoDate, recordId, runnerPrefix, slug } from "../domain/schema.js";
+import { IMPORTANCE, WEEKDAYS, externalRef, isoDate, recordId, runnerPrefix, slug, standardSchema } from "../domain/schema.js";
 import { upsertCompetencies, upsertCompetency } from "../storage/competencies.js";
 import type { ZoneSource } from "../core/timezone.js";
 import { initProject, registerProject, unregisterProject, updateSettings } from "../storage/project.js";
@@ -14,6 +14,7 @@ const competencyFields = {
   importance: z.enum(IMPORTANCE).optional().describe("core, supporting (default) or optional; the planner favours core."),
   confusable_with: z.array(slug).max(20).optional().describe("Competencies a learner might mix up with this one; used to interleave practice."),
   external_refs: z.array(externalRef).max(20).optional(),
+  standard: standardSchema.optional().describe("A benchmark the learner supplies (free text, optional url) that this competency is measured against; shown in chiron_resume. Chiron has none of its own."),
 };
 
 /** What init says about the zone it recorded: a detected one is reported so the learner can correct it, never asked first. */
@@ -36,14 +37,17 @@ export const PROJECT_TOOLS: Tool[] = [
   }),
   tool({
     name: "chiron_project_settings", title: "Change project settings", annotations: idem,
-    description: "Change the learner's time zone (IANA, e.g. Europe/Madrid), the hour a study day starts (HH:MM, default 04:00, so late-night work counts for the day before) or the lab runner prefix. Fields left out keep their value; with none it returns the current settings.",
+    description: "Change the learner's time zone (IANA, e.g. Europe/Madrid), the hour a study day starts (HH:MM, default 04:00, so late-night work counts for the day before) the lab runner prefix, or the adaptive difficulty parameters (start, rise_after, fall_after). Fields left out keep their value; with none it returns the current settings.",
     shape: withSel({
       timezone: z.string().min(1).max(60).optional(), day_starts_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
       runner_prefix: runnerPrefix.optional().describe("Put in front of every lab test command, e.g. `nix shell nixpkgs#cargo -c`."),
+      difficulty_start: z.number().int().min(0).max(4).optional().describe("Difficulty target a competency starts at, 0 (worked example) to 4 (full problem, far transfer). Default 2."),
+      difficulty_rise_after: z.number().int().min(1).max(10).optional().describe("Consecutive unaided, in-time successes at or above the target that raise it one step. Default 2."),
+      difficulty_fall_after: z.number().int().min(1).max(10).optional().describe("Consecutive failures at or below the target that lower it one step. Default 3."),
     }),
     run: async (rt, a, o) => {
       const c = await ctx(rt, a, o);
-      const r = await updateSettings(rt, c.project, { timezone: a.timezone, day_starts_at: a.day_starts_at, runner_prefix: a.runner_prefix });
+      const r = await updateSettings(rt, c.project, { timezone: a.timezone, day_starts_at: a.day_starts_at, runner_prefix: a.runner_prefix, difficulty_start: a.difficulty_start, difficulty_rise_after: a.difficulty_rise_after, difficulty_fall_after: a.difficulty_fall_after });
       if (r.changed.length) await audit(c, `settings:${r.changed.join(",")}`, c.project.meta.id);
       return r;
     },
@@ -94,7 +98,7 @@ export const PROJECT_TOOLS: Tool[] = [
       daily_budget_min: z.number().int().min(5).max(600).optional(), weekly_budget_min: z.number().int().min(10).max(5000).optional(),
       study_days: z.array(z.enum(WEEKDAYS)).min(1).optional(), desired_retention: z.number().min(0.8).max(0.95).optional(),
       intention_when: z.string().min(1).max(200).optional().describe("When the learner will study, in their words (e.g. 'weekdays after lunch')."),
-      intention_where: z.string().max(200).optional(), status: z.enum(["active", "paused", "done", "abandoned"]).optional(),
+      intention_where: z.string().max(200).optional(), standard: standardSchema.optional().describe("The learner's own external benchmark for this goal (text, optional url); shown in chiron_resume."), status: z.enum(["active", "paused", "done", "abandoned"]).optional(),
     }),
     run: async (rt, a, o) => { const { project_root: _r, project: _p, ...rest } = a; return setGoal(await ctx(rt, a, o), rest); },
   }),

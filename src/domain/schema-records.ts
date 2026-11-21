@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { LEGACY_SCHEMAS, SCHEMAS } from "../core/version.js";
 import {
-  ACTIVITY_KINDS, ASSISTANCE, ASSISTANCE_EVIDENCE, CONFIDENCE, LEVELS, NOVELTY, OUTCOMES, ROLES, SCAFFOLDS, TRANSFER_DISTANCE,
-  artifactRef, isoTimestamp, recordId, sha256Hex, slug, sourceRef, tag,
+  ACTIVITY_KINDS, ASSISTANCE, ERROR_CAUSES, ASSISTANCE_EVIDENCE, CONFIDENCE, LEVELS, NOVELTY, OUTCOMES, ROLES, SCAFFOLDS, TRANSFER_DISTANCE,
+  artifactRef, isoTimestamp, recordId, sha256Hex, slug, sourceRef, tag, timeLimitS,
 } from "./schema-core.js";
 
 const activityFields = {
@@ -23,7 +23,7 @@ const activityFields = {
 };
 /** v2: an activity names at least one competency unless it is explicitly uncategorized (never a silent "general"). */
 export const activitySchema = z
-  .object({ schema: z.literal(SCHEMAS.activity), ...activityFields, uncategorized: z.boolean().default(false), goal_id: recordId.optional() })
+  .object({ schema: z.literal(SCHEMAS.activity), ...activityFields, uncategorized: z.boolean().default(false), goal_id: recordId.optional(), time_limit_s: timeLimitS.optional() })
   .strict()
   .refine((a) => a.competencies.length > 0 || a.uncategorized, { message: "name at least one competency, or set uncategorized: true", path: ["competencies"] });
 export type Activity = z.infer<typeof activitySchema>;
@@ -71,6 +71,12 @@ export const attemptSchema = z
     hint_max_rung: z.number().int().min(0).max(4).default(0),
     /** False for a retry of the same activity on the same study day. */
     first_try: z.boolean().default(true),
+    /** Measured seconds spent, the limit that applied (input, item or activity) and whether the work ran past it. */
+    elapsed_s: z.number().min(0).max(86_400).optional(),
+    time_limit_s: timeLimitS.optional(),
+    over_time: z.boolean().optional(),
+    /** Why a miss happened, when the work missed. */
+    cause: z.enum(ERROR_CAUSES).optional(),
     self_assessment: z
       .object({ confidence_pct: confidencePct.optional(), predicted_outcome: z.enum(PREDICTED).optional(), reflection: z.string().max(2000).optional() })
       .strict()
@@ -167,6 +173,8 @@ export const assessmentBody = z
     dimensions: dimensionsSchema,
     checks: z.array(checkSchema).default([]),
     outcome: z.enum(OUTCOMES),
+    /** Why the work missed (failed or partial outcomes): concept, procedure, slip, speed, recall or other. */
+    cause: z.enum(ERROR_CAUSES).optional(),
     level_demonstrated: z.enum(LEVELS).optional(),
     confidence: z.enum(CONFIDENCE),
     interpretation_uncertain: z.boolean().default(false),
@@ -206,7 +214,7 @@ const assessmentStored = {
 export const assessmentSchema = assessmentBody.extend({ schema: z.literal(SCHEMAS.assessment), ...assessmentStored }).strict();
 export type Assessment = z.infer<typeof assessmentSchema>;
 export const assessmentV1Schema = assessmentBody
-  .omit({ failed_competencies: true, no_misconception_reason: true })
+  .omit({ failed_competencies: true, no_misconception_reason: true, cause: true })
   .extend({ schema: z.literal(LEGACY_SCHEMAS.assessment), ...assessmentStored })
   .strict();
 export const assessmentFromV1 = (a: z.infer<typeof assessmentV1Schema>): Assessment => ({ ...a, schema: SCHEMAS.assessment });
@@ -235,6 +243,11 @@ export const reviewSchema = z
     /** Highest hint rung used before answering (0 = unaided). */
     hint_rung: z.number().int().min(0).max(4).default(0),
     latency_s: z.number().min(0).max(86_400).optional(),
+    time_limit_s: timeLimitS.optional(),
+    /** The answer took longer than the limit: a correct answer is then graded at most Hard. */
+    over_time: z.boolean().optional(),
+    /** Why a miss happened (partial or forgot). */
+    cause: z.enum(ERROR_CAUSES).optional(),
     /** For method-identification prompts: the competency the learner chose. */
     method_chosen: slug.optional(),
     /** The learner accepted an Easy grade (only offered for confident, fast, unaided recall). */

@@ -8,7 +8,7 @@ import { confusableGroups, interleave, partnerGaps } from "../domain/interleave.
 import { variantGap } from "../domain/mastery.js";
 import { activeGoals, type StudyData } from "../domain/memory.js";
 import { plan, type Horizon } from "../domain/planner.js";
-import { ITEM_MINUTES, type ActivityClose, type AttemptSupersede, type Goal, type Hint, type Item, type Lab, type Session, type SessionEnd } from "../domain/schema.js";
+import { ITEM_MINUTES, type ErrorCause, type ActivityClose, type AttemptSupersede, type Goal, type Hint, type Item, type Lab, type Session, type SessionEnd } from "../domain/schema.js";
 import { newId, PREFIX } from "./ids.js";
 import { loadState } from "./load.js";
 import { derivedViews, tagStudy } from "./memo.js";
@@ -42,7 +42,7 @@ export async function loadStudy(ctx: Ctx, only?: Kind[]): Promise<{ d: StudyData
 export interface GoalInput {
   goal_id?: string | undefined; title?: string | undefined; competencies?: string[] | undefined; target_date?: string | undefined; clear_target_date?: boolean | undefined;
   daily_budget_min?: number | undefined; weekly_budget_min?: number | undefined; study_days?: Goal["study_days"]; desired_retention?: number | undefined;
-  intention_when?: string | undefined; intention_where?: string | undefined; status?: Goal["status"] | undefined;
+  intention_when?: string | undefined; intention_where?: string | undefined; status?: Goal["status"] | undefined; standard?: Goal["standard"];
 }
 /** Create a goal, or a revision that supersedes the current one (records are never edited in place). */
 export async function setGoal(ctx: Ctx, i: GoalInput) {
@@ -55,7 +55,7 @@ export async function setGoal(ctx: Ctx, i: GoalInput) {
   const rec = {
     schema: SCHEMAS.goal, ...base(ctx, PREFIX.goal), title: i.title ?? prev!.title, competencies: i.competencies ?? prev!.competencies,
     ...(target ? { target_date: target } : {}), desired_retention: i.desired_retention ?? prev?.desired_retention ?? 0.9, daily_budget_min: i.daily_budget_min ?? prev?.daily_budget_min ?? 20,
-    ...pick("weekly_budget_min", i.weekly_budget_min), ...pick("study_days", i.study_days), ...(intention ? { intention } : {}),
+    ...pick("weekly_budget_min", i.weekly_budget_min), ...pick("study_days", i.study_days), ...pick("standard", i.standard), ...(intention ? { intention } : {}),
     status: i.status ?? prev?.status ?? "active", ...(prev ? { supersedes: prev.id } : {}), created_at: nowIso(ctx),
   } as Goal;
   const comps = await readCompetencies(ctx);
@@ -211,6 +211,7 @@ function labCommands(lab: Lab | undefined, id: string): Record<string, unknown> 
 export interface ItemCheckInput {
   item_id: string; response?: string | undefined; order?: number[] | undefined; reveal: boolean; session_id?: string | undefined;
   confidence_pct?: number | undefined; misconception_tag?: string | undefined; no_misconception_reason?: string | undefined;
+  elapsed_s?: number | undefined; cause?: ErrorCause | undefined;
 }
 /**
  * Grade a response without revealing the key (§8.4). Reveal only after an attempt, and log it as a bottom-out hint.
@@ -254,31 +255,12 @@ export async function checkItemResponse(ctx: Ctx, i: ItemCheckInput) {
       ...(i.reveal ? { hint_rung: 4 } : {}), transfer_probe: false, artifacts: [],
       ...(i.confidence_pct !== undefined ? { confidence_pct: i.confidence_pct } : {}), ...(i.misconception_tag ? { misconception_tag: i.misconception_tag } : {}),
       ...(i.no_misconception_reason ? { no_misconception_reason: i.no_misconception_reason } : {}),
+      ...(i.elapsed_s !== undefined ? { latency_s: i.elapsed_s } : {}), ...(i.cause && outcome !== "recalled" ? { cause: i.cause } : {}),
     });
     out["review"] = { review_id: rv.review.id, outcome: rv.review.outcome, counted_as_first_try: rv.counted_as_first_try, due_at: rv.due_at };
   } else if (outcome !== undefined && !i.session_id) out["recorded"] = "nothing: pass session_id to record this check as a review of the item (do not also call chiron_review_record for it)";
   else if (outcome !== undefined && !known) out["recorded"] = `nothing: competency "${item.competency}" is not defined; add it with chiron_competency_upsert`;
   return out;
-}
-
-/** A short practice set: due units first, then the rest of the scope, interleaved across confusable competencies (§7.5). */
-export async function practiceSet(ctx: Ctx, i: { competencies?: string[] | undefined; goal_id?: string | undefined; size: number; mode: "interleaved" | "blocked" | "auto" }) {
-  const { d } = await loadStudy(ctx);
-  const now = ctx.rt.clock.now();
-  const { states } = derivedViews(d, now);
-  const goals = activeGoals(d.goals).filter((g) => !i.goal_id || g.id === i.goal_id);
-  const scope = new Set(i.competencies?.length ? i.competencies : goals.length ? goals.flatMap((g) => g.competencies) : Object.keys(d.competencies));
-  const urgency = (c: string) => { const s = states.get(c); return s?.due_at ? Date.parse(s.due_at) : Infinity; };
-  const pool = d.items!.filter((x) => scope.has(x.competency) && !x.retired && x.kind !== "prequestion")
-    .sort((a, b) => urgency(a.competency) - urgency(b.competency) || Number(b.vetted) - Number(a.vetted) || a.id.localeCompare(b.id));
-  // At most ceil(size / competencies) per competency, so one unit cannot crowd out the rest.
-  const per = Math.max(1, Math.ceil(i.size / Math.max(1, new Set(pool.map((x) => x.competency)).size)));
-  const counts = new Map<string, number>();
-  const chosen = pool.filter((x) => { const n = counts.get(x.competency) ?? 0; if (n >= per) return false; counts.set(x.competency, n + 1); return true; }).slice(0, i.size);
-  const entries = chosen.map((x) => ({ competency: x.competency, item_id: x.id, kind: x.kind, prompt: x.prompt, est_min: x.est_minutes ?? ITEM_MINUTES[x.kind] }));
-  const il = i.mode === "blocked" ? { entries: entries.map((e) => ({ ...e, method_id_step: false })), mode: "blocked" as const, reason: "blocked on request" } : interleave(entries, confusableGroups(d.competencies, d.reviews), states, now);
-  const gaps = [...scope].flatMap((c) => [...variantGap(c, d.items!), ...partnerGaps(c, d.competencies, d.items!)].map((g) => `${c}: ${g}`));
-  return { set_id: `set_${now.getTime().toString(36)}`, mode: il.mode, reason: il.reason, items: il.entries, gaps, ...(chosen.length < i.size ? { note: `only ${chosen.length} item(s) available; author more with chiron_item_upsert` } : {}) };
 }
 
 export async function getPlan(ctx: Ctx, i: { horizon: Horizon; goal_id?: string | undefined; budget_min?: number | undefined; session_id?: string | undefined }) {
@@ -292,3 +274,4 @@ export async function getPlan(ctx: Ctx, i: { horizon: Horizon; goal_id?: string 
 export const citesSuperseded = (assessments: { id: string; attempt_ids: string[] }[], superseded: Set<string>): Set<string> =>
   new Set(assessments.filter((a) => a.attempt_ids.some((x) => superseded.has(x))).map((a) => a.id));
 export { DAY, effective };
+export { practiceSet } from "./practice-set.js";

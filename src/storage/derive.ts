@@ -55,7 +55,7 @@ export function referenceCopy(references: string[], texts: string[], level: Assi
 
 /** Review-side derivation: confident failures need a misconception, hints raise the rung, Easy only on clean recall. */
 export function deriveReview(
-  i: Pick<Review, "competency" | "outcome" | "assistance" | "performed_at"> & { session_id?: string | undefined; item_id?: string | undefined; activity_id?: string | undefined; hint_rung?: number | undefined; confidence_pct?: number | undefined; misconception_tag?: string | undefined; no_misconception_reason?: string | undefined; accept_easy?: boolean | undefined },
+  i: Pick<Review, "competency" | "outcome" | "assistance" | "performed_at"> & { session_id?: string | undefined; item_id?: string | undefined; activity_id?: string | undefined; hint_rung?: number | undefined; confidence_pct?: number | undefined; misconception_tag?: string | undefined; no_misconception_reason?: string | undefined; accept_easy?: boolean | undefined; over_time?: boolean | undefined },
   prior: Review[], hints: Hint[],
 ) {
   requireMisconception(i.confidence_pct, i.outcome !== "recalled", !!i.misconception_tag, i.no_misconception_reason);
@@ -65,8 +65,9 @@ export function deriveReview(
   const warnings = [...der.warnings];
   let outcome = i.outcome;
   if (der.level === "generated" && outcome !== "forgot") { warnings.push(`the answer was given (rung 4), so "${outcome}" is recorded as "forgot"`); outcome = "forgot"; }
-  const easy = !!i.accept_easy && outcome === "recalled" && der.rung === 0 && der.level === "none";
-  if (i.accept_easy && !easy) warnings.push("Easy is only accepted for unaided recall; graded as Good");
+  const easy = !!i.accept_easy && outcome === "recalled" && der.rung === 0 && der.level === "none" && !i.over_time;
+  if (i.accept_easy && !easy) warnings.push("Easy is only accepted for unaided, in-time recall; graded as Good");
+  if (i.over_time && outcome === "recalled" && der.rung === 0 && der.level === "none") warnings.push("over the time limit: a correct answer is graded at most Hard");
   return { outcome, assistance: der.level, hint_rung: der.rung, easy_accepted: easy, derived_from_hints: der.derived_from_hints, warnings };
 }
 

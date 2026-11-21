@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SCHEMAS } from "../core/version.js";
-import { SCAFFOLDS, WEEKDAYS, externalRef, isoDate, isoTimestamp, recordId, slug, sourceRef } from "./schema-core.js";
+import { SCAFFOLDS, WEEKDAYS, externalRef, isoDate, isoTimestamp, recordId, slug, sourceRef, standardSchema, timeLimitS } from "./schema-core.js";
 
 const base = { id: recordId, project_id: recordId };
 
@@ -20,6 +20,8 @@ export const goalSchema = z
     /** Implementation intention (Gollwitzer): when and where the learner will study. */
     intention: z.object({ when: z.string().min(1).max(200), where: z.string().max(200).optional() }).strict().optional(),
     status: z.enum(["active", "paused", "done", "abandoned"]).default("active"),
+    /** A learner-supplied external benchmark for the whole goal. */
+    standard: standardSchema.optional(),
     supersedes: recordId.optional(),
     created_at: isoTimestamp,
   })
@@ -60,7 +62,7 @@ export type SessionEnd = z.infer<typeof sessionEndSchema>;
 export const ITEM_KINDS = [
   "recall", "short_answer", "explain_why", "prequestion", "compare_cases", "method_id", "predict_output", "trace", "parsons", "fill_gap",
   "modify", "write_to_tests", "kata", "debug", "definition", "statement", "key_idea", "proof_reconstruction", "proof_validation",
-  "compare_methods", "problem",
+  "compare_methods", "problem", "teach_back",
 ] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
@@ -68,7 +70,7 @@ export type ItemKind = (typeof ITEM_KINDS)[number];
 export const ITEM_MINUTES: Record<ItemKind, number> = {
   recall: 1.5, definition: 1.5, statement: 1.5, short_answer: 3, method_id: 3, prequestion: 3, predict_output: 4, trace: 4, parsons: 6,
   explain_why: 5, key_idea: 5, fill_gap: 10, modify: 10, kata: 15, write_to_tests: 15, debug: 12, problem: 12, proof_reconstruction: 15,
-  proof_validation: 12, compare_cases: 15, compare_methods: 15,
+  proof_validation: 12, compare_cases: 15, compare_methods: 15, teach_back: 6,
 };
 
 export const itemCheckSchema = z.discriminatedUnion("mode", [
@@ -98,6 +100,8 @@ export const itemSchema = z
     /** `competency`: reviewing it updates the competency's memory; `own`: it has its own schedule. */
     schedule: z.enum(["competency", "own"]).default("competency"),
     est_minutes: z.number().min(0.5).max(120).optional(),
+    /** Seconds allowed: a timed item. A correct answer past it is graded at most Hard (domain/timing.ts). */
+    time_limit_s: timeLimitS.optional(),
     author: z.enum(["learner", "agent", "imported"]),
     /** Agent-authored items are unvetted until checked; only vetted items can support a mastery claim. */
     vetted: z.boolean().default(false),

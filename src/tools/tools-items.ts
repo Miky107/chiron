@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { itemSchema, recordId, slug, tag } from "../domain/schema.js";
+import { ERROR_CAUSES, itemSchema, recordId, slug, tag } from "../domain/schema.js";
 import { checkItemResponse, practiceSet, upsertItem } from "../storage/study.js";
 import { append, ctx, read, tool, withSel, type Tool } from "./common.js";
 
@@ -23,12 +23,14 @@ export const ITEM_TOOLS: Tool[] = [
       confidence_pct: z.number().int().min(0).max(100).optional().describe("The learner's confidence before checking, stored on the review."),
       misconception_tag: tag.optional().describe("Required with session_id when a confident (>= 80%) answer is wrong, unless no_misconception_reason is given."),
       no_misconception_reason: z.string().min(1).max(500).optional(),
+      elapsed_s: z.number().min(0).max(86_400).optional().describe("Measured seconds the learner took. Over the item's time_limit_s a correct answer is recorded as over time and graded at most Hard."),
+      cause: z.enum(ERROR_CAUSES).optional().describe("When the answer was wrong: why (concept, procedure, slip, speed, recall, other), stored on the review."),
     }),
     run: async (rt, a, o) => checkItemResponse(await ctx(rt, a, o), a),
   }),
   tool({
     name: "chiron_practice_set", title: "Build a practice set", annotations: read,
-    description: "A short set of stored items: due units first, capped per competency, interleaved across look-alike competencies once each is known (each entry says whether to name the method first). Lists gaps where more variants should be authored.",
+    description: "A short set of stored items: due units first, capped per competency, interleaved across look-alike competencies once each is known (each entry says whether to name the method first). Within a competency, items that repair the dominant cause of recent misses (focus, target_cause) come first, then those closest to, at or just above, the competency's difficulty target (difficulty, target_difficulty). Timed items carry time_limit_s. Lists gaps where more variants should be authored.",
     shape: withSel({ competencies: z.array(slug).optional(), goal_id: recordId.optional(), size: z.number().int().min(1).max(30).default(6), mode: z.enum(["auto", "interleaved", "blocked"]).default("auto") }),
     run: async (rt, a, o) => practiceSet(await ctx(rt, a, o), a),
   }),

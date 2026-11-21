@@ -1,8 +1,10 @@
 import { iso } from "../core/clock.js";
+import { paramsOf } from "../domain/difficulty.js";
 import { DAY } from "../domain/evidence.js";
 import { activeGoals, dueUnits } from "../domain/memory.js";
 import { plan, REVIEW_MIN, type Entry } from "../domain/planner.js";
 import { viewArtifact } from "./artifacts.js";
+import { extrasByCompetency, standardsOf, volumeOf } from "./learner-view.js";
 import { derivedViews } from "./memo.js";
 import type { Ctx } from "./records.js";
 import { lastActivityIn, loadStudy, openSessions } from "./study.js";
@@ -51,6 +53,12 @@ export async function resume(ctx: Ctx) {
   } else opening = elapsed === 0 ? `Last study was today. ${due.length} review${due.length === 1 ? "" : "s"} due.` : `Last study was ${elapsed} day${elapsed === 1 ? "" : "s"} ago. ${due.length} review${due.length === 1 ? "" : "s"} due.`;
 
   const misconceptions = prog.filter((p) => p.unresolved_misconceptions.length).map((p) => ({ competency: p.competency, tags: p.unresolved_misconceptions }));
+  const extras = extrasByCompetency(d, views, now);
+  const full = prog.map((p) => ({ competency: p.competency, ...extras.full(p.competency) }));
+  const causes = full.filter((x) => "error_causes" in x).map((x) => ({ competency: x.competency, ...x.error_causes! }));
+  // Where the target has moved or is being earned, capped so a large project stays compact.
+  const difficulty = full.filter((x) => x.difficulty.target !== paramsOf(d.settings).start || x.difficulty.runs.successes || x.difficulty.runs.failures).slice(0, 20).map((x) => ({ competency: x.competency, ...x.difficulty }));
+  const standards = standardsOf(d);
   const lastAttempt = d.attempts[d.attempts.length - 1];
   const lastAssessment = d.assessments[d.assessments.length - 1];
   const files = new Map<string, Awaited<ReturnType<typeof viewArtifact>>>();
@@ -78,6 +86,10 @@ export async function resume(ctx: Ctx) {
     // Leeches (§9.5): units that keep lapsing; the plan's reteach step rebuilds them.
     leeches: [...states.values()].filter((s) => s.kind === "competency" && s.leech_since).map((s) => ({ competency: s.competency, lapses: s.lapses, since: s.leech_since!, text: `${s.competency} keeps slipping; let's rebuild it rather than review it again` })),
     misconceptions,
+    ...(causes.length ? { error_causes: causes } : {}),
+    ...(difficulty.length ? { difficulty: { default_target: paramsOf(d.settings).start, scale: "0 worked example, same problem .. 4 full problem, far transfer; new items sit at or just above the target", competencies: difficulty } } : {}),
+    practice: volumeOf(d, views, now),
+    ...(standards.length ? { standards } : {}),
     unresolved_misconceptions: [...new Set(misconceptions.flatMap((m) => m.tags))],
     goals: activeGoals(d.goals).map((g) => ({ id: g.id, title: g.title, target_date: g.target_date ?? null, days_left: g.target_date ? Math.ceil((Date.parse(`${g.target_date}T00:00:00Z`) - nowMs) / DAY) : null })),
     last_attempt: lastAttempt ? { id: lastAttempt.id, activity_id: lastAttempt.activity_id, submitted_at: lastAttempt.submitted_at, assistance: lastAttempt.assistance, summary: lastAttempt.summary.slice(0, 500) } : null,
