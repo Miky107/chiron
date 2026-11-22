@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "chiron",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Deliberate study of a subject over time: study goals and plans, sessions, practice, honest assessment and spaced review, kept as YAML in a .chiron/ folder you choose. Not for personal notes, reminders or ordinary coding.",
   "author": { "name": "Miguel Cárdenas" },
   "repository": "https://github.com/miguelcsx/chiron",
