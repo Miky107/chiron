@@ -28,8 +28,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm release && node scripts/compile.mjs
       - run: node scripts/binary-smoke.mjs
-      - uses: actions/upload-artifact@v4
-        with: { name: binaries, path: build/bin/, if-no-files-found: error }
+      # The executables reach the publish job on a draft release, not an Actions artifact, which counts against the
+      # account's storage quota. A release that already has them is left as published.
+      - name: Attach the executables to the draft release
+        run: |
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 ||
+            gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "${GITHUB_REF_NAME}" --notes "${NOTES}"
+          state=$(gh release view "${GITHUB_REF_NAME}" --json isDraft,assets -q 'if .isDraft or ([.assets[].name] | index("SHA256SUMS") | not) then "upload" else "keep" end')
+          if [ "$state" = upload ]; then
+            gh release upload "${GITHUB_REF_NAME}" build/bin/SHA256SUMS build/bin/chiron-* --clobber
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTES: "Plugin ${{ github.ref_name }}; release.json pins the marketplace commit and the archive sha256; chiron-<platform>(.gz) are the standalone executables bin/chiron downloads, checked against SHA256SUMS."
 
   publish:
     # A versioned installation must never receive builds from main.
@@ -56,20 +67,18 @@ jobs:
           node -e 'const m=JSON.parse(require("fs").readFileSync("plugins/chiron/plugin.json","utf8")); const i=m.extensions?.["com.openai"]?.interface; if(!i?.composerIcon||!i?.logo) throw new Error("Codex icons are missing")'
           test ! -e plugins/chiron/skills/_shared
           node plugins/chiron/server/main.js </dev/null
-      - uses: actions/download-artifact@v4
-        with: { name: binaries, path: build/bin }
-      - name: Smoke-test the linux-x64 binary as the assembled plugin starts it, without Node
-        run: chmod +x build/bin/chiron-* && node scripts/binary-smoke.mjs
-      # The binaries go on the release before the marketplace branch moves: a plugin update must never point at a
-      # version whose executables are not downloadable yet.
-      - name: Upload the binaries and SHA256SUMS to the GitHub release
-        run: |
-          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 ||
-            gh release create "${GITHUB_REF_NAME}" --verify-tag --title "${GITHUB_REF_NAME}" --notes "${NOTES}"
-          gh release upload "${GITHUB_REF_NAME}" build/bin/SHA256SUMS build/bin/*.gz build/bin/chiron-linux-x64 build/bin/chiron-linux-arm64 build/bin/chiron-darwin-arm64 build/bin/chiron-darwin-x64 --clobber
+      - name: Download the executables from the release
+        run: gh release download "${GITHUB_REF_NAME}" --dir build/bin --pattern SHA256SUMS --pattern 'chiron-darwin-*' --pattern 'chiron-linux-*' --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NOTES: "Plugin ${{ github.ref_name }}; release.json pins the marketplace commit and the archive sha256; chiron-<platform>(.gz) are the standalone executables bin/chiron downloads, checked against SHA256SUMS."
+      - name: Smoke-test the linux-x64 binary as the assembled plugin starts it, without Node
+        run: chmod +x build/bin/chiron-* && node scripts/binary-smoke.mjs
+      # The release is published before the marketplace branch moves: a plugin update must never point at a version
+      # whose executables are not downloadable yet.
+      - name: Publish the GitHub release
+        run: gh release edit "${GITHUB_REF_NAME}" --draft=false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Refuse changed code under the published version
         id: version
         run: node scripts/release-version.mjs
