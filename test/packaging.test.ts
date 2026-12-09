@@ -90,7 +90,7 @@ describe("packaging", () => {
     expect(gate()).toBe(false);
   });
   const SKILLS = fs.readdirSync("skills").filter((d) => !d.startsWith("_")).sort();
-  it("ships exactly the six intent-owning skills, each with a short third-person description that says when and when not", () => {
+  it("ships exactly the six intent-owning skills, each with a short third-person description of its purpose and its non-goals, with no quoted example phrases", () => {
     expect(SKILLS).toEqual(["chiron-assess", "chiron-learn", "chiron-plan", "chiron-practice", "chiron-review", "chiron-start"]);
     for (const d of SKILLS) {
       const t = fs.readFileSync(`skills/${d}/SKILL.md`, "utf8");
@@ -99,12 +99,15 @@ describe("packaging", () => {
       expect(m![1]!.length, d).toBeGreaterThanOrEqual(200);
       expect(m![1]!.length, d).toBeLessThanOrEqual(400);
       expect(m![1]!, d).toMatch(/^[A-Z][a-z]+s[ ,]/);
-      expect(m![1]!, d).toMatch(/\. Use (when|before) [^.]+: '.+'\. Not for [^.]+\.$/);
+      expect(m![1]!, d).toMatch(/\. Use (when|before) [^.:"]+\. Not for [^.:"]+\.$/);
+      expect(m![1]!, d).not.toMatch(/(^|[\s(])'[^']+'/); // purpose only: no quoted example phrases, in any language
+      expect(m![1]!, d).not.toMatch(/[^\x00-\x7f]/);
       expect(m![1]!.toLowerCase(), d).not.toContain("chiron");
     }
   });
   it("descriptions keep the scope: session close in chiron-start, reminders and plain coding left out", () => {
     const desc = (d: string) => /^description: "([^"\n]+)"$/m.exec(fs.readFileSync(`skills/${d}/SKILL.md`, "utf8"))![1]!;
+    expect(desc("chiron-start")).toContain("Opens, resumes and closes a recorded study session");
     expect(desc("chiron-start")).toContain("ends a session and reports how it went");
     expect(desc("chiron-plan")).toContain("reminders, to-dos or work planning");
     expect(desc("chiron-learn")).toContain("one explanation now, quick lookups or coding questions");

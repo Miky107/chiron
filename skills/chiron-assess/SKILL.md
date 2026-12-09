@@ -1,6 +1,6 @@
 ---
 name: chiron-assess
-description: "Checks whether the user's own answer, solution or proof to a study exercise is right, including handwritten photos, and records the assessment. Use before judging study work, even when it looks easy, or on mastery claims: 'check my solution', 'is my answer right'. Not for code review of real work."
+description: "Checks whether the user's own answer, solution or proof to a study exercise is right, including handwritten photos, and records the assessment. Use before judging study work, even when it looks easy, or when the user claims to have mastered something. Not for code review of real work."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
