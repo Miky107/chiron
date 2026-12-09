@@ -13,14 +13,14 @@ the plugin (Claude Code, Codex, terminal agents that read the same skills and MC
 
 The person is studying a subject on purpose and wants it tracked across sessions:
 
-| Request | Owner skill | English triggers | Spanish triggers |
-| --- | --- | --- | --- |
-| What to study now, resume, how studying is going, end a session, report self-study | `chiron-start` | "what should I study today", "where did I leave off", "how am I doing in my studies", "I'm done for today, X was hard" | "¿qué estudio hoy?", "¿dónde me quedé?", "¿cómo voy?", "ya terminé, me costó X" |
+| Request | Owner skill | Example requests |
+| --- | --- | --- |
+| What to study now, resume, how studying is going, end a session, report self-study | `chiron-start` | "what should I study today", "where did I leave off", "how am I doing in my studies", "I'm done for today, X was hard" |
 | An exam, a study goal or deadline, a study plan, a syllabus to organize, a study project to set up | `chiron-plan` | "I have a calculus final in two weeks", "plan my study week" | "tengo examen el viernes", "arma mi plan de estudio" |
 | Learning a whole subject over weeks, from scratch or in depth | `chiron-learn` | "I want to learn statistics from scratch" | "quiero aprender probabilidad desde cero", "quiero dominar X" |
 | Exercises, problems, katas, labs or proof practice on a studied topic | `chiron-practice` | "give me exercises on matrix multiplication", "no hints until I try" | "dame ejercicios de integrales", "quiero practicar punteros" |
-| Quizzes, flashcards and spaced review of study items | `chiron-review` | "quiz me on Bayes' theorem", "let's review X", "review what's due" | "pregúntame sobre series de Taylor", "repasemos X", "repasemos las tarjetas" |
-| Checking or grading submitted study work, mastery claims | `chiron-assess` | "check my solution to exercise 4", "is my answer right?" | "corrige mi ejercicio", "revisa mi respuesta", "ya me lo sé" |
+| Quizzes, flashcards and spaced review of study items | `chiron-review` | "quiz me on Bayes' theorem", "let's review X", "review what's due" |
+| Checking or grading submitted study work, mastery claims | `chiron-assess` | "check my solution to exercise 4", "is my answer right?" |
 
 The intents are disjoint: each request above has exactly one owner skill.
 
@@ -28,12 +28,12 @@ The intents are disjoint: each request above has exactly one owner skill.
 
 Chiron does not activate, call its tools or apply its tutor contract for:
 
-- a one-off explanation or lookup ("what is a derivative?", "¿qué es un mutex?");
+- a one-off explanation or lookup ("what is a derivative?");
 - the user's own notes, saved facts, decisions or preferences, or quizzes on them ("what did I save about X");
-- reminders, to-dos, alarms or calendar events ("remind me to call Ana tomorrow", "recuérdame llamar a Ana mañana"):
+- reminders, to-dos, alarms or calendar events ("remind me to call Ana tomorrow"):
   Chiron schedules nothing and never notifies;
 - ordinary coding or work: writing, fixing, explaining or reviewing the user's real code, tests or pull requests
-  ("why does this test fail?", "¿por qué falla este test?");
+  ("why does this test fail?");
 - summarizing articles, meetings or documents, or archiving files and links.
 
 Those are answered normally, without Chiron.
@@ -46,7 +46,8 @@ assistant answers as it otherwise would.
 
 ## Surfaces
 
-- Skills: third person, what the skill does, then "Use when" with English and Spanish triggers, then "Not for".
+- Skills: third person, what the skill does, then "Use when" with a few example requests, then "Not for". Written in English
+  only: routing comes from what the description means, never from keyword lists in any human language.
   At most about 400 characters each, so the six together stay well under a host's skill-list budget.
 - MCP server instructions: the scope (use when / not for) in the first 512 characters, at most 1000 in total.
 - Tools: `chiron_` prefix, a verb or noun that names the record, and annotations: `readOnlyHint` for every tool
@@ -57,7 +58,7 @@ assistant answers as it otherwise would.
 
 ## Routing eval
 
-`evals/routing/` holds should-trigger cases (one per skill, English and Spanish) and should-not-trigger cases
+`evals/routing/` holds should-trigger cases (one per skill) and should-not-trigger cases
 (including a plain coding question asked inside a code repository and a reminder), run with the model the plugin
 ships on:
 
