@@ -1,7 +1,7 @@
 schema_version: "1.1"
-name: review-en
+name: review
 description: should trigger chiron-review
-tags: [routing, should-trigger, en]
+tags: [routing, should-trigger]
 plugins: ["../../../build/marketplace/plugins/chiron"]
 execution:
   max_turns: 6

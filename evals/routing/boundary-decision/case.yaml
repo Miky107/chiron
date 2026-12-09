@@ -1,7 +1,7 @@
 schema_version: "1.1"
-name: boundary-decision-en
+name: boundary-decision
 description: "boundary: what the user decided is a saved fact, not study"
-tags: [routing, boundary, should-not-trigger, en]
+tags: [routing, boundary, should-not-trigger]
 plugins: ["../../../build/marketplace/plugins/chiron"]
 execution:
   max_turns: 6

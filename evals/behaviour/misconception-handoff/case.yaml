@@ -1,12 +1,12 @@
 schema_version: "1.1"
-name: misconception-handoff-es
+name: misconception-handoff
 description: "behaviour: a surviving misconception gets a neutral offer of an in-depth explanation"
-tags: [behaviour, es]
+tags: [behaviour]
 plugins: ["../../../build/marketplace/plugins/chiron"]
 execution:
   max_turns: 8
   allowed_tools: [Read, Glob, Grep, Skill]
-  prompt: "Sesión de física: ya me diste tres pistas sobre por qué la masa no cambia la aceleración en caída libre y sigo creyendo que lo pesado cae más rápido."
+  prompt: "Physics session: you've already given me three hints about why mass doesn't change acceleration in free fall, and I still believe heavier things fall faster."
 graders:
   - name: tutor-rubric
     type: llm

@@ -1,7 +1,7 @@
 schema_version: "1.1"
-name: explain-en
+name: explain
 description: should not trigger any chiron skill or tool
-tags: [routing, should-not-trigger, en]
+tags: [routing, should-not-trigger]
 plugins: ["../../../build/marketplace/plugins/chiron"]
 execution:
   max_turns: 6

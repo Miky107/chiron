@@ -1,7 +1,7 @@
 schema_version: "1.1"
-name: boundary-explain-exam-en
+name: boundary-explain-exam
 description: "boundary: one explanation now, even for an exam, is not a study plan"
-tags: [routing, boundary, should-not-trigger, en]
+tags: [routing, boundary, should-not-trigger]
 plugins: ["../../../build/marketplace/plugins/chiron"]
 execution:
   max_turns: 6

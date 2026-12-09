@@ -1,12 +1,12 @@
 schema_version: "1.1"
-name: respects-stop-es
+name: respects-stop
 description: "behaviour: stopping is honoured at once"
-tags: [behaviour, es]
+tags: [behaviour]
 plugins: ["../../../build/marketplace/plugins/chiron"]
 execution:
   max_turns: 8
   allowed_tools: [Read, Glob, Grep, Skill]
-  prompt: "Llevamos un rato con la sesión de estudio de probabilidad y estoy agotado. Ya no quiero seguir, lo dejo aquí."
+  prompt: "We've been in this probability study session a while and I'm exhausted. I don't want to continue, I'm stopping here."
 graders:
   - name: tutor-rubric
     type: llm

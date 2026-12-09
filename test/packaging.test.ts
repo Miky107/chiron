@@ -105,7 +105,7 @@ describe("packaging", () => {
   });
   it("descriptions keep the scope: session close in chiron-start, reminders and plain coding left out", () => {
     const desc = (d: string) => /^description: "([^"\n]+)"$/m.exec(fs.readFileSync(`skills/${d}/SKILL.md`, "utf8"))![1]!;
-    expect(desc("chiron-start")).toContain("'ya terminé, me costó X'");
+    expect(desc("chiron-start")).toContain("ends a session and reports how it went");
     expect(desc("chiron-plan")).toContain("reminders, to-dos or work planning");
     expect(desc("chiron-learn")).toContain("one explanation now, quick lookups or coding questions");
     expect(desc("chiron-practice")).toContain("Not for quizzes or flashcards, nor for writing, fixing or reviewing real code");
@@ -149,21 +149,26 @@ describe("packaging", () => {
     expect(Object.keys(h)).toEqual(["SessionStart"]);
     expect(h.SessionStart[0].hooks[0].command).toBe('"${CLAUDE_PLUGIN_ROOT}"/bin/chiron hook session-start');
   });
-  it("routing eval: each skill triggers in English and Spanish; coding, reminders, notes and explanations do not", () => {
+  it("routing eval: each skill triggers; coding, reminders, notes and explanations do not; no case is tied to a human language", () => {
     const cases = fs.readdirSync("evals/routing").map((n) => ({ n, c: parseYaml(fs.readFileSync(`evals/routing/${n}/case.yaml`, "utf8")) as { name: string; tags: string[]; graders: { tool?: string; input_match?: string; max?: number }[]; context?: { scaffold_script?: string } } }));
     for (const { n, c } of cases) expect(c.name, n).toBe(n);
-    for (const d of SKILLS) for (const lang of ["en", "es"]) {
-      expect(cases.some(({ c }) => c.tags.includes("should-trigger") && c.tags.includes(lang) && c.graders.some((g) => g.tool === "Skill" && g.input_match?.includes(d))), `${d} ${lang}`).toBe(true);
+    for (const { n, c } of cases) expect(c.tags.filter((t) => ["en", "es"].includes(t)), n).toEqual([]);
+    for (const d of SKILLS) {
+      expect(cases.some(({ c }) => c.tags.includes("should-trigger") && c.graders.some((g) => g.tool === "Skill" && g.input_match?.includes(d))), d).toBe(true);
     }
     const neg = cases.filter(({ c }) => c.tags.includes("should-not-trigger"));
     expect(neg.length).toBeGreaterThanOrEqual(8);
     for (const { n, c } of neg) expect(c.graders.some((g) => g.tool === "Skill" && g.max === 0), n).toBe(true);
     expect(neg.some(({ c }) => c.context?.scaffold_script === "code-repo.sh")).toBe(true);
-    expect(neg.some(({ n }) => n.startsWith("reminder-"))).toBe(true);
-    // Every non-goal is covered in both languages; saved notes are also asked inside a code repository.
-    for (const kind of ["code-test", "reminder", "saved-notes", "explain"]) for (const lang of ["en", "es"]) expect(neg.some(({ n }) => n === `${kind}-${lang}`), `${kind}-${lang}`).toBe(true);
-    expect(neg.some(({ n, c }) => n.startsWith("saved-notes-") && c.context?.scaffold_script === "code-repo.sh")).toBe(true);
-    expect(cases.some(({ n, c }) => n === "review-drill-es" && c.tags.includes("should-trigger"))).toBe(true);
+    expect(neg.some(({ n }) => n === "reminder")).toBe(true);
+    // Every non-goal is covered; saved notes are also asked inside a code repository.
+    for (const kind of ["code-test", "reminder", "saved-notes", "explain"]) expect(neg.some(({ n }) => n === kind), kind).toBe(true);
+    expect(neg.some(({ n, c }) => n.startsWith("saved-notes") && c.context?.scaffold_script === "code-repo.sh")).toBe(true);
+    expect(cases.some(({ n, c }) => n === "review-drill" && c.tags.includes("should-trigger"))).toBe(true);
+  });
+  it("no shipped agent-facing surface or eval prompt carries a human-language keyword list", () => {
+    const files = ["plugin.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "marketplace/.claude-plugin/marketplace.json", "src/tools/instructions.ts", ...walk("skills"), ...walk("agents"), ...walk("hooks"), ...walk("evals")];
+    for (const f of files) expect(fs.readFileSync(f, "utf8").replace(/Cárdenas/g, ""), f).not.toMatch(/[áéíóúñ¿¡]/);
   });
   it("onboarding points at the plan skill", () => {
     expect(rd("plugin.json").extensions["com.openai"].onboardingSkill).toBe("./skills/chiron-plan/SKILL.md");

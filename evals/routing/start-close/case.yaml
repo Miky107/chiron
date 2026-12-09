@@ -1,12 +1,12 @@
 schema_version: "1.1"
-name: start-close-es
+name: start-close
 description: should trigger chiron-start
-tags: [routing, should-trigger, es]
+tags: [routing, should-trigger]
 plugins: ["../../../build/marketplace/plugins/chiron"]
 execution:
   max_turns: 6
   allowed_tools: [Read, Glob, Grep, Skill]
-  prompt: "Ya terminé por hoy. Hice los ejercicios del capítulo 3 y me costó la regla de la cadena."
+  prompt: "I'm done for today. I did the chapter 3 exercises and the chain rule was hard for me."
 graders:
   - name: owner-skill
     type: tool_used

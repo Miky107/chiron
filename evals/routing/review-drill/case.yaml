@@ -1,12 +1,12 @@
 schema_version: "1.1"
-name: review-drill-es
+name: review-drill
 description: should trigger chiron-review
-tags: [routing, should-trigger, es]
+tags: [routing, should-trigger]
 plugins: ["../../../build/marketplace/plugins/chiron"]
 execution:
   max_turns: 6
   allowed_tools: [Read, Glob, Grep, Skill]
-  prompt: "Repasemos álgebra lineal."
+  prompt: "Let's review linear algebra."
 graders:
   - name: owner-skill
     type: tool_used
