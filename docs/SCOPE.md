@@ -46,8 +46,9 @@ assistant answers as it otherwise would.
 
 ## Surfaces
 
-- Skills: third person, what the skill does, then "Use when" with a few example requests, then "Not for". Written in English
-  only: routing comes from what the description means, never from keyword lists in any human language.
+- Skills: third person, what the skill does, then "Use when" and "Not for" stating its purpose and non-goals. No quoted
+  example phrases and no keyword lists in any human language: routing comes from what the description means. The example
+  requests above are for the routing eval and these docs, never for a listing.
   At most about 400 characters each, so the six together stay well under a host's skill-list budget.
 - MCP server instructions: the scope (use when / not for) in the first 512 characters, at most 1000 in total.
 - Tools: `chiron_` prefix, a verb or noun that names the record, and annotations: `readOnlyHint` for every tool

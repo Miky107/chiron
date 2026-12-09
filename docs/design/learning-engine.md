@@ -1195,14 +1195,14 @@ The set drops from 8 skills to 6. Each user intent has exactly one owner, and th
 
 The MCP server also sends instructions (`src/tools/instructions.ts`) that route the same intents to these skills, because a host may answer without consulting skill descriptions; QA round 1 saw "what should I study today" answered with no skill at all.
 
-Each description is 200–400 characters. It leads with the trigger, quotes a few literal user phrases in English, and ends with a boundary clause. None depends on the word "Chiron". The combined description and `when_to_use` stay under 1,024 characters for every host.
+Each description is 200–400 characters. It leads with the trigger, states the purpose without quoted user phrases, and ends with a boundary clause. None depends on the word "Chiron". The combined description and `when_to_use` stay under 1,024 characters for every host.
 
-- **chiron-start:** "Use when the user starts, continues or resumes studying, or asks what to study today, what is next or how they are doing: 'what should I study today', 'continue my study', 'where did I leave off', 'how am I doing', 'show my progress'. Opens and closes a recorded session. Not for one-off factual questions."
-- **chiron-plan:** "Use when the user has an exam, final, test or deadline, sets a learning goal, asks for a study plan or a study session to be planned, or shares a syllabus to organize: 'I have a final in two weeks', 'plan a 40-minute study session', 'plan my week'. Also first-time setup when study is requested and no study project exists."
-- **chiron-learn:** "Use when the user wants to learn or understand a new concept, from scratch or in depth, not just get an answer: 'I want to learn X from scratch', 'teach me…', 'help me understand… so I can do it myself'. Asks a prediction question before any explanation. Not for quick lookups, resuming a study session, or tasks the user wants done."
-- **chiron-practice:** "Use when the user wants exercises or hands-on practice: 'give me a coding exercise on X', 'an exercise on…', 'practice problems', 'a coding kata', 'no hints until I try', 'let me try a proof', 'set up a lab to practise X'. Tracks the attempt; hints only, never the learner's solution. Not for building the user's real project."
-- **chiron-review:** "Use when the user wants to be quizzed or to review: 'quiz me', 'flashcards', 'test me on…', 'review what's due', 'what is due today'. Retrieval before any answer; record the first try. Not for summarizing notes."
-- **chiron-assess:** "Use right after the learner submits an attempt or answer, or when they ask to check, grade or correct their work, including photos or PDFs of handwritten work: 'check my solution', 'here is my attempt', 'is my proof right', 'grade this'. Evidence-based; never inflate."
+- **chiron-start:** "Use when the user starts, continues or resumes studying, or asks what to study today, what is next or how they are doing. Opens and closes a recorded session. Not for one-off factual questions."
+- **chiron-plan:** "Use when the user has an exam, final, test or deadline, sets a learning goal, asks for a study plan or a study session to be planned, or shares a syllabus to organize. Also first-time setup when study is requested and no study project exists."
+- **chiron-learn:** "Use when the user wants to learn or understand a new concept, from scratch or in depth, not just get an answer. Asks a prediction question before any explanation. Not for quick lookups, resuming a study session, or tasks the user wants done."
+- **chiron-practice:** "Use when the user wants exercises or hands-on practice. Tracks the attempt; hints only, never the learner's solution. Not for building the user's real project."
+- **chiron-review:** "Use when the user wants to be quizzed or to review. Retrieval before any answer; record the first try. Not for summarizing notes."
+- **chiron-assess:** "Use right after the learner submits an attempt or answer, or when they ask to check, grade or correct their work, including photos or PDFs of handwritten work. Evidence-based; never inflate."
 
 ### 17.4 Agents
 
