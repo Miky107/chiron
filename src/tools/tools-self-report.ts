@@ -62,7 +62,7 @@ const LOW = "self-reported after the fact: nothing was observed, so assistance i
 export const SELF_REPORT_TOOLS: Tool[] = [
   tool({
     name: "chiron_self_report", title: "Record what the learner says they studied", annotations: append,
-    description: `Use when the learner tells you what they studied or did on their own (e.g. 'I read chapter 3 and did the exercises'), with or without a plan or open activity. Records their account as low-confidence evidence (its own activity and a user-reported attempt with unknown assistance) and returns at most two follow_ups: ask them one at a time, accept a 'no', and record answers as the follow_up says. Pass the learner's words, not your summary of what they probably learned. The same words again within ${SELF_REPORT_REPEAT_MINUTES} minutes return the first record (duplicate: true), never a copy. With no study set up it answers status no_study and saves nothing.`,
+    description: `Use when the learner tells you what they studied or did on their own, with or without a plan or open activity. Records their account as low-confidence evidence (its own activity and a user-reported attempt with unknown assistance) and returns at most two follow_ups: ask them one at a time, accept a 'no', and record answers as the follow_up says. Pass the learner's words, not your summary of what they probably learned. The same words again within ${SELF_REPORT_REPEAT_MINUTES} minutes return the first record (duplicate: true), never a copy. With no study set up it answers status no_study and saves nothing.`,
     shape: withSel({
       report: z.string().min(1).max(4000).describe("What the learner said they did or learned, in their words."),
       topic: z.string().min(1).max(200).describe("What it was about, in a few words."),
