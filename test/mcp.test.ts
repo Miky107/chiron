@@ -31,7 +31,7 @@ describe("MCP server over stdio through bin/chiron (real SDK client)", () => {
   it("sends instructions whose first 512 characters state the scope alone, at most 1000 in total", () => {
     const ins = client.getInstructions() ?? "";
     const head = ins.slice(0, 512);
-    for (const p of ["deliberate study of a subject over time", "what to study today", "ya terminé, me costó X", "Not for one-off explanations", "reminders, to-dos", "ordinary coding and work questions"]) expect(head).toContain(p);
+    for (const p of ["deliberate study of a subject over time", "what to study today", "reports of a study session", "Not for one-off explanations", "reminders, to-dos", "ordinary coding and work questions"]) expect(head).toContain(p);
     for (const s of ["chiron-start", "chiron-plan", "chiron-learn", "chiron-practice", "chiron-review", "chiron-assess", "chiron_resume", "project_root"]) expect(ins).toContain(s);
     expect(ins).toContain("inside a study session only");
     expect(ins.length).toBeLessThanOrEqual(1000);

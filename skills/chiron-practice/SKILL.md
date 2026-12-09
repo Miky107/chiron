@@ -1,6 +1,6 @@
 ---
 name: chiron-practice
-description: "Gives practice exercises, problems, katas, labs and proofs on a subject the user studies, and tracks their attempt with hints only. Use when the user asks for exercises or practice: 'give me exercises on X', 'no hints until I try', 'dame ejercicios de X para practicar', 'quiero practicar X'. Not for quizzes or flashcards, nor for writing, fixing or reviewing real code."
+description: "Gives practice exercises, problems, katas, labs and proofs on a subject the user studies, and tracks their attempt with hints only. Use when the user asks for exercises or practice: 'give me exercises on X', 'no hints until I try'. Not for quizzes or flashcards, nor for writing, fixing or reviewing real code."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->

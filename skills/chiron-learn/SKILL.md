@@ -1,6 +1,6 @@
 ---
 name: chiron-learn
-description: "Starts learning a whole subject from scratch or in depth over weeks or months, as a tracked study opened with a prediction question. Use when the user wants to learn a subject over time: 'I want to learn X from scratch', 'teach me X properly', 'quiero aprender X desde cero', 'quiero dominar X'. Not for exams or deadlines, one explanation now, quick lookups or coding questions."
+description: "Starts learning a whole subject from scratch or in depth over weeks or months, as a tracked study opened with a prediction question. Use when the user wants to learn a subject over time: 'I want to learn X from scratch', 'teach me X properly'. Not for exams or deadlines, one explanation now, quick lookups or coding questions."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
