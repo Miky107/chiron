@@ -17643,7 +17643,7 @@ var VERSION, SCHEMAS, LEGACY_SCHEMAS, CHIRON_DIR;
 var init_version = __esm({
   "src/core/version.ts"() {
     "use strict";
-    VERSION = true ? "0.5.1" : "0.0.0-dev";
+    VERSION = true ? "0.5.2" : "0.0.0-dev";
     SCHEMAS = {
       project: "chiron.project/v1",
       competencies: "chiron.competencies/v1",
@@ -31029,7 +31029,7 @@ var init_tools_self_report = __esm({
         name: "chiron_self_report",
         title: "Record what the learner says they studied",
         annotations: append,
-        description: `Use when the learner tells you what they studied or did on their own (e.g. 'I read chapter 3 and did the exercises'), with or without a plan or open activity. Records their account as low-confidence evidence (its own activity and a user-reported attempt with unknown assistance) and returns at most two follow_ups: ask them one at a time, accept a 'no', and record answers as the follow_up says. Pass the learner's words, not your summary of what they probably learned. The same words again within ${SELF_REPORT_REPEAT_MINUTES} minutes return the first record (duplicate: true), never a copy. With no study set up it answers status no_study and saves nothing.`,
+        description: `Use when the learner tells you what they studied or did on their own, with or without a plan or open activity. Records their account as low-confidence evidence (its own activity and a user-reported attempt with unknown assistance) and returns at most two follow_ups: ask them one at a time, accept a 'no', and record answers as the follow_up says. Pass the learner's words, not your summary of what they probably learned. The same words again within ${SELF_REPORT_REPEAT_MINUTES} minutes return the first record (duplicate: true), never a copy. With no study set up it answers status no_study and saves nothing.`,
         shape: withSel({
           report: external_exports.string().min(1).max(4e3).describe("What the learner said they did or learned, in their words."),
           topic: external_exports.string().min(1).max(200).describe("What it was about, in a few words."),
@@ -31180,7 +31180,7 @@ var init_tools_study = __esm({
         name: "chiron_hint_record",
         title: "Record a hint",
         annotations: append,
-        description: "Record every hint in the same turn you give it, including a pointer after a wrong attempt and each repeated 'just give me the answer' request. Ladder: 0 restate the goal, 1 point to the relevant idea, 2 name the concept, principle or strategy, 3 give a targeted partial step, 4 bottom-out (the answer). Climb one rung at a time from the smallest that unblocks the learner; a skipped rung is warned. Record the rung of the most direct content you gave: walking through a case is rung 3, not a pointer. The summary says what you said, not what the learner did. after_attempt is checked against the attempts on record. The next attempt or review on the same activity or item is labelled from the highest rung recorded.",
+        description: "Record every hint in the same turn you give it, including a pointer after a wrong attempt and each repeated request for the answer. Ladder: 0 restate the goal, 1 point to the relevant idea, 2 name the concept, principle or strategy, 3 give a targeted partial step, 4 bottom-out (the answer). Climb one rung at a time from the smallest that unblocks the learner; a skipped rung is warned. Record the rung of the most direct content you gave: walking through a case is rung 3, not a pointer. The summary says what you said, not what the learner did. after_attempt is checked against the attempts on record. The next attempt or review on the same activity or item is labelled from the highest rung recorded.",
         shape: withSel({
           session_id: recordId.optional(),
           activity_id: recordId.optional(),
@@ -31382,9 +31382,9 @@ var init_instructions = __esm({
   "src/tools/instructions.ts"() {
     "use strict";
     SERVER_INSTRUCTIONS = [
-      "Chiron: deliberate study of a subject over time. Use for study goals, exams and plans, what to study today, study sessions, practice sets, assessments of submitted study work, spaced review of study items, and reports of a study session ('ya termin\xE9, me cost\xF3 X').",
+      "Chiron: deliberate study of a subject over time. Use for study goals, exams and plans, what to study today, study sessions, practice sets, assessments of submitted study work, spaced review of study items, and reports of a study session.",
       "Not for one-off explanations or lookups, the user's personal notes or saved facts, reminders, to-dos or calendar events, or ordinary coding and work questions: answer those normally, without chiron tools.",
-      "For a study request, load the matching skill before answering, even when it looks easy: chiron-start (today, resume, progress, end a session), chiron-plan (exam, deadline, study plan), chiron-learn (a subject over weeks or months), chiron-practice (exercises), chiron-review (quiz, flashcards, 'repasemos'), chiron-assess (check a study answer).",
+      "For a study request, load the matching skill before answering, even when it looks easy: chiron-start (today, resume, progress, end a session), chiron-plan (exam, deadline, study plan), chiron-learn (a subject over weeks or months), chiron-practice (exercises), chiron-review (quiz, flashcards), chiron-assess (check a study answer).",
       "Records are YAML in .chiron/. Pass project_root; for what to study today call chiron_resume first.",
       "The tutor contract and tool-only progress reports apply inside a study session only."
     ].join("\n");

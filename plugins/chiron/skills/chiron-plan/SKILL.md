@@ -1,6 +1,6 @@
 ---
 name: chiron-plan
-description: "Sets up a study project, study goals and dated study plans. Use when the user has an exam, final or study deadline, asks for a study plan or schedule, or shares a syllabus to organize: 'I have a final in two weeks', 'plan my study week', 'tengo examen el viernes', 'arma mi plan de estudio'. Not for learning a subject from zero with no deadline, reminders, to-dos or work planning."
+description: "Sets up a study project, study goals and dated study plans. Use when the user has an exam, final or study deadline, asks for a study plan or schedule, or shares a syllabus to organize. Not for learning a subject from zero with no deadline, reminders, to-dos or work planning."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->

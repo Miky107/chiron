@@ -1,6 +1,6 @@
 ---
 name: chiron-start
-description: "Opens, resumes and closes a recorded study session and reports study progress from stored records. Use when the user asks what to study today, to continue studying, where they left off or how their studies go, or ends a session and reports how it went: 'what should I study today', 'I'm done for today', 'qué estudio hoy', 'cómo voy', 'ya terminé, me costó X'. Not for personal notes or reminders."
+description: "Opens, resumes and closes a recorded study session and reports study progress from stored records. Use when the user asks what to study today, to continue studying, where they left off or how their studies go, or ends a session and reports how it went. Not for personal notes or reminders."
 ---
 
 <!-- chiron:shared:begin (generated from skills/_shared; edit there) -->
